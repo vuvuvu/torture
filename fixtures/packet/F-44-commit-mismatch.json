@@ -1,0 +1,60 @@
+{
+  "name": "check evidence bound to a different commit than the candidate fails closed",
+  "kind": "packet-validation",
+  "packet": {
+    "packageType": "torture-packet",
+    "version": "1.0",
+    "packetSha256": "d74c9e93e3cd322f7dd6c84fa3295f67f033b7f719079e611e96c0eea6acaba6",
+    "packetBytes": 1428,
+    "maxPacketBytes": 180000,
+    "createdAt": "2026-08-31T00:00:00.000Z",
+    "repo": "/tmp/demo",
+    "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "candidate": "cccccccccccccccccccccccccccccccccccccccc",
+    "mission": "Add integer addition without dependencies.",
+    "acceptanceCriteria": [
+      "add(2,3) returns 5"
+    ],
+    "diff": "diff --git a/add.mjs b/add.mjs\n--- a/add.mjs\n+++ b/add.mjs\n@@ -0,0 +1,3 @@\n+export function add(a, b) {\n+  return a + b;\n+}\n",
+    "diffStat": " add.mjs | 3 +++\n 1 file changed, 3 insertions(+)\n",
+    "changedFiles": [
+      "add.mjs"
+    ],
+    "checkEvidence": [
+      {
+        "command": "node --test",
+        "exitStatus": 0,
+        "timedOut": false,
+        "durationMs": 120,
+        "stdout": "ok 1 - add\n",
+        "stderr": "",
+        "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "cwd": "/var/folders/torture-checks-xxxx/tree"
+      }
+    ],
+    "supportingContents": [
+      {
+        "path": "add.mjs",
+        "selection": {
+          "kind": "full-file"
+        },
+        "content": "export function add(a, b) {\n  return a + b;\n}\n",
+        "includedContentSha256": "5b63136552577a64d788dc3cd4552739d0d60f9e1adb63ec4dfb6932d56fc75d"
+      }
+    ],
+    "knownRisks": [],
+    "omittedEvidence": [],
+    "reviewInstructions": {
+      "doNotEditFiles": true,
+      "outputFormat": "ReviewJudgment"
+    },
+    "canonicalization": "packetSha256 is the SHA-256 of the UTF-8 JSON serialization of this packet with object keys recursively sorted and the self-referential packetSha256 and packetBytes fields excluded; packetBytes is the byte length of that canonical form, not of the pretty-printed file"
+  },
+  "recomputePacketSha256": true,
+  "expected": {
+    "valid": false,
+    "violationRules": [
+      "packet.checkEvidence.commitMismatch"
+    ]
+  }
+}

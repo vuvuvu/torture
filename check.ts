@@ -1,0 +1,1864 @@
+#!/usr/bin/env node
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import assert from "node:assert/strict";
+
+import { canonicalPacketBytes, computeContentSha256, computePacketSha256 } from "./src/core/canonical.ts";
+import { evaluatePacketBudget } from "./src/core/budget.ts";
+import { deriveRoute } from "./src/core/derive-route.ts";
+import { validatePacket } from "./src/core/packet-schema.ts";
+import { validateJudgment } from "./src/core/validate-judgment.ts";
+import { validateIntent } from "./src/core/validate-intent.ts";
+import type { ReviewPacket, ReviewReceipt, RuntimeExecution, RuntimeFailureReason } from "./src/core/types.ts";
+import { createGitSnapshotReader } from "./src/adapters/git-snapshot-reader.ts";
+import { runDeclaredChecks } from "./src/adapters/check-runner.ts";
+import { createFsArtifactStore, readJsonFile } from "./src/adapters/fs-artifact-store.ts";
+import { createRuntimeFactory, resolveReviewer } from "./src/adapters/reviewer/resolve.ts";
+import { spawnDetached } from "./src/adapters/reviewer/shared.ts";
+import { buildRunCommandOutput } from "./src/cli-output.ts";
+import { runCycle } from "./src/run.ts";
+import { verifyReceipt } from "./src/verify.ts";
+import type { CriticRequest, ReviewerRuntimePort, RuntimeInvocationResult } from "./src/ports/reviewer-runtime.ts";
+import type { ArtifactStorePort } from "./src/ports/artifact-store.ts";
+import type { SnapshotReaderPort } from "./src/ports/snapshot-reader.ts";
+import type { RuntimeProbe } from "./src/core/types.ts";
+
+const root = path.dirname(fileURLToPath(import.meta.url));
+const planPath = path.join(root, "fixtures", "check-plan.json");
+const plan = JSON.parse(readFileSync(planPath, "utf8")) as {
+  checks: { name: string; kind: string; fixture: string | null }[];
+};
+
+const KNOWN_KINDS = new Set([
+  "validate-judgment",
+  "canonical-json",
+  "packet-validation",
+  "budget",
+  "intent-schema-parity",
+  "reviewer-invocation",
+  "reviewer-usage",
+  "source-invariant",
+  "git-evidence-scenario",
+  "check-runner-scenario",
+  "prepare-cycle-scenario",
+  "review-cycle-scenario",
+  "memory-store-cycle-scenario",
+  "verify-scenario",
+  "resolver-scenario"
+]);
+
+for (const check of plan.checks) {
+  assert.ok(KNOWN_KINDS.has(check.kind), `unknown check kind ${check.kind} in check plan`);
+}
+
+function loadFixture(relativePath: string): any {
+  return JSON.parse(readFileSync(path.join(root, "fixtures", relativePath), "utf8"));
+}
+
+function runValidateJudgmentFixture(fixture: any): void {
+  const packet = fixture.packet as Partial<ReviewPacket>;
+  const validation = validateJudgment({ judgment: fixture.judgment, packet: packet as ReviewPacket });
+  const route = deriveRoute({
+    validation,
+    judgment: fixture.judgment ?? null,
+    execution: completedExecution(),
+    reviewerAdmitted: true,
+    mutationCheck: { checked: true, changed: false }
+  });
+  assert.equal(validation.valid, fixture.expected.valid, fixture.name);
+  assert.equal(route.route, fixture.expected.route, fixture.name);
+  assert.equal(route.exitCode, fixture.expected.exitCode, fixture.name);
+  const actualRules = validation.violations.map((entry) => entry.rule);
+  for (const expectedRule of fixture.expected.violationRules) {
+    assert.ok(actualRules.includes(expectedRule), `${fixture.name}: expected violation ${expectedRule}, got ${JSON.stringify(actualRules)}`);
+  }
+  if (fixture.expected.valid) {
+    assert.deepEqual(actualRules, [], `${fixture.name}: expected no violations`);
+  }
+}
+
+function runCanonicalJsonFixture(fixture: any): void {
+  if (fixture.case === "key-order-stability") {
+    const hashA = computePacketSha256(fixture.encodingA);
+    const hashB = computePacketSha256(fixture.encodingB);
+    assert.equal(hashA, hashB, fixture.name);
+    assert.equal(hashA, fixture.expectedPacketSha256, fixture.name);
+    return;
+  }
+  if (fixture.case === "content-hash") {
+    assert.equal(computeContentSha256(fixture.content), fixture.expectedContentSha256, fixture.name);
+    return;
+  }
+  assert.fail(`unknown canonical-json case ${fixture.case}`);
+}
+
+function runPacketValidationFixture(fixture: any): void {
+  const packet = fixture.recomputePacketSha256
+    ? { ...fixture.packet, packetSha256: computePacketSha256(fixture.packet) }
+    : fixture.packet;
+  const violations = validatePacket(packet);
+  const valid = violations.length === 0;
+  assert.equal(valid, fixture.expected.valid, fixture.name);
+  const actualRules = violations.map((entry) => entry.rule);
+  for (const expectedRule of fixture.expected.violationRules) {
+    assert.ok(actualRules.includes(expectedRule), `${fixture.name}: expected violation ${expectedRule}, got ${JSON.stringify(actualRules)}`);
+  }
+}
+
+function runBudgetFixture(fixture: any): void {
+  const cases: any[] = fixture.cases ?? [fixture];
+  for (const entry of cases) {
+    const outcome = evaluatePacketBudget(entry);
+    assert.equal(outcome.admitted, entry.expected.admitted, `${fixture.name}: packetBytes=${entry.packetBytes}`);
+  }
+}
+
+// The JSON Schema keywords intent.schema.json is allowed to use, and the
+// only ones the parity evaluator below can verify. Adding a keyword to the
+// schema without teaching this evaluator about it fails the gate loudly —
+// an unverified schema keyword would silently stop mirroring the validator.
+const SUPPORTED_SCHEMA_KEYWORDS = new Set([
+  "$schema", "$id", "title", "description",
+  "type", "const", "pattern", "minLength", "minItems", "items", "required", "properties"
+]);
+
+function assertOnlySupportedSchemaKeywords(schema: any, at: string): void {
+  assert.ok(schema !== null && typeof schema === "object" && !Array.isArray(schema), `${at}: schema node must be a non-null object`);
+  for (const keyword of Object.keys(schema)) {
+    assert.ok(SUPPORTED_SCHEMA_KEYWORDS.has(keyword), `${at}: unsupported schema keyword "${keyword}" — teach the parity evaluator before using it`);
+  }
+  for (const [key, subschema] of Object.entries(schema.properties ?? {})) {
+    assertOnlySupportedSchemaKeywords(subschema, `${at}.properties.${key}`);
+  }
+  if (schema.items !== undefined) {
+    assertOnlySupportedSchemaKeywords(schema.items, `${at}.items`);
+  }
+}
+
+function schemaTypeOf(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  return typeof value;
+}
+
+// Evaluates exactly the subset above against one value. Nullable type
+// arrays ("array", "null") mirror validateIntent's `?? []` coercion of the
+// optional disclosure fields: a present-but-null value counts as absent.
+function schemaValidate(schema: any, value: unknown): boolean {
+  if (schema.const !== undefined) {
+    return JSON.stringify(value) === JSON.stringify(schema.const);
+  }
+  if (schema.type !== undefined) {
+    const allowed = Array.isArray(schema.type) ? schema.type : [schema.type];
+    if (!allowed.includes(schemaTypeOf(value))) return false;
+    if (value === null) return true;
+  }
+  if (typeof value === "string") {
+    if (schema.minLength !== undefined && value.length < schema.minLength) return false;
+    if (schema.pattern !== undefined && new RegExp(schema.pattern).test(value) === false) return false;
+  }
+  if (Array.isArray(value)) {
+    if (schema.minItems !== undefined && value.length < schema.minItems) return false;
+    if (schema.items !== undefined) {
+      for (const item of value) {
+        if (!schemaValidate(schema.items, item)) return false;
+      }
+    }
+  }
+  if (schemaTypeOf(value) === "object") {
+    const record = value as Record<string, unknown>;
+    for (const key of schema.required ?? []) {
+      if (!Object.prototype.hasOwnProperty.call(record, key)) return false;
+    }
+    for (const [key, subschema] of Object.entries(schema.properties ?? {})) {
+      if (Object.prototype.hasOwnProperty.call(record, key) && !schemaValidate(subschema, record[key])) return false;
+    }
+  }
+  return true;
+}
+
+function runIntentSchemaParityFixture(fixture: any): void {
+  const schema = JSON.parse(readFileSync(path.join(root, "schemas", "intent.schema.json"), "utf8"));
+  assertOnlySupportedSchemaKeywords(schema, "intent.schema.json");
+  assert.ok(schema.required.includes("intentVersion"), "intent schema must pin intentVersion");
+  for (const entry of fixture.cases) {
+    const kernelValid = validateIntent(entry.intent).length === 0;
+    const schemaValid = schemaValidate(schema, entry.intent);
+    assert.equal(kernelValid, entry.expectedValid, `${entry.name}: kernel validator verdict`);
+    assert.equal(schemaValid, entry.expectedValid, `${entry.name}: schema verdict`);
+    assert.equal(schemaValid, kernelValid, `${entry.name}: schema and validator must agree`);
+  }
+}
+
+function runReviewerInvocationFixture(fixture: any): void {
+  const factory = createRuntimeFactory("");
+  for (const entry of fixture.cases) {
+    const runtime = factory(entry.runtime);
+    const label = `${fixture.name}: ${entry.runtime}`;
+    const invocation = runtime.buildInvocation(fixture.input);
+    const isolation = runtime.isolationEvidence();
+    assert.equal(isolation.strongIsolationEquivalent, false, label);
+    assert.equal(invocation.cwd, fixture.input.scratchDir, `${label}: scratch directory must be the working directory`);
+    assert.ok(invocation.promptArgIndex === invocation.args.length - 1, `${label}: prompt must be the final argument`);
+    assert.ok(invocation.args[invocation.promptArgIndex]?.includes(fixture.input.promptText), label);
+    for (const flag of entry.expectedFlags) {
+      assert.ok(invocation.args.includes(flag), `${label}: missing flag ${flag}`);
+    }
+    for (const forbidden of entry.forbiddenFlags) {
+      assert.ok(!invocation.args.includes(forbidden), `${label}: forbidden flag ${forbidden} present`);
+    }
+    for (const [flag, value] of entry.expectedFlagValues ?? []) {
+      const at = invocation.args.indexOf(flag);
+      assert.equal(invocation.args[at + 1], value, `${label}: ${flag} value`);
+    }
+    if (entry.expectedJsonSchemaValue !== undefined) {
+      const at = invocation.args.indexOf("--json-schema");
+      assert.ok(at >= 0, `${label}: --json-schema flag missing`);
+      assert.equal(invocation.args[at + 1], entry.expectedJsonSchemaValue, `${label}: meta-stripped schema value`);
+    }
+  }
+
+  const completed = spawnDetached({ command: process.execPath, args: ["-e", "process.exit(0)"], cwd: root, timeoutMs: 1000 });
+  assert.equal(completed.status, "completed");
+  assert.equal(completed.exitStatus, 0);
+
+  const nonzero = spawnDetached({ command: process.execPath, args: ["-e", "process.exit(7)"], cwd: root, timeoutMs: 1000 });
+  assert.equal(nonzero.status, "failed");
+  assert.equal(nonzero.failureReason, "nonzero-exit");
+  assert.equal(nonzero.exitStatus, 7);
+
+  const signalled = spawnDetached({
+    command: process.execPath,
+    args: ["-e", "process.kill(process.pid, 'SIGTERM')"],
+    cwd: root,
+    timeoutMs: 1000
+  });
+  assert.equal(signalled.status, "failed");
+  assert.equal(signalled.failureReason, "signalled");
+  assert.equal(signalled.signal, "SIGTERM");
+
+  const timedOut = spawnDetached({
+    command: process.execPath,
+    args: ["-e", "setTimeout(() => {}, 10000)"],
+    cwd: root,
+    timeoutMs: 20
+  });
+  assert.equal(timedOut.status, "failed");
+  assert.equal(timedOut.failureReason, "timed-out");
+  assert.equal(timedOut.errorCode, "ETIMEDOUT");
+
+  const spawnFailed = spawnDetached({
+    command: path.join(root, "does-not-exist", "reviewer"),
+    args: [],
+    cwd: root,
+    timeoutMs: 1000
+  });
+  assert.equal(spawnFailed.status, "failed");
+  assert.equal(spawnFailed.failureReason, "spawn-failed");
+  assert.equal(spawnFailed.errorCode, "ENOENT");
+}
+
+function runReviewerUsageFixture(fixture: any): void {
+  const factory = createRuntimeFactory("");
+  const runtime = factory(fixture.runtime);
+  for (const entry of fixture.cases) {
+    const summary = runtime.extractJudgment(
+      completedInvocation(entry.stdout),
+      { scratchDir: "", packetPath: "", schemaPath: "", schemaContent: "", outputPath: path.join(tmpdir(), "does-not-exist.json"), promptText: "", timeoutMs: 0 }
+    );
+    assert.ok(summary.judgment === null, `${fixture.name}: ${entry.label}`);
+    const usage = summary.usage as Record<string, unknown>;
+    for (const [key, value] of Object.entries(entry.expected)) {
+      assert.deepEqual(usage[key], value, `${fixture.name}: ${entry.label}: ${key}`);
+    }
+  }
+}
+
+const FORBIDDEN_CORE_IMPORTS = Object.freeze([
+  "node:fs",
+  "node:child_process",
+  "node:os",
+  "node:path",
+  "node:url",
+  "node:http",
+  "node:https",
+  "node:http2",
+  "node:net",
+  "node:tls",
+  "node:dgram",
+  "node:dns"
+]);
+
+function quotedSpecifiers(source: string): string[] {
+  return (source.match(/(["'])([^"'\r\n]+)\1/g) ?? []).map((token) => token.slice(1, -1));
+}
+
+function coreImportsForbidden(source: string): boolean {
+  const specifiers = quotedSpecifiers(source);
+  // Prefix match so adjacent specifiers carrying the same banned
+  // capability (node:fs/promises) cannot slip past exact equality, and a
+  // segment match so ../adapters/x.ts, ../cli.ts, and cli/index.ts all
+  // trip while ../ports/ and intra-core relative imports stay silent.
+  const forbiddenBuiltIn = FORBIDDEN_CORE_IMPORTS.some(
+    (forbidden) => specifiers.some((spec) => spec === forbidden || spec.startsWith(`${forbidden}/`))
+  );
+  const forbiddenRelative = specifiers.some(
+    (spec) => spec.startsWith(".") && /(^|\/)(adapters|cli)(\/|\.|$)/.test(spec)
+  );
+  return forbiddenBuiltIn || forbiddenRelative;
+}
+
+function corePurityViolations(coreDir: string): string[] {
+  const violations: string[] = [];
+  for (const file of readdirSync(coreDir, { recursive: true, encoding: "utf8" }).filter((entry) => entry.endsWith(".ts"))) {
+    const source = readFileSync(path.join(coreDir, file), "utf8");
+    if (coreImportsForbidden(source)) {
+      violations.push(`core/${file} imports a forbidden module (node built-in, network built-in, or adapters/cli)`);
+    }
+  }
+  return violations;
+}
+
+function runSourceInvariants(): void {
+  const adapterNames = ["codex.ts", "claude.ts", "resolve.ts"];
+  for (const name of adapterNames) {
+    const source = readFileSync(path.join(root, "src", "adapters", "reviewer", name), "utf8");
+    for (const pin of ['"--model"', '"-m"', "model_reasoning_effort", "reasoningEffort", "gpt-", "claude-opus", "claude-sonnet"]) {
+      assert.ok(!source.includes(pin), `${name} must not contain model pin ${pin}`);
+    }
+  }
+  const promptSource = readFileSync(path.join(root, "prompts", "critic.md"), "utf8");
+  assert.ok(promptSource.includes("Do not edit files"), "critic prompt must forbid edits");
+  assert.ok(promptSource.includes("packetSha256"), "critic prompt must require the packet hash echo");
+  // Artifact creation must be exclusive at the syscall level: no
+  // existence pre-check (a TOCTOU window) and a real wx open.
+  const storeSource = readFileSync(path.join(root, "src", "adapters", "fs-artifact-store.ts"), "utf8");
+  assert.ok(!storeSource.includes("existsSync"), "fs artifact store must not pre-check existence before writing");
+  assert.ok(storeSource.includes('"wx"'), "fs artifact store must create artifacts with the exclusive wx flag");
+  // Persisted-packet read-back belongs to the artifact-store port: the
+  // controller must never reach around it into the filesystem adapter.
+  const runSource = readFileSync(path.join(root, "src", "run.ts"), "utf8");
+  assert.ok(!runSource.includes("readJsonFile"), "src/run.ts must not import or call readJsonFile");
+  assert.ok(runSource.includes("store.readPacket"), "src/run.ts must read persisted packets through the store port");
+  const judgmentSchema = JSON.parse(readFileSync(path.join(root, "schemas", "judgment.schema.json"), "utf8"));
+  assert.equal(judgmentSchema.properties.packetSha256.pattern, "^[0-9a-f]{64}$");
+  // Fail-closed schema enforcement: even an empty schema contract must keep
+  // the --json-schema flag so the CLI rejects the run instead of the run
+  // silently losing output-shape enforcement.
+  const claudeRuntime = createRuntimeFactory("")("claude");
+  const emptySchemaInvocation = claudeRuntime.buildInvocation({ ...({} as any), scratchDir: "/tmp/s", packetPath: "", schemaPath: "", schemaContent: "", outputPath: "", promptText: "p", timeoutMs: 0 });
+  assert.ok(emptySchemaInvocation.args.includes("--json-schema"), "empty schemaContent must keep the --json-schema flag");
+  assert.equal(emptySchemaInvocation.args[emptySchemaInvocation.args.indexOf("--json-schema") + 1], "");
+  // The real tree must be clean, and the scan must reach nested core
+  // directories: planted violating files under a subdirectory of a
+  // synthetic core tree must all be detected.
+  assert.deepEqual(corePurityViolations(path.join(root, "src", "core")), [], "src/core must stay pure: no node built-ins, network built-ins, or adapters/cli imports");
+  const purityTree = mkdtempSync(path.join(tmpdir(), "torture-purity-"));
+  try {
+    const syntheticCore = path.join(purityTree, "src", "core");
+    const nested = path.join(syntheticCore, "nested");
+    mkdirSync(nested, { recursive: true });
+    writeFileSync(path.join(syntheticCore, "clean.ts"), 'import { next } from "./next.ts";\n');
+    writeFileSync(path.join(nested, "network.ts"), 'import http from "node:http";\nexport const get = http;\n');
+    writeFileSync(path.join(syntheticCore, "adapter-reach.ts"), 'import { createClaudeRuntime } from "../adapters/reviewer/claude.ts";\n');
+    writeFileSync(path.join(syntheticCore, "cli-reach.ts"), 'import { main } from "../cli.ts";\n');
+    const violations = corePurityViolations(syntheticCore);
+    assert.equal(violations.length, 3, `all planted nested violations must be found: ${JSON.stringify(violations)}`);
+    assert.ok(violations.some((entry) => entry.includes("nested/network.ts")), "the recursive scan must reach nested core directories");
+    assert.ok(violations.some((entry) => entry.includes("adapter-reach.ts")), "adapters imports must be forbidden");
+    assert.ok(violations.some((entry) => entry.includes("cli-reach.ts")), "cli imports must be forbidden");
+  } finally {
+    rmSync(purityTree, { recursive: true, force: true });
+  }
+  // Negative tests: the invariant must fire on planted imports in either
+  // quote style and on the widened arms, and stay silent on clean relative
+  // imports (intra-core and ports).
+  assert.equal(coreImportsForbidden("import { x } from 'node:fs';"), true, "invariant must fire on single-quoted node:fs");
+  assert.equal(coreImportsForbidden('import { x } from "node:fs";'), true, "invariant must fire on double-quoted node:fs");
+  assert.equal(coreImportsForbidden("import http from 'node:http';"), true, "invariant must fire on single-quoted node:http");
+  assert.equal(coreImportsForbidden('import https from "node:https";'), true, "invariant must fire on double-quoted node:https");
+  assert.equal(coreImportsForbidden('import { readFile } from "node:fs/promises";'), true, "invariant must fire on node:fs/promises (prefix rule)");
+  assert.equal(coreImportsForbidden("import http2 from 'node:http2';"), true, "invariant must fire on node:http2");
+  assert.equal(coreImportsForbidden('import dgram from "node:dgram";'), true, "invariant must fire on node:dgram");
+  assert.equal(coreImportsForbidden('import { createClaudeRuntime } from "../adapters/reviewer/claude.ts";'), true, "invariant must fire on adapters imports");
+  assert.equal(coreImportsForbidden('import { main } from "../cli.ts";'), true, "invariant must fire on cli imports");
+  assert.equal(coreImportsForbidden("import { canonicalize } from \"./canonical.ts\";"), false, "invariant must not fire on relative imports");
+  assert.equal(coreImportsForbidden('import type { SnapshotReaderPort } from "../ports/snapshot-reader.ts";'), false, "invariant must not fire on ports imports");
+}
+
+interface ScenarioRepo {
+  dir: string;
+  base: string;
+  candidate: string;
+}
+
+function buildScenarioRepo(): ScenarioRepo {
+  const dir = mkdtempSync(path.join(tmpdir(), "torture-scenario-"));
+  const git = (args: string[]): string => {
+    const result = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+    assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
+    return result.stdout.trim();
+  };
+  git(["init", "-q"]);
+  writeFileSync(path.join(dir, "a.txt"), "line1\nline2\nline3\n");
+  git(["add", "a.txt"]);
+  git(["-c", "user.email=torture@scenario", "-c", "user.name=torture", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "base"]);
+  const base = git(["rev-parse", "HEAD"]);
+  writeFileSync(path.join(dir, "a.txt"), "line1\nline2 changed\nline3\n");
+  writeFileSync(path.join(dir, "b.txt"), "new file\n");
+  git(["add", "a.txt", "b.txt"]);
+  git(["-c", "user.email=torture@scenario", "-c", "user.name=torture", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "candidate"]);
+  const candidate = git(["rev-parse", "HEAD"]);
+  return { dir, base, candidate };
+}
+
+function runGitEvidenceScenario(): void {
+  const reader = createGitSnapshotReader();
+  const { dir, base, candidate } = buildScenarioRepo();
+  const configureGit = (args: string[]): void => {
+    const result = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+    assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
+  };
+  try {
+    const range = reader.validateRange({ repo: dir, base, candidate });
+    assert.ok(range.ok, JSON.stringify(range.problems));
+
+    const evidence = reader.readEvidence({
+      repo: dir,
+      base,
+      candidate,
+      checks: [{ command: "cat a.txt" }],
+      supportingFiles: [{ path: "a.txt", startLine: 2, endLine: 3 }]
+    });
+    assert.ok(evidence.ok, JSON.stringify(evidence).slice(0, 300));
+    if (evidence.ok) {
+      assert.deepEqual([...evidence.evidence.changedFiles].sort(), ["a.txt", "b.txt"]);
+      assert.ok(evidence.evidence.diff.includes("+line2 changed"));
+      assert.equal(evidence.evidence.checkEvidence[0]?.exitStatus, 0);
+      assert.equal(evidence.evidence.supportingContents[0]?.content, "line2 changed\nline3");
+    }
+
+    const reversed = reader.validateRange({ repo: dir, base: candidate, candidate: base });
+    assert.ok(!reversed.ok);
+    assert.equal(reversed.problems[0]?.problem, "base-not-ancestor");
+
+    const missing = reader.validateRange({ repo: dir, base: "0".repeat(40), candidate });
+    assert.ok(!missing.ok);
+    assert.equal(missing.problems[0]?.problem, "missing-commit");
+
+    // Closed workspace observation: repo root, exact HEAD, and
+    // clean status — or a bounded unavailable result.
+    const cleanObservation = reader.observeWorkspace(dir);
+    assert.ok(cleanObservation.kind === "observed", JSON.stringify(cleanObservation));
+    if (cleanObservation.kind === "observed") {
+      assert.equal(cleanObservation.clean, true);
+      assert.equal(cleanObservation.head, candidate);
+      assert.ok(path.isAbsolute(cleanObservation.repoRoot), "observation must report the resolved repository root");
+    }
+    writeFileSync(path.join(dir, "dirty.txt"), "dirt\n");
+    const dirtyObservation = reader.observeWorkspace(dir);
+    assert.ok(dirtyObservation.kind === "observed" && dirtyObservation.clean === false);
+    rmSync(path.join(dir, "dirty.txt"), { force: true });
+
+    // Ambient Git configuration must not hide untracked files from the
+    // prepared-workspace cleanliness claim.
+    configureGit(["config", "status.showUntrackedFiles", "no"]);
+    writeFileSync(path.join(dir, "hidden-by-config.txt"), "still dirty\n");
+    const configuredObservation = reader.observeWorkspace(dir);
+    assert.ok(configuredObservation.kind === "observed" && configuredObservation.clean === false);
+    rmSync(path.join(dir, "hidden-by-config.txt"), { force: true });
+    configureGit(["config", "--unset", "status.showUntrackedFiles"]);
+
+    const restoredObservation = reader.observeWorkspace(dir);
+    assert.ok(restoredObservation.kind === "observed" && restoredObservation.clean === true);
+    const unavailableObservation = reader.observeWorkspace(path.join(dir, "not-a-repository"));
+    assert.ok(unavailableObservation.kind === "unavailable", "a non-repository must report a bounded unavailable observation");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function runCheckRunnerScenario(): void {
+  const { dir, candidate } = buildScenarioRepo();
+  try {
+    const outcome = runDeclaredChecks({
+      repo: dir,
+      candidate,
+      checks: [
+        { command: "cat a.txt" },
+        { command: "exit 3" },
+        { command: "sleep 2", timeoutMs: 150 },
+        { command: "printf 'x%.0s' $(seq 1 20000)" }
+      ],
+      outputLimitBytes: 512
+    });
+    assert.ok(outcome.ok, outcome.problem);
+    const cat = outcome.checkEvidence[0];
+    const failed = outcome.checkEvidence[1];
+    const slow = outcome.checkEvidence[2];
+    const huge = outcome.checkEvidence[3];
+    assert.equal(cat?.exitStatus, 0);
+    assert.equal(cat?.timedOut, false);
+    assert.equal(cat?.commit, candidate, "check evidence must be bound to the candidate commit");
+    assert.ok(cat?.cwd.includes("torture-checks-"), "check evidence must record the extraction working directory");
+    assert.equal(cat?.stdout, "line1\nline2 changed\nline3\n");
+    assert.equal(failed?.exitStatus, 3);
+    assert.equal(slow?.timedOut, true);
+    assert.equal(slow?.exitStatus, 124);
+    assert.ok((slow?.durationMs ?? 999999) < 2000);
+    assert.ok(Buffer.byteLength(huge?.stdout ?? "", "utf8") < 1024);
+    assert.ok(huge?.stdout.includes("...[truncated 512 of"));
+
+    const noChecks = runDeclaredChecks({ repo: dir, candidate, checks: [] });
+    assert.ok(!noChecks.ok);
+    assert.equal(noChecks.problem, "no-checks-declared");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function scenarioIntent(repo: ScenarioRepo) {
+  return {
+    intentVersion: "1" as const,
+    repo: repo.dir,
+    base: repo.base,
+    candidate: repo.candidate,
+    mission: "Change line 2 and add b.txt.",
+    acceptanceCriteria: ["a.txt line 2 changed", "b.txt exists"],
+    checks: [{ command: "cat a.txt" }],
+    supportingFiles: [{ path: "b.txt" }],
+    knownRisks: [],
+    omittedEvidence: []
+  };
+}
+
+function outcomePacketSha256(outcome: { packetSha256?: string }): string | undefined {
+  return outcome.packetSha256;
+}
+
+function runPrepareCycleScenario(): void {
+  const reader = createGitSnapshotReader();
+  const runsDir = mkdtempSync(path.join(tmpdir(), "torture-runs-"));
+  const store = createFsArtifactStore({ baseDir: runsDir });
+  const repo = buildScenarioRepo();
+  try {
+    const outcome = runCycle({
+      intent: scenarioIntent(repo),
+      prepareOnly: true,
+      snapshotReader: reader,
+      artifactStore: store,
+      now: () => "2026-08-31T00:00:00.000Z"
+    });
+    assert.equal(outcome.exitCode, 0, outcome.problem);
+    assert.equal(outcome.prepared, true);
+    assert.equal(outcome.route, null);
+    assert.ok(outcome.packetPath !== undefined);
+    const stored = readJsonFile(outcome.packetPath as string);
+    if (!stored.ok) {
+      assert.fail(`stored packet unreadable: ${stored.problem}`);
+    }
+    assert.deepEqual(validatePacket(stored.value), [], "stored packet must self-validate");
+    // Write-once: a second creator must never overwrite the artifact, even
+    // with different bytes, and the winner's bytes must stay intact.
+    // (A re-run of prepare legitimately produces a new hash: real check
+    // durations differ, so the packet - and its identity - differ.)
+    const packetRunDir = path.dirname(outcome.packetPath as string);
+    const packetTarget = path.join(packetRunDir, "packet.json");
+    const packetBytesBefore = readFileSync(packetTarget, "utf8");
+    const overwrite = store.writePacket(packetRunDir, { ...(stored.value as ReviewPacket), mission: "conflicting second-creator mission" });
+    assert.equal(overwrite.ok, false);
+    assert.equal(overwrite.problem, "packet-exists");
+    assert.equal(overwrite.path, packetTarget);
+    assert.equal(readFileSync(packetTarget, "utf8"), packetBytesBefore, "first packet bytes must remain unchanged");
+
+    const invalidIntent = runCycle({ intent: { intentVersion: "2" }, snapshotReader: reader, artifactStore: store });
+    assert.equal(invalidIntent.problem, "invalid-intent");
+    assert.equal(invalidIntent.exitCode, 21);
+
+    const emptyDiff = runCycle({
+      intent: { ...scenarioIntent(repo), base: repo.candidate },
+      snapshotReader: reader,
+      artifactStore: store
+    });
+    assert.equal(emptyDiff.problem, "empty-diff");
+
+    const missingCommit = runCycle({
+      intent: { ...scenarioIntent(repo), base: "0".repeat(40) },
+      snapshotReader: reader,
+      artifactStore: store
+    });
+    assert.equal(missingCommit.problem, "invalid-range");
+
+    const badSupport = runCycle({
+      intent: { ...scenarioIntent(repo), supportingFiles: [{ path: "nope.txt" }] },
+      snapshotReader: reader,
+      artifactStore: store
+    });
+    assert.equal(badSupport.problem, "supporting-content");
+
+    const overBudget = runCycle({
+      intent: scenarioIntent(repo),
+      maxPacketBytes: 10,
+      snapshotReader: reader,
+      artifactStore: store
+    });
+    assert.equal(overBudget.problem, "packet-over-budget");
+    assert.ok(overBudget.detail?.includes("Split the change"));
+
+    // A kernel that cannot state its own version refuses before any
+    // evidence capture: no packet, no receipt, no unattributed decision.
+    const noVersion = runCycle({
+      intent: scenarioIntent(repo),
+      kernelVersionReader: () => {
+        throw new Error("no package.json in this fabricated environment");
+      },
+      snapshotReader: reader,
+      artifactStore: store
+    });
+    assert.equal(noVersion.route, "BLOCKED");
+    assert.equal(noVersion.problem, "kernel-version-unavailable");
+    assert.equal(noVersion.prepared, false);
+    assert.equal(noVersion.receipt, undefined);
+    assert.equal(noVersion.packetPath, undefined);
+
+    // The entry gate applies to prepare-only too — a dirty,
+    // mismatched, or unobservable workspace refuses before evidence
+    // collection and packet write, with zero model spend.
+    writeFileSync(path.join(repo.dir, "dirty-entry.txt"), "uncommitted work\n");
+    const dirtyPrepare = runCycle({
+      intent: scenarioIntent(repo),
+      prepareOnly: true,
+      snapshotReader: reader,
+      artifactStore: store,
+      now: () => "2026-08-31T00:34:00.000Z"
+    });
+    assert.equal(dirtyPrepare.route, "BLOCKED");
+    assert.equal(dirtyPrepare.problem, "workspace-not-clean");
+    assert.equal(dirtyPrepare.prepared, false);
+    assert.equal(dirtyPrepare.packetPath, undefined);
+    assert.equal(dirtyPrepare.receipt, undefined);
+    rmSync(path.join(repo.dir, "dirty-entry.txt"), { force: true });
+
+    const unavailablePrepare = runCycle({
+      intent: scenarioIntent(repo),
+      prepareOnly: true,
+      snapshotReader: wrapReader(reader, () => ({
+        kind: "unavailable",
+        reason: "repo-unavailable",
+        detail: "simulated observation failure"
+      })),
+      artifactStore: store,
+      now: () => "2026-08-31T00:35:00.000Z"
+    });
+    assert.equal(unavailablePrepare.route, "BLOCKED");
+    assert.equal(unavailablePrepare.problem, "workspace-observation-unavailable");
+    assert.equal(unavailablePrepare.prepared, false);
+    assert.equal(unavailablePrepare.packetPath, undefined);
+
+    const mismatchedPrepare = runCycle({
+      intent: { ...scenarioIntent(repo), candidate: repo.base },
+      prepareOnly: true,
+      snapshotReader: reader,
+      artifactStore: store,
+      now: () => "2026-08-31T00:36:00.000Z"
+    });
+    assert.equal(mismatchedPrepare.route, "BLOCKED");
+    assert.equal(mismatchedPrepare.problem, "workspace-candidate-mismatch");
+    assert.equal(mismatchedPrepare.prepared, false);
+    assert.equal(mismatchedPrepare.packetPath, undefined);
+  } finally {
+    rmSync(repo.dir, { recursive: true, force: true });
+    rmSync(runsDir, { recursive: true, force: true });
+  }
+}
+
+function completedExecution(): RuntimeExecution {
+  return { status: "completed", failureReason: null, exitStatus: 0, signal: null, errorCode: null };
+}
+
+function completedInvocation(stdout = "", stderr = ""): RuntimeInvocationResult {
+  return { ...completedExecution(), stdout, stderr };
+}
+
+function failedInvocation(
+  failureReason: RuntimeFailureReason,
+  overrides: Partial<RuntimeInvocationResult> = {}
+): RuntimeInvocationResult {
+  const defaults: RuntimeInvocationResult = {
+    status: "failed",
+    failureReason,
+    exitStatus: failureReason === "nonzero-exit" ? 1 : null,
+    signal: failureReason === "signalled" ? "SIGTERM" : null,
+    errorCode: failureReason === "spawn-failed" ? "ENOENT" : null,
+    stdout: "",
+    stderr: ""
+  };
+  return { ...defaults, ...overrides } as RuntimeInvocationResult;
+}
+
+function createStubRuntime(
+  behavior: (request: CriticRequest) => void,
+  invocationResult: RuntimeInvocationResult = completedInvocation()
+): ReviewerRuntimePort {
+  return {
+    name: "stub",
+    probe(): RuntimeProbe {
+      return { runtime: "stub", binaryPath: "stub", version: "0.0.0", authenticated: true, admitted: true, warnings: [], errors: [] };
+    },
+    isolationEvidence() {
+      return {
+        contractVersion: "stub-isolation-v1",
+        trustLevel: "stub",
+        strongIsolationEquivalent: false,
+        backend: "stub",
+        gaps: []
+      };
+    },
+    buildInvocation(request: CriticRequest) {
+      return { command: "stub", args: [request.promptText], cwd: request.scratchDir, promptArgIndex: 0 };
+    },
+    invoke(request: CriticRequest): RuntimeInvocationResult {
+      behavior(request);
+      return invocationResult;
+    },
+    extractJudgment(_result: RuntimeInvocationResult, request: CriticRequest) {
+      let raw = "";
+      let judgment = null;
+      try {
+        raw = readFileSync(request.outputPath, "utf8");
+        judgment = JSON.parse(raw);
+      } catch {
+        judgment = null;
+      }
+      return { judgment, outputBounded: raw.slice(0, 4000), usage: { source: "stub", status: "unavailable" } };
+    }
+  };
+}
+
+function writeJudgmentFile(outputPath: string, judgment: unknown): void {
+  writeFileSync(outputPath, JSON.stringify(judgment, null, 2));
+}
+
+// Wraps a real reader, overriding only workspace observation, so scenarios
+// can simulate unavailable observations without faking evidence reads.
+function wrapReader(reader: SnapshotReaderPort, observeWorkspace: SnapshotReaderPort["observeWorkspace"]): SnapshotReaderPort {
+  return {
+    validateRange: (subject) => reader.validateRange(subject),
+    readEvidence: (request) => reader.readEvidence(request),
+    observeWorkspace
+  };
+}
+
+// A reader whose second observation (the exit observation, after the entry
+// gate has consumed the first) cannot complete.
+function createUnavailableExitReader(reader: SnapshotReaderPort): SnapshotReaderPort {
+  let observations = 0;
+  return wrapReader(reader, (repo) => {
+    observations += 1;
+    return observations >= 2
+      ? { kind: "unavailable", reason: "repo-unavailable", detail: "simulated exit-observation failure" }
+      : reader.observeWorkspace(repo);
+  });
+}
+
+function approvedJudgment(packetSha256: string, overrides: Record<string, unknown> = {}): unknown {
+  return {
+    packageType: "torture-judgment",
+    version: "1.0",
+    packetSha256,
+    status: "APPROVED",
+    findings: [],
+    evidenceChecked: [{ label: "cat a.txt", result: "PASS", notes: "exit 0" }],
+    unsupportedOrAmbiguousClaims: [],
+    criticRouting: { returnTo: "Landing", reason: "no material findings" },
+    ...overrides
+  };
+}
+
+function majorFinding(): unknown {
+  return {
+    severity: "major",
+    faultDomain: "IMPLEMENTATION_DEFECT",
+    confidence: "HIGH",
+    issue: "Defect.",
+    evidence: "Diff.",
+    requiredAction: "Fix.",
+    requiredEvidence: "Test.",
+    suggestedResolution: "Patch."
+  };
+}
+
+function runReviewCycleScenario(): void {
+  const reader = createGitSnapshotReader();
+  const runsDir = mkdtempSync(path.join(tmpdir(), "torture-runs-"));
+  const store = createFsArtifactStore({ baseDir: runsDir });
+  const repo = buildScenarioRepo();
+  const resolveStub = (runtime: ReviewerRuntimePort) => (): { ok: true; runtime: ReviewerRuntimePort; probes: RuntimeProbe[] } => ({
+    ok: true,
+    runtime,
+    probes: [runtime.probe()]
+  });
+  try {
+    const intent = scenarioIntent(repo);
+
+    const approve = runCycle({
+      intent,
+      snapshotReader: reader,
+      artifactStore: store,
+      resolveRuntime: resolveStub(createStubRuntime((request) => {
+        const packet = JSON.parse(readFileSync(request.packetPath, "utf8"));
+        writeJudgmentFile(request.outputPath, approvedJudgment(packet.packetSha256));
+      })),
+      now: () => "2026-08-31T00:01:00.000Z"
+    });
+    assert.equal(approve.route, "APPROVED", approve.problem);
+    assert.equal(approve.exitCode, 0);
+    assert.ok(approve.receipt !== undefined);
+    assert.equal(approve.receipt.evidenceIdentity.packetSha256.length, 64);
+    assert.equal(approve.receipt.evidenceIdentity.packetSha256, outcomePacketSha256(approve));
+    assert.equal(typeof approve.receipt.kernelVersion, "string");
+    assert.ok(approve.receipt.kernelVersion.length > 0, "receipt must record kernel provenance");
+    assert.equal(approve.receipt.reviewerBoundary.isolation?.strongIsolationEquivalent, false);
+    assert.equal(approve.receipt.reviewerBoundary.runtime?.runtime, "stub");
+    assert.equal(approve.receipt.version, "1.3");
+    assert.deepEqual(approve.receipt.reviewerBoundary.runtime?.execution, completedExecution());
+    assert.equal(approve.receipt.judgment?.status, "APPROVED");
+    assert.equal(approve.receipt.mutationCheck.changed, false);
+    assert.equal(approve.receipt.mutationCheck.checked, true, "a clean entry and clean exit at the declared candidate is the positive workspace claim");
+    assert.ok(approve.receiptPath !== undefined && existsSync(approve.receiptPath));
+
+    // kernel artifacts must be stored outside the observed
+    // review repository — including inside Git-ignored directories — or the
+    // run refuses before the packet is written.
+    const insideRunsDir = path.join(repo.dir, "runs-inside");
+    let insideInvocations = 0;
+    const insideArtifacts = runCycle({
+      intent,
+      snapshotReader: reader,
+      artifactStore: createFsArtifactStore({ baseDir: insideRunsDir }),
+      resolveRuntime: resolveStub(createStubRuntime(() => {
+        insideInvocations += 1;
+      })),
+      now: () => "2026-08-31T00:40:00.000Z"
+    });
+    assert.equal(insideArtifacts.route, "BLOCKED");
+    assert.equal(insideArtifacts.routeReason, "artifact-dir-inside-review-workspace");
+    assert.equal(insideArtifacts.prepared, false);
+    assert.equal(insideArtifacts.packetPath, undefined, "no packet may be written inside the review repository");
+    assert.equal(insideInvocations, 0, "the artifact-location refusal happens before reviewer spend");
+    assert.equal(existsSync(insideRunsDir), false, "no artifact directory may be created inside the review repository");
+
+    writeFileSync(path.join(repo.dir, ".git", "info", "exclude"), "ignored-runs/\n");
+    const ignoredRunsDir = path.join(repo.dir, "ignored-runs");
+    let ignoredInvocations = 0;
+    const ignoredArtifacts = runCycle({
+      intent,
+      snapshotReader: reader,
+      artifactStore: createFsArtifactStore({ baseDir: ignoredRunsDir }),
+      resolveRuntime: resolveStub(createStubRuntime(() => {
+        ignoredInvocations += 1;
+      })),
+      now: () => "2026-08-31T00:41:00.000Z"
+    });
+    assert.equal(ignoredArtifacts.route, "BLOCKED");
+    assert.equal(ignoredArtifacts.routeReason, "artifact-dir-inside-review-workspace", "a Git-ignored run directory inside the review repository is still refused");
+    assert.equal(ignoredInvocations, 0);
+    assert.equal(existsSync(ignoredRunsDir), false);
+
+    // Entry gate: dirty, mismatched, and unavailable entry states
+    // refuse before packet write and reviewer invocation.
+    writeFileSync(path.join(repo.dir, "entry-dirt.txt"), "uncommitted work\n");
+    let dirtyEntryInvocations = 0;
+    const dirtyEntry = runCycle({
+      intent,
+      snapshotReader: reader,
+      artifactStore: store,
+      resolveRuntime: resolveStub(createStubRuntime(() => {
+        dirtyEntryInvocations += 1;
+      })),
+      now: () => "2026-08-31T00:42:00.000Z"
+    });
+    assert.equal(dirtyEntry.route, "BLOCKED");
+    assert.equal(dirtyEntry.routeReason, "workspace-not-clean");
+    assert.equal(dirtyEntry.prepared, false);
+    assert.equal(dirtyEntry.packetPath, undefined);
+    assert.equal(dirtyEntry.receipt, undefined);
+    assert.equal(dirtyEntryInvocations, 0, "a dirty review workspace must block before reviewer spend");
+    rmSync(path.join(repo.dir, "entry-dirt.txt"), { force: true });
+
+    let mismatchInvocations = 0;
+    const mismatchedEntry = runCycle({
+      intent: { ...intent, candidate: repo.base },
+      snapshotReader: reader,
+      artifactStore: store,
+      resolveRuntime: resolveStub(createStubRuntime(() => {
+        mismatchInvocations += 1;
+      })),
+      now: () => "2026-08-31T00:43:00.000Z"
+    });
+    assert.equal(mismatchedEntry.route, "BLOCKED");
+    assert.equal(mismatchedEntry.routeReason, "workspace-candidate-mismatch");
+    assert.equal(mismatchedEntry.prepared, false);
+    assert.equal(mismatchedEntry.packetPath, undefined);
+    assert.equal(mismatchInvocations, 0, "a HEAD that is not the declared candidate must block before reviewer spend");
+
+    let unavailableEntryInvocations = 0;
+    const unavailableEntry = runCycle({
+      intent,
+      snapshotReader: wrapReader(reader, () => ({
+        kind: "unavailable",
+        reason: "repo-unavailable",
+        detail: "simulated observation failure"
+      })),
+      artifactStore: store,
+      resolveRuntime: resolveStub(createStubRuntime(() => {
+        unavailableEntryInvocations += 1;
+      })),
+      now: () => "2026-08-31T00:44:00.000Z"
+    });
+    assert.equal(unavailableEntry.route, "BLOCKED");
+    assert.equal(unavailableEntry.routeReason, "workspace-observation-unavailable");
+    assert.equal(unavailableEntry.prepared, false);
+    assert.equal(unavailableEntry.packetPath, undefined);
+    assert.equal(unavailableEntryInvocations, 0, "an unobservable entry workspace must block before reviewer spend");
+
+    const contradict = runCycle({
+      intent,
+      snapshotReader: reader,
+      artifactStore: store,
+      resolveRuntime: resolveStub(createStubRuntime((request) => {
+        const packet = JSON.parse(readFileSync(request.packetPath, "utf8"));
+        writeJudgmentFile(request.outputPath, approvedJudgment(packet.packetSha256, { findings: [majorFinding()] }));
+      })),
+      now: () => "2026-08-31T00:02:00.000Z"
+    });
+    assert.equal(contradict.route, "BLOCKED");
+    assert.equal(contradict.routeReason, "invalid-judgment");
+    assert.ok(contradict.receipt?.validation.violations.some((entry) => entry.rule === "judgment.contradiction.approvedWithFinding"));
+
+    const silent = runCycle({
+      intent,
+      snapshotReader: reader,
+      artifactStore: store,
+      resolveRuntime: resolveStub(createStubRuntime(() => {})),
+      now: () => "2026-08-31T00:03:00.000Z"
+    });
+    assert.equal(silent.route, "BLOCKED");
+    assert.equal(silent.receipt?.judgment, null);
+    assert.ok(silent.receipt?.validation.violations.some((entry) => entry.rule === "judgment.schema.type"));
+
+    const mutating = createStubRuntime((request) => {
+      writeFileSync(path.join(repo.dir, "critic-dirt.txt"), "the critic touched the source\n");
+      const packet = JSON.parse(readFileSync(request.packetPath, "utf8"));
+      writeJudgmentFile(request.outputPath, approvedJudgment(packet.packetSha256));
+    });
+    const mutated = runCycle({
+      intent,
+      snapshotReader: reader,
+      artifactStore: store,
+      resolveRuntime: resolveStub(mutating),
+      now: () => "2026-08-31T00:04:00.000Z"
+    });
+    assert.equal(mutated.route, "BLOCKED");
+    assert.equal(mutated.routeReason, "critic-time-source-mutation");
+    assert.equal(mutated.receipt?.mutationCheck.changed, true);
+    rmSync(path.join(repo.dir, "critic-dirt.txt"), { force: true });
+
+    // Exit observation: an observation that cannot complete after
+    // the critic boundary blocks approval and cannot be masked by a valid
+    // judgment or a reviewer execution failure.
+    let exitUnavailableInvocations = 0;
+    const exitUnavailable = runCycle({
+      intent,
+      snapshotReader: createUnavailableExitReader(reader),
+      artifactStore: store,
+      resolveRuntime: resolveStub(createStubRuntime((request) => {
+        exitUnavailableInvocations += 1;
+        const packet = JSON.parse(readFileSync(request.packetPath, "utf8"));
+        writeJudgmentFile(request.outputPath, approvedJudgment(packet.packetSha256));
+      })),
+      now: () => "2026-08-31T00:45:00.000Z"
+    });
+    assert.equal(exitUnavailable.route, "BLOCKED");
+    assert.equal(exitUnavailable.routeReason, "workspace-observation-unavailable");
+    assert.equal(exitUnavailableInvocations, 1, "the unavailable exit observation blocks after exactly one reviewer invocation");
+    assert.equal(exitUnavailable.receipt?.mutationCheck.checked, false);
+    assert.equal(exitUnavailable.receipt?.mutationCheck.reason, "workspace-observation-unavailable");
+    assert.equal(exitUnavailable.receipt?.judgment?.status, "APPROVED", "the valid-looking judgment is retained as evidence");
+    const exitUnavailablePacket = readJsonFile(exitUnavailable.packetPath as string);
+    assert.ok(exitUnavailablePacket.ok && exitUnavailable.receipt !== undefined);
+    assert.equal(
+      verifyReceipt({ receipt: exitUnavailable.receipt, packet: exitUnavailablePacket.value }).verified,
+      true,
+      "a 1.3 unavailable-observation receipt must re-derive clean"
+    );
+
+    let maskedInvocations = 0;
+    const maskedByFailure = runCycle({
+      intent,
+      snapshotReader: createUnavailableExitReader(reader),
+      artifactStore: store,
+      resolveRuntime: resolveStub(createStubRuntime((request) => {
+        maskedInvocations += 1;
+        const packet = JSON.parse(readFileSync(request.packetPath, "utf8"));
+        writeJudgmentFile(request.outputPath, approvedJudgment(packet.packetSha256));
+      }, failedInvocation("nonzero-exit"))),
+      now: () => "2026-08-31T00:46:00.000Z"
+    });
+    assert.equal(maskedByFailure.route, "BLOCKED");
+    assert.equal(maskedByFailure.routeReason, "workspace-observation-unavailable", "an unavailable observation outranks a reviewer execution failure");
+    assert.equal(maskedByFailure.receipt?.reviewerBoundary.runtime?.execution.failureReason, "nonzero-exit", "the execution failure is still recorded in provenance");
+    const maskedPacket = readJsonFile(maskedByFailure.packetPath as string);
+    assert.ok(maskedPacket.ok && maskedByFailure.receipt !== undefined);
+    assert.equal(verifyReceipt({ receipt: maskedByFailure.receipt, packet: maskedPacket.value }).verified, true);
+
+    // A changed HEAD with a clean tree is still a Git-visible workspace
+    // change and forces the mutation override.
+    const headChange = runCycle({
+      intent,
+      snapshotReader: reader,
+      artifactStore: store,
+      resolveRuntime: resolveStub(createStubRuntime((request) => {
+        writeFileSync(path.join(repo.dir, "post-review-commit.txt"), "committed during the review window\n");
+        const gitInRepo = (args: string[]): void => {
+          const result = spawnSync("git", args, { cwd: repo.dir, encoding: "utf8" });
+          assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
+        };
+        gitInRepo(["-c", "user.email=torture@scenario", "-c", "user.name=torture", "-c", "commit.gpgsign=false", "add", "post-review-commit.txt"]);
+        gitInRepo(["-c", "user.email=torture@scenario", "-c", "user.name=torture", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "critic-time commit"]);
+        const packet = JSON.parse(readFileSync(request.packetPath, "utf8"));
+        writeJudgmentFile(request.outputPath, approvedJudgment(packet.packetSha256));
+      })),
+      now: () => "2026-08-31T00:47:00.000Z"
+    });
+    assert.equal(headChange.route, "BLOCKED");
+    assert.equal(headChange.routeReason, "critic-time-source-mutation");
+    assert.equal(headChange.receipt?.mutationCheck.changed, true);
+    // Restore the declared candidate so the remaining scenario legs observe
+    // the intended workspace state.
+    const resetHead = spawnSync("git", ["reset", "--hard", repo.candidate], { cwd: repo.dir, encoding: "utf8" });
+    assert.equal(resetHead.status, 0, resetHead.stderr);
+    const afterReset = reader.observeWorkspace(repo.dir);
+    assert.ok(afterReset.kind === "observed" && afterReset.clean && afterReset.head === repo.candidate);
+
+    const loop = runCycle({
+      intent,
+      snapshotReader: reader,
+      artifactStore: store,
+      resolveRuntime: resolveStub(createStubRuntime((request) => {
+        const packet = JSON.parse(readFileSync(request.packetPath, "utf8"));
+        writeJudgmentFile(request.outputPath, approvedJudgment(packet.packetSha256, {
+          status: "LOOP",
+          findings: [majorFinding()],
+          criticRouting: { returnTo: "Worker", reason: "repairable" }
+        }));
+      })),
+      now: () => "2026-08-31T00:05:00.000Z"
+    });
+    assert.equal(loop.route, "LOOP");
+    assert.equal(loop.exitCode, 20);
+
+    const executionFailures: RuntimeFailureReason[] = [
+      "nonzero-exit",
+      "signalled",
+      "timed-out",
+      "spawn-failed",
+      "adapter-error"
+    ];
+    for (const [index, failureReason] of executionFailures.entries()) {
+      const failed = runCycle({
+        intent,
+        snapshotReader: reader,
+        artifactStore: store,
+        resolveRuntime: resolveStub(createStubRuntime((request) => {
+          const packet = JSON.parse(readFileSync(request.packetPath, "utf8"));
+          writeJudgmentFile(request.outputPath, approvedJudgment(packet.packetSha256));
+        }, failedInvocation(failureReason))),
+        now: () => `2026-08-31T00:1${index}:00.000Z`
+      });
+      assert.equal(failed.route, "BLOCKED", failureReason);
+      assert.equal(failed.routeReason, `reviewer-${failureReason}`, failureReason);
+      assert.equal(failed.receipt?.judgment?.status, "APPROVED", `${failureReason}: valid-looking judgment is retained as evidence`);
+      assert.equal(failed.receipt?.validation.valid, true, `${failureReason}: judgment validity is distinct from execution completion`);
+      assert.equal(failed.receipt?.reviewerBoundary.runtime?.execution.status, "failed", failureReason);
+      const storedPacket = readJsonFile(failed.packetPath as string);
+      assert.ok(storedPacket.ok && failed.receipt !== undefined, failureReason);
+      const verified = verifyReceipt({ receipt: failed.receipt, packet: storedPacket.value });
+      assert.equal(verified.verified, true, `${failureReason}: ${JSON.stringify(verified.violations)}`);
+    }
+
+    const mutationFailureRuntime = createStubRuntime((request) => {
+      writeFileSync(path.join(repo.dir, "critic-dirt.txt"), "failed critic touched the source\n");
+      const packet = JSON.parse(readFileSync(request.packetPath, "utf8"));
+      writeJudgmentFile(request.outputPath, approvedJudgment(packet.packetSha256));
+    }, failedInvocation("nonzero-exit"));
+    const mutationAndFailure = runCycle({
+      intent,
+      snapshotReader: reader,
+      artifactStore: store,
+      resolveRuntime: resolveStub(mutationFailureRuntime),
+      now: () => "2026-08-31T00:16:00.000Z"
+    });
+    assert.equal(mutationAndFailure.route, "BLOCKED");
+    assert.equal(mutationAndFailure.routeReason, "critic-time-source-mutation", "mutation takes precedence over reviewer failure");
+    rmSync(path.join(repo.dir, "critic-dirt.txt"), { force: true });
+
+    const throwingRuntimes: ReviewerRuntimePort[] = [];
+    const buildThrows = createStubRuntime(() => {});
+    buildThrows.buildInvocation = () => { throw new Error("build failed"); };
+    throwingRuntimes.push(buildThrows);
+    const isolationThrows = createStubRuntime(() => {});
+    isolationThrows.isolationEvidence = () => { throw new Error("isolation failed"); };
+    throwingRuntimes.push(isolationThrows);
+    const invokeThrows = createStubRuntime(() => {});
+    invokeThrows.invoke = () => { throw new Error("invoke failed"); };
+    throwingRuntimes.push(invokeThrows);
+    const extractionThrows = createStubRuntime((request) => {
+      const packet = JSON.parse(readFileSync(request.packetPath, "utf8"));
+      writeJudgmentFile(request.outputPath, approvedJudgment(packet.packetSha256));
+    });
+    extractionThrows.extractJudgment = () => { throw new Error("extraction failed"); };
+    throwingRuntimes.push(extractionThrows);
+    for (const [index, runtime] of throwingRuntimes.entries()) {
+      const failed = runCycle({
+        intent,
+        snapshotReader: reader,
+        artifactStore: store,
+        resolveRuntime: resolveStub(runtime),
+        now: () => `2026-08-31T00:2${index}:00.000Z`
+      });
+      assert.equal(failed.route, "BLOCKED");
+      assert.equal(failed.routeReason, "reviewer-adapter-error");
+      assert.equal(failed.receipt?.reviewerBoundary.runtime?.execution.failureReason, "adapter-error");
+      const storedPacket = readJsonFile(failed.packetPath as string);
+      assert.ok(storedPacket.ok && failed.receipt !== undefined);
+      assert.equal(verifyReceipt({ receipt: failed.receipt, packet: storedPacket.value }).verified, true);
+    }
+
+    const extractionAfterProcessFailure = createStubRuntime(
+      () => {},
+      failedInvocation("nonzero-exit", { exitStatus: 9, stderr: "process failed" })
+    );
+    extractionAfterProcessFailure.extractJudgment = () => { throw new Error("failure extraction also failed"); };
+    const combinedFailure = runCycle({
+      intent,
+      snapshotReader: reader,
+      artifactStore: store,
+      resolveRuntime: resolveStub(extractionAfterProcessFailure),
+      now: () => "2026-08-31T00:24:00.000Z"
+    });
+    assert.equal(combinedFailure.route, "BLOCKED");
+    assert.equal(combinedFailure.routeReason, "reviewer-nonzero-exit", "an observed process failure remains the primary execution fact");
+    assert.equal(combinedFailure.receipt?.reviewerBoundary.runtime?.execution.exitStatus, 9);
+    assert.ok(combinedFailure.receipt?.reviewerBoundary.runtime?.stderrBounded.includes("failure extraction also failed"));
+
+    const noRuntime = runCycle({
+      intent,
+      snapshotReader: reader,
+      artifactStore: store,
+      resolveRuntime: () => ({
+        ok: false,
+        problem: "no-admitted-reviewer",
+        probes: [{ runtime: "codex", binaryPath: null, version: null, authenticated: "unknown", admitted: false, warnings: [], errors: ["codex binary not found on PATH"] }]
+      }),
+      now: () => "2026-08-31T00:06:00.000Z"
+    });
+    assert.equal(noRuntime.route, "BLOCKED");
+    assert.equal(noRuntime.routeReason, "no-admitted-reviewer");
+    assert.ok(existsSync(noRuntime.receiptPath ?? ""));
+    assert.equal(noRuntime.receipt?.reviewerBoundary.runtime, null);
+
+    const actualRunDir = path.dirname(noRuntime.receiptPath as string);
+    const receiptBytesBefore = readFileSync(noRuntime.receiptPath as string, "utf8");
+    const receiptAgain = store.writeReceipt(actualRunDir, { ...(noRuntime.receipt as any), kernelVersion: "conflicting-second-creator-version" });
+    assert.equal(receiptAgain.ok, false);
+    assert.equal(receiptAgain.problem, "receipt-exists");
+    assert.equal(receiptAgain.path, noRuntime.receiptPath);
+    assert.equal(readFileSync(noRuntime.receiptPath as string, "utf8"), receiptBytesBefore, "first receipt bytes must remain unchanged");
+
+    // schema-unavailable: a missing judgment schema yields a BLOCKED
+    // receipt, not an exception escaping runCycle.
+    const resolveAny = resolveStub(createStubRuntime(() => {}));
+    const schemaMissing = runCycle({
+      intent,
+      snapshotReader: reader,
+      artifactStore: store,
+      resolveRuntime: resolveAny,
+      judgmentSchemaPathOverride: path.join(tmpdir(), "no-such-judgment-schema.json"),
+      now: () => "2026-08-31T00:07:00.000Z"
+    });
+    assert.equal(schemaMissing.route, "BLOCKED");
+    assert.equal(schemaMissing.routeReason, "schema-unavailable");
+    assert.ok(schemaMissing.receipt?.validation.violations.some((entry) => entry.rule === "run.schema.unavailable"));
+    assert.ok(existsSync(schemaMissing.receiptPath ?? ""));
+
+    const emptySchemaDir = mkdtempSync(path.join(tmpdir(), "torture-empty-schema-"));
+    try {
+      const emptySchemaPath = path.join(emptySchemaDir, "empty.schema.json");
+      writeFileSync(emptySchemaPath, "   \n");
+      const schemaEmpty = runCycle({
+        intent,
+        snapshotReader: reader,
+        artifactStore: store,
+        resolveRuntime: resolveAny,
+        judgmentSchemaPathOverride: emptySchemaPath,
+        now: () => "2026-08-31T00:08:00.000Z"
+      });
+      assert.equal(schemaEmpty.route, "BLOCKED");
+      assert.equal(schemaEmpty.routeReason, "schema-unavailable");
+      assert.ok(schemaEmpty.receipt?.validation.violations.some((entry) => entry.rule === "run.schema.unavailable" && entry.detail.includes("empty")));
+
+      // not-parseable-JSON schema content must also fail closed, and the
+      // critic runtime must never be invoked on that path.
+      let criticInvoked = false;
+      const schemaUnparseable = runCycle({
+        intent,
+        snapshotReader: reader,
+        artifactStore: store,
+        resolveRuntime: resolveStub(createStubRuntime(() => {
+          criticInvoked = true;
+        })),
+        judgmentSchemaPathOverride: (() => {
+          const badPath = path.join(emptySchemaDir, "bad.schema.json");
+          writeFileSync(badPath, "{ not json");
+          return badPath;
+        })(),
+        now: () => "2026-08-31T00:10:00.000Z"
+      });
+      assert.equal(schemaUnparseable.route, "BLOCKED");
+      assert.equal(schemaUnparseable.routeReason, "schema-unavailable");
+      assert.ok(schemaUnparseable.receipt?.validation.violations.some((entry) => entry.rule === "run.schema.unavailable" && entry.detail.includes("parseable")));
+      assert.equal(criticInvoked, false, "critic must not be invoked when the schema contract is not parseable JSON");
+    } finally {
+      rmSync(emptySchemaDir, { recursive: true, force: true });
+    }
+
+    // prompt-unavailable: a missing critic prompt yields a BLOCKED receipt,
+    // mirroring the schema-unavailable failure class.
+    const promptMissing = runCycle({
+      intent,
+      snapshotReader: reader,
+      artifactStore: store,
+      resolveRuntime: resolveAny,
+      criticPromptPathOverride: path.join(tmpdir(), "no-such-critic-prompt.md"),
+      now: () => "2026-08-31T00:09:00.000Z"
+    });
+    assert.equal(promptMissing.route, "BLOCKED");
+    assert.equal(promptMissing.routeReason, "prompt-unavailable");
+    assert.ok(promptMissing.receipt?.validation.violations.some((entry) => entry.rule === "run.prompt.unavailable"));
+    assert.ok(existsSync(promptMissing.receiptPath ?? ""));
+  } finally {
+    rmSync(repo.dir, { recursive: true, force: true });
+    rmSync(runsDir, { recursive: true, force: true });
+  }
+}
+
+// ACC-10 permanent coverage: persisted-packet read-back goes through
+// ArtifactStorePort, so an in-memory artifact store can complete a full
+// APPROVED cycle, and each covered read-back failure mode (unreadable,
+// malformed, different valid identity) blocks before reviewer spend.
+function runMemoryStoreCycleScenario(): void {
+  const reader = createGitSnapshotReader();
+  const repo = buildScenarioRepo();
+  const resolveStub = (runtime: ReviewerRuntimePort) => (): { ok: true; runtime: ReviewerRuntimePort; probes: RuntimeProbe[] } => ({
+    ok: true,
+    runtime,
+    probes: [runtime.probe()]
+  });
+  try {
+    const intent = scenarioIntent(repo);
+    const files = new Map<string, unknown>();
+    const memBase = path.join(tmpdir(), `torture-memstore-${randomUUID()}`);
+    const store: ArtifactStorePort = {
+      resolveRunDir(packet) {
+        return path.join(memBase, packet.packetSha256.slice(0, 8));
+      },
+      writePacket(runDir, packet) {
+        const filePath = path.join(runDir, "packet.json");
+        files.set(filePath, packet);
+        return { ok: true, path: filePath };
+      },
+      writeReceipt(runDir, receipt) {
+        const filePath = path.join(runDir, `receipt-${receipt.receiptId.slice(0, 16)}.json`);
+        files.set(filePath, receipt);
+        return { ok: true, path: filePath };
+      },
+      readPacket(packetPath) {
+        if (!files.has(packetPath)) {
+          return { ok: false, problem: "file-unreadable", detail: `no persisted packet at ${packetPath}` };
+        }
+        return { ok: true, value: files.get(packetPath) };
+      }
+    };
+    // The stub critic obtains the packet from the same in-memory Map,
+    // matching the hash echoed into its prompt.
+    const findPersistedPacket = (request: CriticRequest): Record<string, unknown> => {
+      const echoed = /packetSha256 is ([0-9a-f]{64})/.exec(request.promptText)?.[1];
+      const packet = [...files.values()].find(
+        (entry) => entry !== null && typeof entry === "object" && (entry as Record<string, unknown>).packetSha256 === echoed
+      );
+      assert.ok(packet !== undefined, "reviewer stub must obtain the packet from the in-memory store Map");
+      return packet as Record<string, unknown>;
+    };
+
+    let invocations = 0;
+    const approve = runCycle({
+      intent,
+      snapshotReader: reader,
+      artifactStore: store,
+      resolveRuntime: resolveStub(createStubRuntime((request) => {
+        invocations += 1;
+        writeJudgmentFile(request.outputPath, approvedJudgment(findPersistedPacket(request).packetSha256 as string));
+      })),
+      now: () => "2026-08-31T00:30:00.000Z"
+    });
+    assert.equal(approve.route, "APPROVED", approve.problem);
+    assert.equal(approve.exitCode, 0);
+    assert.equal(invocations, 1);
+    assert.ok(approve.packetPath !== undefined && approve.receiptPath !== undefined);
+    assert.deepEqual(approve.receiptPersistence, { state: "persisted", path: approve.receiptPath });
+    assert.equal(existsSync(memBase), false, "the in-memory store base directory must never be materialized on disk");
+    assert.equal(existsSync(path.dirname(approve.packetPath as string)), false, "the in-memory run directory must never be materialized on disk");
+    assert.ok(files.has(approve.receiptPath as string), "the receipt must be persisted through the in-memory store");
+    const verifiedPair = verifyReceipt({ receipt: files.get(approve.receiptPath as string), packet: files.get(approve.packetPath as string) });
+    assert.equal(verifiedPair.verified, true, JSON.stringify(verifiedPair.violations));
+
+    // after a complete APPROVED review, returned or thrown receipt
+    // write failures preserve the exact receipt object and its route while
+    // making the operation non-actionable with exit 21.
+    let failedReceipt: ReviewReceipt | undefined;
+    let failedWriteInvocations = 0;
+    const returnedFailureStore: ArtifactStorePort = {
+      ...store,
+      writeReceipt(_runDir, receipt) {
+        failedReceipt = receipt;
+        return { ok: false, problem: "disk-full", detail: "no space left\nsecond line is not exposed" };
+      }
+    };
+    const unpersisted = runCycle({
+      intent,
+      snapshotReader: reader,
+      artifactStore: returnedFailureStore,
+      resolveRuntime: resolveStub(createStubRuntime((request) => {
+        failedWriteInvocations += 1;
+        writeJudgmentFile(request.outputPath, approvedJudgment(findPersistedPacket(request).packetSha256 as string));
+      })),
+      now: () => "2026-08-31T00:34:00.000Z"
+    });
+    assert.equal(failedWriteInvocations, 1);
+    assert.equal(unpersisted.route, "APPROVED", "persistence failure must not rewrite the review route");
+    assert.equal(unpersisted.routeReason, "valid-judgment");
+    assert.equal(unpersisted.exitCode, 21, "unpersisted receipt blocks operational progress");
+    assert.equal(unpersisted.receiptPath, undefined);
+    assert.strictEqual(unpersisted.receipt, failedReceipt, "the exact constructed receipt object must be returned");
+    assert.deepEqual(unpersisted.receiptPersistence, {
+      state: "unpersisted",
+      problem: "disk-full",
+      detail: "no space left"
+    });
+    assert.equal(unpersisted.problem, "disk-full");
+    assert.equal(unpersisted.detail, "no space left");
+    const cliOutput = buildRunCommandOutput(unpersisted);
+    assert.strictEqual(cliOutput.receipt, unpersisted.receipt, "structured CLI output must carry the full receipt");
+    assert.deepEqual(cliOutput.receiptPersistence, unpersisted.receiptPersistence);
+    assert.deepEqual(JSON.parse(JSON.stringify(cliOutput)).receipt, unpersisted.receipt, "the full unpersisted receipt must survive JSON serialization");
+
+    // An outer coordinator can persist that same value and run ordinary
+    // verification without another reviewer invocation.
+    assert.ok(unpersisted.receipt !== undefined && unpersisted.packetPath !== undefined);
+    const recovered = store.writeReceipt(path.dirname(unpersisted.packetPath), unpersisted.receipt);
+    assert.ok(recovered.ok && recovered.path !== undefined);
+    assert.strictEqual(files.get(recovered.path), unpersisted.receipt, "recovery must persist the same receipt value");
+    const recoveredVerification = verifyReceipt({
+      receipt: files.get(recovered.path),
+      packet: files.get(unpersisted.packetPath)
+    });
+    assert.equal(recoveredVerification.verified, true, JSON.stringify(recoveredVerification.violations));
+    assert.equal(failedWriteInvocations, 1, "persistence recovery must not invoke the reviewer again");
+
+    let thrownReceipt: ReviewReceipt | undefined;
+    let thrownWriteInvocations = 0;
+    const thrownFailure = runCycle({
+      intent,
+      snapshotReader: reader,
+      artifactStore: {
+        ...store,
+        writeReceipt(_runDir, receipt) {
+          thrownReceipt = receipt;
+          throw new Error("storage device unavailable\nsecond line is not exposed");
+        }
+      },
+      resolveRuntime: resolveStub(createStubRuntime((request) => {
+        thrownWriteInvocations += 1;
+        writeJudgmentFile(request.outputPath, approvedJudgment(findPersistedPacket(request).packetSha256 as string));
+      })),
+      now: () => "2026-08-31T00:35:00.000Z"
+    });
+    assert.equal(thrownWriteInvocations, 1);
+    assert.strictEqual(thrownFailure.receipt, thrownReceipt);
+    assert.equal(thrownFailure.route, "APPROVED");
+    assert.equal(thrownFailure.exitCode, 21);
+    assert.deepEqual(thrownFailure.receiptPersistence, {
+      state: "unpersisted",
+      problem: "receipt-write-failed",
+      detail: "storage device unavailable"
+    });
+
+    // Early-BLOCKED receipts use the same persist-or-return boundary, while
+    // failures before receipt construction still return no synthetic value.
+    let earlyBlockedReceipt: ReviewReceipt | undefined;
+    const earlyBlocked = runCycle({
+      intent,
+      snapshotReader: reader,
+      artifactStore: {
+        ...store,
+        writeReceipt(_runDir, receipt) {
+          earlyBlockedReceipt = receipt;
+          return { ok: false, problem: "receipt-exists", detail: "write-once collision" };
+        }
+      },
+      resolveRuntime: () => ({ ok: false, problem: "no-admitted-reviewer", probes: [] }),
+      now: () => "2026-08-31T00:36:00.000Z"
+    });
+    assert.equal(earlyBlocked.route, "BLOCKED");
+    assert.equal(earlyBlocked.routeReason, "no-admitted-reviewer");
+    assert.equal(earlyBlocked.exitCode, 21);
+    assert.strictEqual(earlyBlocked.receipt, earlyBlockedReceipt);
+    assert.deepEqual(earlyBlocked.receiptPersistence, {
+      state: "unpersisted",
+      problem: "receipt-exists",
+      detail: "write-once collision"
+    });
+
+    let preConstructionWrites = 0;
+    const preConstruction = runCycle({
+      intent: { ...intent, mission: "" },
+      snapshotReader: reader,
+      artifactStore: {
+        ...store,
+        writeReceipt() {
+          preConstructionWrites += 1;
+          return { ok: false, problem: "must-not-run" };
+        }
+      },
+      now: () => "2026-08-31T00:37:00.000Z"
+    });
+    assert.equal(preConstruction.route, "BLOCKED");
+    assert.equal(preConstruction.receipt, undefined);
+    assert.equal(preConstruction.receiptPersistence, undefined);
+    assert.equal(preConstructionWrites, 0);
+
+    // Before-spend: a read failure, a malformed read-back, and a different
+    // valid packet identity all block as packet-write-verification-failed
+    // with zero reviewer invocations.
+    const identityCloneRead: ArtifactStorePort = {
+      ...store,
+      readPacket(packetPath) {
+        const stored = files.get(packetPath) as Record<string, unknown>;
+        const clone = { ...stored, mission: "a different mission than the one assembled" };
+        return { ok: true, value: { ...clone, packetSha256: computePacketSha256(clone), packetBytes: canonicalPacketBytes(clone) } };
+      }
+    };
+    const readOverrides: { label: string; store: ArtifactStorePort }[] = [
+      {
+        label: "read failure",
+        store: { ...store, readPacket: () => ({ ok: false, problem: "file-unreadable", detail: "read-back denied" }) }
+      },
+      {
+        label: "malformed read-back",
+        store: { ...store, readPacket: () => ({ ok: true, value: "not-a-packet" }) }
+      },
+      {
+        label: "different valid packet identity",
+        store: identityCloneRead
+      }
+    ];
+    for (const [index, entry] of readOverrides.entries()) {
+      let blockedInvocations = 0;
+      const blocked = runCycle({
+        intent,
+        snapshotReader: reader,
+        artifactStore: entry.store,
+        resolveRuntime: resolveStub(createStubRuntime(() => {
+          blockedInvocations += 1;
+        })),
+        now: () => `2026-08-31T00:3${index + 1}:00.000Z`
+      });
+      assert.equal(blocked.route, "BLOCKED", entry.label);
+      assert.equal(blocked.problem, "packet-write-verification-failed", entry.label);
+      assert.equal(blocked.prepared, false, entry.label);
+      assert.equal(blocked.receipt, undefined, entry.label);
+      assert.equal(blockedInvocations, 0, `${entry.label}: reviewer must not be invoked`);
+    }
+  } finally {
+    rmSync(repo.dir, { recursive: true, force: true });
+  }
+}
+
+function runResolverScenario(): void {
+  const binDir = mkdtempSync(path.join(tmpdir(), "torture-bins-"));
+  try {
+    const fakeCodex = [
+      "#!/bin/sh",
+      'case "$1" in',
+      "  --version) echo 'codex-cli 0.0.0-fake' ;;",
+      "  login) shift; if [ \"$1\" = \"status\" ]; then echo 'Logged in using ChatGPT'; fi ;;",
+      "esac"
+    ].join("\n");
+    const fakeClaude = [
+      "#!/bin/sh",
+      'case "$1" in',
+      "  --version) echo '1.0.0 (Claude Code)' ;;",
+      "  auth) shift; if [ \"$1\" = \"status\" ]; then echo '{\"loggedIn\": true}'; fi ;;",
+      "esac"
+    ].join("\n");
+    writeFileSync(path.join(binDir, "codex"), `${fakeCodex}\n`);
+    writeFileSync(path.join(binDir, "claude"), `${fakeClaude}\n`);
+    chmodSync(path.join(binDir, "codex"), 0o755);
+    chmodSync(path.join(binDir, "claude"), 0o755);
+
+    const both = resolveReviewer({ pathEnv: binDir });
+    assert.ok(both.ok);
+    assert.equal(both.runtime.name, "codex", "priority order must prefer codex");
+
+    const codexOnlyPath = mkdtempSync(path.join(tmpdir(), "torture-bins2-"));
+    try {
+      writeFileSync(path.join(codexOnlyPath, "codex"), `${fakeCodex}\n`);
+      chmodSync(path.join(codexOnlyPath, "codex"), 0o755);
+      const codexOnly = resolveReviewer({ pathEnv: codexOnlyPath });
+      assert.ok(codexOnly.ok);
+      assert.equal(codexOnly.runtime.name, "codex");
+
+      const preference = resolveReviewer({ preference: "claude", pathEnv: binDir });
+      assert.ok(preference.ok);
+      assert.equal(preference.runtime.name, "claude");
+
+      const unknownPreference = resolveReviewer({ preference: "nonexistent", pathEnv: binDir });
+      assert.ok(!unknownPreference.ok);
+      assert.equal(unknownPreference.problem, "no-admitted-reviewer");
+
+      const throwingProbe = resolveReviewer({
+        preference: "throwing",
+        runtimeFactory: () => {
+          const runtime = createStubRuntime(() => {});
+          runtime.probe = () => { throw new Error("probe exploded"); };
+          return runtime;
+        }
+      });
+      assert.ok(!throwingProbe.ok);
+      assert.equal(throwingProbe.problem, "no-admitted-reviewer");
+      assert.equal(throwingProbe.probes[0]?.admitted, false);
+      assert.ok(throwingProbe.probes[0]?.errors.some((entry) => entry.includes("probe exploded")));
+    } finally {
+      rmSync(codexOnlyPath, { recursive: true, force: true });
+    }
+
+    const unauthDir = mkdtempSync(path.join(tmpdir(), "torture-bins3-"));
+    try {
+      const unauthCodex = [
+        "#!/bin/sh",
+        'case "$1" in',
+        "  --version) echo 'codex-cli 0.0.0-fake' ;;",
+        "  login) shift; if [ \"$1\" = \"status\" ]; then echo 'Not logged in'; exit 1; fi ;;",
+        "esac"
+      ].join("\n");
+      writeFileSync(path.join(unauthDir, "codex"), `${unauthCodex}\n`);
+      writeFileSync(path.join(unauthDir, "claude"), `${fakeClaude}\n`);
+      chmodSync(path.join(unauthDir, "codex"), 0o755);
+      chmodSync(path.join(unauthDir, "claude"), 0o755);
+      const fallsThrough = resolveReviewer({ pathEnv: unauthDir });
+      assert.ok(fallsThrough.ok);
+      assert.equal(fallsThrough.runtime.name, "claude", "unauthenticated runtime must be skipped");
+
+      const empty = resolveReviewer({ pathEnv: path.join(unauthDir, "empty") });
+      assert.ok(!empty.ok);
+      assert.equal(empty.problem, "no-admitted-reviewer");
+      assert.ok(empty.probes.length >= 2);
+    } finally {
+      rmSync(unauthDir, { recursive: true, force: true });
+    }
+  } finally {
+    rmSync(binDir, { recursive: true, force: true });
+  }
+}
+
+// Verify is the consumer-side re-derivation of a receipt from its
+// artifacts. The strongest oracle for it uses real cycle output: run a
+// stub-critic approval to disk, then prove that verifyReceipt re-derives
+// it clean and catches tampering with either artifact.
+function runVerifyScenario(): void {
+  const reader = createGitSnapshotReader();
+  const runsDir = mkdtempSync(path.join(tmpdir(), "torture-verify-"));
+  const store = createFsArtifactStore({ baseDir: runsDir });
+  const repo = buildScenarioRepo();
+  const resolveStub = (runtime: ReviewerRuntimePort) => (): { ok: true; runtime: ReviewerRuntimePort; probes: RuntimeProbe[] } => ({
+    ok: true,
+    runtime,
+    probes: []
+  });
+  try {
+    const approved = runCycle({
+      intent: scenarioIntent(repo),
+      snapshotReader: reader,
+      artifactStore: store,
+      resolveRuntime: resolveStub(createStubRuntime((request) => {
+        const packet = JSON.parse(readFileSync(request.packetPath, "utf8"));
+        writeJudgmentFile(request.outputPath, approvedJudgment(packet.packetSha256));
+      })),
+      now: () => "2026-08-31T00:20:00.000Z"
+    });
+    assert.equal(approved.route, "APPROVED", approved.problem);
+    const storedPacket = readJsonFile(approved.packetPath as string);
+    const storedReceipt = readJsonFile(approved.receiptPath as string);
+    assert.ok(storedPacket.ok && storedReceipt.ok);
+    const packet = storedPacket.value as Record<string, unknown>;
+    const receipt = storedReceipt.value as Record<string, unknown>;
+
+    const clean = verifyReceipt({ receipt, packet });
+    assert.deepEqual(clean.violations, [], "a receipt straight from the cycle must re-derive clean");
+    assert.equal(clean.verified, true);
+
+    const expectRule = (candidateReceipt: unknown, candidatePacket: unknown, rule: string): void => {
+      const outcome = verifyReceipt({ receipt: candidateReceipt, packet: candidatePacket });
+      assert.equal(outcome.verified, false, `expected ${rule}`);
+      assert.ok(outcome.violations.some((entry) => entry.rule === rule), JSON.stringify(outcome.violations));
+    };
+
+    const subjectMutations: Record<string, unknown> = {
+      repo: "/different/repository",
+      base: "f".repeat(40),
+      candidate: "e".repeat(40),
+      mission: "A different mission.",
+      acceptanceCriteria: ["A different acceptance criterion."]
+    };
+    for (const [key, value] of Object.entries(subjectMutations)) {
+      const changed = structuredClone(receipt);
+      (changed.subject as Record<string, unknown>)[key] = value;
+      expectRule(changed, packet, `verify.binding.subject.${key}`);
+    }
+
+    const emptyBoundary = structuredClone(receipt);
+    emptyBoundary.reviewerBoundary = {};
+    expectRule(emptyBoundary, packet, "verify.reviewerBoundary.runtime");
+
+    const malformedRuntime = structuredClone(receipt);
+    (malformedRuntime.reviewerBoundary as Record<string, any>).runtime.admitted = "yes";
+    expectRule(malformedRuntime, packet, "verify.reviewerBoundary.runtime.admitted");
+
+    const malformedExecution = structuredClone(receipt);
+    (malformedExecution.reviewerBoundary as Record<string, any>).runtime.execution = {
+      status: "completed",
+      failureReason: "nonzero-exit",
+      exitStatus: 1,
+      signal: null,
+      errorCode: null
+    };
+    expectRule(malformedExecution, packet, "verify.reviewerBoundary.runtime.execution.consistency");
+
+    const unadmitted = structuredClone(receipt);
+    (unadmitted.reviewerBoundary as Record<string, any>).runtime.admitted = false;
+    expectRule(unadmitted, packet, "verify.route");
+    expectRule(unadmitted, packet, "verify.routeReason");
+
+    const malformedIsolation = structuredClone(receipt);
+    (malformedIsolation.reviewerBoundary as Record<string, any>).isolation.strongIsolationEquivalent = "no";
+    expectRule(malformedIsolation, packet, "verify.reviewerBoundary.isolation.strongIsolationEquivalent");
+
+    const malformedUsage = structuredClone(receipt);
+    (malformedUsage.reviewerBoundary as Record<string, unknown>).usage = { source: "stub", status: "partial" };
+    expectRule(malformedUsage, packet, "verify.reviewerBoundary.usage.status");
+
+    const malformedValidation = structuredClone(receipt);
+    malformedValidation.validation = { valid: "yes", violations: {} };
+    expectRule(malformedValidation, packet, "verify.validation.valid");
+    expectRule(malformedValidation, packet, "verify.validation.violations");
+
+    const malformedMutation = structuredClone(receipt);
+    malformedMutation.mutationCheck = { checked: false, changed: true };
+    expectRule(malformedMutation, packet, "verify.mutationCheck.consistency");
+
+    const malformedPacket = structuredClone(packet);
+    malformedPacket.checkEvidence = null;
+    expectRule(receipt, malformedPacket, "verify.packet.schema");
+
+    const unknownVersion = structuredClone(receipt);
+    unknownVersion.version = "9.0";
+    (unknownVersion.subject as Record<string, unknown>).mission = "Must not be compared.";
+    const unsupported = verifyReceipt({ receipt: unknownVersion, packet });
+    assert.deepEqual(unsupported.violations.map((entry) => entry.rule), ["verify.receipt.version"]);
+
+    const legacy = structuredClone(receipt);
+    legacy.version = "1.0";
+    delete legacy.kernelVersion;
+    (legacy.reviewerBoundary as Record<string, any>).runtime.exitStatus = 0;
+    delete (legacy.reviewerBoundary as Record<string, any>).runtime.execution;
+    assert.equal(verifyReceipt({ receipt: legacy, packet }).verified, true, "schema 1.0 does not require kernelVersion");
+
+    const legacy11 = structuredClone(legacy);
+    legacy11.version = "1.1";
+    legacy11.kernelVersion = receipt.kernelVersion;
+    assert.equal(verifyReceipt({ receipt: legacy11, packet }).verified, true, "schema 1.1 retains the legacy runtime shape");
+
+    const legacy12 = structuredClone(receipt);
+    legacy12.version = "1.2";
+    assert.equal(verifyReceipt({ receipt: legacy12, packet }).verified, true, "schema 1.2 retains the schema-1.2 route interpretation");
+
+    const legacy12Unavailable = structuredClone(legacy12);
+    legacy12Unavailable.mutationCheck = { checked: false, changed: false, reason: "status-unavailable" };
+    assert.equal(
+      verifyReceipt({ receipt: legacy12Unavailable, packet }).verified,
+      true,
+      "schema 1.2 historical semantics: an unavailable status observation did not block approval"
+    );
+
+    const v13Unavailable = structuredClone(receipt);
+    v13Unavailable.mutationCheck = { checked: false, changed: false, reason: "workspace-observation-unavailable" };
+    const v13Outcome = verifyReceipt({ receipt: v13Unavailable, packet });
+    assert.equal(v13Outcome.verified, false, "schema 1.3 must refuse approval when the workspace observation is unavailable");
+    assert.ok(
+      v13Outcome.violations.some((entry) => entry.rule === "verify.routeReason" && entry.detail.includes("workspace-observation-unavailable")),
+      JSON.stringify(v13Outcome.violations)
+    );
+
+    const v13InvalidUnavailableReason = structuredClone(v13Unavailable);
+    v13InvalidUnavailableReason.route = "BLOCKED";
+    v13InvalidUnavailableReason.routeReason = "workspace-observation-unavailable";
+    v13InvalidUnavailableReason.mutationCheck = { checked: false, changed: false, reason: "status-unavailable" };
+    expectRule(v13InvalidUnavailableReason, packet, "verify.mutationCheck.reason");
+
+    const noRuntime = runCycle({
+      intent: scenarioIntent(repo),
+      snapshotReader: reader,
+      artifactStore: store,
+      resolveRuntime: () => ({
+        ok: false,
+        problem: "no-admitted-reviewer",
+        probes: [{
+          runtime: "stub",
+          binaryPath: null,
+          version: null,
+          authenticated: "unknown",
+          admitted: false,
+          warnings: [],
+          errors: ["stub runtime unavailable"]
+        }]
+      }),
+      now: () => "2026-08-31T00:21:00.000Z"
+    });
+    assert.equal(noRuntime.receipt?.judgment, null);
+    const skippedPacket = readJsonFile(noRuntime.packetPath as string);
+    assert.ok(skippedPacket.ok && noRuntime.receipt !== undefined);
+    const skippedVerification = verifyReceipt({ receipt: noRuntime.receipt, packet: skippedPacket.value });
+    assert.equal(skippedVerification.verified, true, JSON.stringify(skippedVerification.violations));
+
+    const attempted = runCycle({
+      intent: scenarioIntent(repo),
+      snapshotReader: reader,
+      artifactStore: store,
+      resolveRuntime: resolveStub(createStubRuntime(() => {})),
+      now: () => "2026-08-31T00:22:00.000Z"
+    });
+    assert.equal(attempted.receipt?.judgment, null);
+    assert.equal(attempted.receipt?.reviewerBoundary.runtime?.runtime, "stub");
+    const attemptedPacket = readJsonFile(attempted.packetPath as string);
+    assert.ok(attemptedPacket.ok && attempted.receipt !== undefined);
+    const attemptedVerification = verifyReceipt({ receipt: attempted.receipt, packet: attemptedPacket.value });
+    assert.equal(attemptedVerification.verified, true, JSON.stringify(attemptedVerification.violations));
+
+    const noProvenance = structuredClone(receipt);
+    (noProvenance.reviewerBoundary as Record<string, unknown>).runtime = null;
+    expectRule(noProvenance, packet, "verify.reviewer.runtime");
+
+    const changedValidation = structuredClone(receipt);
+    changedValidation.judgment = {
+      ...(changedValidation.judgment as Record<string, unknown>),
+      findings: [majorFinding()]
+    };
+    const invalidValidation = validateJudgment({
+      judgment: changedValidation.judgment,
+      packet: packet as unknown as ReviewPacket
+    });
+    changedValidation.validation = invalidValidation;
+    changedValidation.route = "BLOCKED";
+    changedValidation.routeReason = "invalid-judgment";
+    const invalidVerification = verifyReceipt({ receipt: changedValidation, packet });
+    assert.equal(invalidVerification.verified, true, JSON.stringify(invalidVerification.violations));
+    invalidValidation.violations[0] = {
+      ...invalidValidation.violations[0] as { rule: string; detail: string },
+      detail: "The recorded validation detail was edited."
+    };
+    expectRule(changedValidation, packet, "verify.judgment.validation");
+
+    const tamperedPacket = { ...packet, mission: "A different mission than the one that was reviewed." };
+    const packetTampered = verifyReceipt({ receipt, packet: tamperedPacket });
+    assert.equal(packetTampered.verified, false);
+    assert.ok(packetTampered.violations.some((entry) => entry.rule === "verify.packet.schema"), JSON.stringify(packetTampered.violations));
+
+    const tamperedReceipt = {
+      ...receipt,
+      judgment: { ...(receipt.judgment as Record<string, unknown>), status: "LOOP", findings: [] }
+    };
+    const judgmentTampered = verifyReceipt({ receipt: tamperedReceipt, packet });
+    assert.equal(judgmentTampered.verified, false);
+    assert.ok(judgmentTampered.violations.some((entry) => entry.rule === "verify.judgment.validation"), JSON.stringify(judgmentTampered.violations));
+    assert.ok(judgmentTampered.violations.some((entry) => entry.rule === "verify.route"), JSON.stringify(judgmentTampered.violations));
+
+    const foreignPacket = { ...packet, packetSha256: "0".repeat(64) };
+    const bindingBroken = verifyReceipt({ receipt, packet: foreignPacket });
+    assert.equal(bindingBroken.verified, false);
+    assert.ok(bindingBroken.violations.some((entry) => entry.rule === "verify.packet.schema" || entry.rule === "verify.binding.packetSha256"), JSON.stringify(bindingBroken.violations));
+  } finally {
+    rmSync(repo.dir, { recursive: true, force: true });
+    rmSync(runsDir, { recursive: true, force: true });
+  }
+}
+
+const handlers: Record<string, (fixture?: any) => void> = {
+  "validate-judgment": runValidateJudgmentFixture,
+  "canonical-json": runCanonicalJsonFixture,
+  "packet-validation": runPacketValidationFixture,
+  "budget": runBudgetFixture,
+  "intent-schema-parity": runIntentSchemaParityFixture,
+  "reviewer-invocation": runReviewerInvocationFixture,
+  "reviewer-usage": runReviewerUsageFixture,
+  "source-invariant": () => runSourceInvariants(),
+  "git-evidence-scenario": () => runGitEvidenceScenario(),
+  "check-runner-scenario": () => runCheckRunnerScenario(),
+  "prepare-cycle-scenario": () => runPrepareCycleScenario(),
+  "review-cycle-scenario": () => runReviewCycleScenario(),
+  "memory-store-cycle-scenario": () => runMemoryStoreCycleScenario(),
+  "verify-scenario": () => runVerifyScenario(),
+  "resolver-scenario": () => runResolverScenario()
+};
+
+let passed = 0;
+const failures: { name: string; error: unknown }[] = [];
+for (const check of plan.checks) {
+  const handler = handlers[check.kind];
+  assert.ok(handler !== undefined, `no handler for kind ${check.kind}`);
+  try {
+    if (check.fixture === null) {
+      handler();
+    } else {
+      handler(loadFixture(check.fixture));
+    }
+    passed += 1;
+    console.log(`ok   ${check.name}`);
+  } catch (error) {
+    failures.push({ name: check.name, error });
+    console.error(`FAIL ${check.name}`);
+    const lines = (error as Error).message.split("\n").slice(0, 8);
+    for (const line of lines) {
+      console.error(`     ${line}`);
+    }
+  }
+}
+
+console.log(`\n${passed}/${plan.checks.length} checks passed`);
+if (failures.length > 0) {
+  process.exitCode = 1;
+}

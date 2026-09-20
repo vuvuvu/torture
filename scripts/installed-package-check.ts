@@ -1,0 +1,185 @@
+#!/usr/bin/env node
+// Installed-consumer regression: pack the real publishable tarball, install
+// it into a temporary consumer with install scripts disabled, and execute
+// the installed bin outside this checkout. Zero model calls: --help plus a
+// --prepare-only cycle against a temporary committed Git repository, proving
+// package.json, prompt, and judgment-schema asset resolution from the
+// emitted dist/ layout (src/run.ts resolves all three via ../ from its own
+// module URL).
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import assert from "node:assert/strict";
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+
+interface CommandResult {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+function runCommand(command: string, args: string[], options: { cwd: string; env?: NodeJS.ProcessEnv }): CommandResult {
+  const result = spawnSync(command, args, {
+    cwd: options.cwd,
+    encoding: "utf8",
+    timeout: 180000,
+    env: options.env ?? process.env
+  });
+  assert.equal(result.error, undefined, `${command} ${args.join(" ")} failed to spawn: ${String(result.error)}`);
+  return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+}
+
+function buildCommittedRepo(dir: string): { base: string; candidate: string } {
+  const git = (args: string[]): string => {
+    const result = runCommand("git", args, { cwd: dir });
+    assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
+    return result.stdout.trim();
+  };
+  git(["init", "-q"]);
+  writeFileSync(path.join(dir, "a.txt"), "line1\nline2\nline3\n");
+  git(["add", "a.txt"]);
+  git(["-c", "user.email=torture@installed", "-c", "user.name=torture", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "base"]);
+  const base = git(["rev-parse", "HEAD"]);
+  writeFileSync(path.join(dir, "a.txt"), "line1\nline2 changed\nline3\n");
+  writeFileSync(path.join(dir, "b.txt"), "new file\n");
+  git(["add", "a.txt", "b.txt"]);
+  git(["-c", "user.email=torture@installed", "-c", "user.name=torture", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "candidate"]);
+  const candidate = git(["rev-parse", "HEAD"]);
+  return { base, candidate };
+}
+
+const work = mkdtempSync(path.join(tmpdir(), "torture-installed-"));
+try {
+  const rootPackage = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as {
+    name?: string;
+    bin?: Record<string, string>;
+  };
+  assert.equal(rootPackage.name, "torture", "package name must be torture");
+  assert.equal(rootPackage.bin?.torture, "dist/cli.js", "bin must map torture to dist/cli.js");
+
+  // The consumer gate must not depend on the caller's npm cache ownership or
+  // configuration. The local tarball installs offline into this private cache.
+  const npmEnv = { ...process.env, npm_config_cache: path.join(work, "npm-cache") };
+
+  // 1. Pack through the real packaging path: prepack emits dist/ from
+  // tsconfig.publish.json, and the tarball is what npm would publish.
+  const pack = runCommand("npm", ["pack", "--json", "--pack-destination", work], { cwd: root, env: npmEnv });
+  assert.equal(pack.status, 0, `npm pack failed: ${pack.stderr}`);
+  const packReport = JSON.parse(pack.stdout) as { filename: string; files: { path: string }[] }[];
+  const packed = packReport[0];
+  assert.ok(packed, "npm pack must report one tarball");
+  assert.ok(packed.filename.startsWith("torture-"), `tarball filename must carry the package name: ${packed.filename}`);
+  const tarballPath = path.join(work, packed.filename);
+
+  // 2. The tarball must carry the bin target, the runtime assets that
+  // dist/run.ts resolves relative to itself (../package.json, ../prompts,
+  // ../schemas), and the public metadata files. package/package.json is
+  // always included by npm; README.md and LICENSE are asserted so a future
+  // files-array regression cannot silently drop them.
+  const entries = packed.files.map((file) => file.path);
+  for (const required of ["dist/cli.js", "prompts/critic.md", "schemas/judgment.schema.json", "package.json", "README.md", "LICENSE"]) {
+    assert.ok(entries.includes(required), `tarball must include ${required}`);
+  }
+
+  // The npm package ships runtime assets only. Development-only paths —
+  // source, fixtures, tests, scripts, and governance documents — must stay
+  // out of the tarball; most do not belong in the public repository at all.
+  const forbiddenFiles = new Set(["check.ts", "AGENTS.md"]);
+  const forbiddenPrefixes = ["src/", "fixtures/", "tests/", "scripts/", "docs/adr/", "docs/proposals/", "docs/maintainer/"];
+  for (const entry of entries) {
+    assert.ok(!forbiddenFiles.has(entry), `tarball must not include ${entry}`);
+    for (const prefix of forbiddenPrefixes) {
+      assert.ok(!entry.startsWith(prefix), `tarball must not include ${prefix}* (found ${entry})`);
+    }
+  }
+
+  // 3. Install into a temporary consumer with install scripts disabled.
+  const consumerDir = path.join(work, "consumer");
+  mkdirSync(consumerDir);
+  writeFileSync(
+    path.join(consumerDir, "package.json"),
+    `${JSON.stringify({ name: "torture-consumer", version: "0.0.0", private: true }, null, 2)}\n`
+  );
+  const install = runCommand(
+    "npm",
+    ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--offline", tarballPath],
+    { cwd: consumerDir, env: npmEnv }
+  );
+  assert.equal(install.status, 0, `consumer install failed: ${install.stderr}`);
+
+  const installedBin = path.join(consumerDir, "node_modules", ".bin", "torture");
+  const installedPackage = path.join(consumerDir, "node_modules", "torture");
+  assert.ok(existsSync(installedBin), "installed consumer must expose the torture bin");
+
+  // 4. The installed bin executes outside the checkout. This proves the
+  // emitted JavaScript loads (rewritten imports) and the shebang wiring
+  // works; a raw .ts bin dies here with
+  // ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING.
+  const help = runCommand(installedBin, ["--help"], { cwd: consumerDir });
+  assert.equal(help.status, 0, `installed --help failed: ${help.stderr}`);
+  assert.ok(help.stderr.includes("one bounded review cycle"), "installed --help must print usage");
+  assert.ok(help.stderr.includes("torture run"), "installed --help must use the torture command name");
+
+  const expectedVersion = (JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version: string }).version;
+  const version = runCommand(installedBin, ["--version"], { cwd: consumerDir });
+  assert.equal(version.status, 0, `installed --version failed: ${version.stderr}`);
+  assert.equal(version.stdout.trim(), expectedVersion, "installed --version must print the package version");
+
+  // 5. Runtime assets must be reachable at exactly the paths dist/run.js
+  // derives: ../prompts/critic.md and ../schemas/judgment.schema.json.
+  const prompt = readFileSync(path.join(installedPackage, "prompts", "critic.md"), "utf8");
+  assert.ok(prompt.length > 0, "installed critic prompt must be non-empty");
+  const schema = JSON.parse(readFileSync(path.join(installedPackage, "schemas", "judgment.schema.json"), "utf8")) as {
+    properties?: { packetSha256?: unknown };
+  };
+  assert.ok(schema.properties?.packetSha256 !== undefined, "installed judgment schema must bind packetSha256");
+
+  // 6. Zero-model prepare-only cycle from the installed artifact against a
+  // temporary committed Git repository. Exit 0 with prepared=true requires
+  // the emitted layout to resolve ../package.json (receipt provenance reads
+  // the version before any artifact is written) and the packet to be
+  // assembled, written, and re-validated on disk.
+  const subjectDir = path.join(work, "subject");
+  mkdirSync(subjectDir);
+  const { base, candidate } = buildCommittedRepo(subjectDir);
+  const intentPath = path.join(work, "intent.json");
+  writeFileSync(
+    intentPath,
+    `${JSON.stringify(
+      {
+        intentVersion: "1",
+        repo: subjectDir,
+        base,
+        candidate,
+        mission: "Change line 2 and add b.txt.",
+        acceptanceCriteria: ["a.txt line 2 changed", "b.txt exists"],
+        checks: [{ command: "cat a.txt" }],
+        supportingFiles: [{ path: "b.txt" }],
+        knownRisks: [],
+        omittedEvidence: []
+      },
+      null,
+      2
+    )}\n`
+  );
+  const runsDir = path.join(work, "runs");
+  const prepare = runCommand(
+    installedBin,
+    ["run", "--intent", intentPath, "--prepare-only", "--out", runsDir],
+    { cwd: consumerDir }
+  );
+  assert.equal(prepare.status, 0, `installed prepare-only failed: ${prepare.stdout}${prepare.stderr}`);
+  const outcome = JSON.parse(prepare.stdout) as { prepared?: boolean; packetPath?: string };
+  assert.equal(outcome.prepared, true, "installed prepare-only must report prepared");
+  assert.ok(typeof outcome.packetPath === "string" && outcome.packetPath.length > 0, "packetPath must be reported");
+  const packet = JSON.parse(readFileSync(outcome.packetPath as string, "utf8")) as { packetSha256?: string; packageType?: string };
+  assert.equal(typeof packet.packetSha256, "string", "written packet must be readable and bound");
+  assert.equal(packet.packageType, "torture-packet", "serialized packet identity must be torture-packet");
+} finally {
+  rmSync(work, { recursive: true, force: true });
+}
+
+console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, prepare-only asset resolution)");

@@ -1,0 +1,704 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { canonicalize, sha256Hex } from "./core/canonical.ts";
+import { deriveRoute, ROUTE_EXIT_CODES } from "./core/derive-route.ts";
+import { assemblePacket } from "./core/build-packet.ts";
+import { resolveMaxPacketBytes } from "./core/budget.ts";
+import { buildReceipt } from "./core/receipt.ts";
+import { validatePacket } from "./core/packet-schema.ts";
+import { validateIntent } from "./core/validate-intent.ts";
+import { validateJudgment } from "./core/validate-judgment.ts";
+import type {
+  CriticJudgment,
+  IsolationEvidence,
+  ReviewIntent,
+  ReviewPacket,
+  ReviewReceipt,
+  Route,
+  RuntimeExecution,
+  RuntimeProvenance,
+  RuntimeUsageSummary,
+  ValidationResult,
+  Violation
+} from "./core/types.ts";
+import type { SnapshotReaderPort } from "./ports/snapshot-reader.ts";
+import type { ArtifactStorePort, WriteOutcome } from "./ports/artifact-store.ts";
+import type { CriticRequest, ReviewerRuntimePort, RuntimeInvocationResult } from "./ports/reviewer-runtime.ts";
+import { createGitSnapshotReader } from "./adapters/git-snapshot-reader.ts";
+import { createFsArtifactStore } from "./adapters/fs-artifact-store.ts";
+import { resolveReviewer, type RuntimeResolution } from "./adapters/reviewer/resolve.ts";
+import { boundedStderr } from "./adapters/reviewer/shared.ts";
+
+export const DEFAULT_REVIEWER_TIMEOUT_MS = 1800000;
+
+const JUDGMENT_SCHEMA_PATH = fileURLToPath(new URL("../schemas/judgment.schema.json", import.meta.url));
+const CRITIC_PROMPT_PATH = fileURLToPath(new URL("../prompts/critic.md", import.meta.url));
+
+export function resolveReviewerTimeoutMs(env: NodeJS.ProcessEnv = process.env): number | null {
+  const raw = env.TORTURE_REVIEWER_TIMEOUT_MS;
+  if (raw === undefined || raw === "") {
+    return DEFAULT_REVIEWER_TIMEOUT_MS;
+  }
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+    return null;
+  }
+  return parsed;
+}
+
+export interface CycleOptions {
+  intent: unknown;
+  reviewerName?: string;
+  prepareOnly?: boolean;
+  outDir?: string;
+  maxPacketBytes?: number;
+  reviewerTimeoutMs?: number;
+  now?: () => string;
+  snapshotReader?: SnapshotReaderPort;
+  artifactStore?: ArtifactStorePort;
+  resolveRuntime?: (preference?: string) => RuntimeResolution;
+  // Test seam: override the judgment schema location so the gate can force
+  // read failures and empty contracts deterministically.
+  judgmentSchemaPathOverride?: string;
+  // Test seam: override the critic prompt location, mirroring the schema seam.
+  criticPromptPathOverride?: string;
+  // Test seam: override how the kernel reads its own version (receipt
+  // provenance). The default reads the version out of package.json.
+  kernelVersionReader?: () => string;
+}
+
+interface CycleOutcomeFields {
+  prepared: boolean;
+  prepareOnly: boolean;
+  route: Route | null;
+  exitCode: number;
+  routeReason?: string;
+  problem?: string;
+  detail?: string;
+  violations?: Violation[];
+  packetSha256?: string;
+  packetPath?: string;
+  receiptPath?: string;
+}
+
+// Persist-or-return: the durable status of an already constructed
+// receipt. `persisted` carries the durable location; `unpersisted` carries
+// bounded storage-failure detail. The state never overloads the receipt
+// route: an unpersisted APPROVED receipt is still an APPROVED receipt value
+// whose workflow progress is blocked, not a rewritten route.
+export type ReceiptPersistence =
+  | { state: "persisted"; path: string }
+  | { state: "unpersisted"; problem: string; detail?: string };
+
+// receipt and persistence state cross the public boundary together.
+// Before receipt construction, neither property exists.
+export type CycleOutcome = CycleOutcomeFields & (
+  | { receipt?: undefined; receiptPersistence?: undefined }
+  | { receipt: ReviewReceipt; receiptPersistence: ReceiptPersistence }
+);
+
+// An unpersisted receipt is operationally non-actionable: callers exit as
+// blocked even though the preserved route may read APPROVED.
+const RECEIPT_UNPERSISTED_EXIT_CODE = ROUTE_EXIT_CODES.BLOCKED;
+
+const STORE_FAILURE_PROBLEM_LIMIT = 80;
+const STORE_FAILURE_DETAIL_LIMIT = 200;
+
+function boundStoreFailureText(value: string | undefined, limit: number): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const bounded = (value.split("\n")[0] ?? "").slice(0, limit);
+  return bounded.length > 0 ? bounded : undefined;
+}
+
+function thrownStoreFailureDetail(error: unknown): string | undefined {
+  return boundStoreFailureText(error instanceof Error ? error.message : String(error), STORE_FAILURE_DETAIL_LIMIT);
+}
+
+// persist or return. A failure here — returned or thrown — never
+// discards, rebuilds, or re-derives the receipt; the caller receives the
+// exact constructed value plus this bounded persistence state.
+function persistReceipt(store: ArtifactStorePort, runDir: string, receipt: ReviewReceipt): ReceiptPersistence {
+  let written: WriteOutcome;
+  try {
+    written = store.writeReceipt(runDir, receipt);
+  } catch (error) {
+    return { state: "unpersisted", problem: "receipt-write-failed", detail: thrownStoreFailureDetail(error) };
+  }
+  if (!written.ok) {
+    return {
+      state: "unpersisted",
+      problem: boundStoreFailureText(written.problem, STORE_FAILURE_PROBLEM_LIMIT) ?? "receipt-write-failed",
+      detail: boundStoreFailureText(written.detail, STORE_FAILURE_DETAIL_LIMIT)
+    };
+  }
+  if (typeof written.path !== "string" || written.path.length === 0) {
+    return { state: "unpersisted", problem: "receipt-write-path-missing" };
+  }
+  return { state: "persisted", path: written.path };
+}
+
+function blockedOutcome(partial: Partial<CycleOutcomeFields> & { problem?: string; detail?: string }): CycleOutcome {
+  return {
+    prepared: false,
+    prepareOnly: false,
+    route: "BLOCKED",
+    exitCode: ROUTE_EXIT_CODES.BLOCKED,
+    routeReason: partial.problem ?? "blocked",
+    ...partial
+  };
+}
+
+export function readKernelVersion(): string {
+  const raw = readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8");
+  const parsed = JSON.parse(raw) as { version?: unknown };
+  if (typeof parsed.version !== "string" || parsed.version.length === 0) {
+    throw new Error("package.json declares no version");
+  }
+  return parsed.version;
+}
+
+function adapterFailure(error: unknown, previous?: RuntimeInvocationResult): RuntimeInvocationResult {
+  const errorCode = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : null;
+  const detail = error instanceof Error ? error.message : String(error);
+  if (previous?.status === "failed") {
+    return {
+      ...previous,
+      stderr: [previous.stderr, detail].filter((entry) => entry.length > 0).join("\n")
+    };
+  }
+  return {
+    status: "failed",
+    failureReason: "adapter-error",
+    exitStatus: previous?.exitStatus ?? null,
+    signal: previous?.signal ?? null,
+    errorCode,
+    stdout: previous?.stdout ?? "",
+    stderr: [previous?.stderr ?? "", detail].filter((entry) => entry.length > 0).join("\n")
+  };
+}
+
+function executeReviewer(runtime: ReviewerRuntimePort, request: CriticRequest): {
+  invocationFlags: string[];
+  invocationResult: RuntimeInvocationResult;
+  isolation: IsolationEvidence | null;
+  judgment: CriticJudgment | null;
+  outputBounded: string;
+  usage: RuntimeUsageSummary | null;
+} {
+  let invocationFlags: string[] = [];
+  let isolation: IsolationEvidence | null = null;
+  try {
+    const invocation = runtime.buildInvocation(request);
+    invocationFlags = invocation.args.slice(0, invocation.promptArgIndex);
+  } catch (error) {
+    return { invocationFlags, invocationResult: adapterFailure(error), isolation, judgment: null, outputBounded: "", usage: null };
+  }
+  try {
+    isolation = runtime.isolationEvidence();
+  } catch (error) {
+    return { invocationFlags, invocationResult: adapterFailure(error), isolation, judgment: null, outputBounded: "", usage: null };
+  }
+
+  let invocationResult: RuntimeInvocationResult;
+  try {
+    invocationResult = runtime.invoke(request);
+  } catch (error) {
+    return { invocationFlags, invocationResult: adapterFailure(error), isolation, judgment: null, outputBounded: "", usage: null };
+  }
+  try {
+    const extracted = runtime.extractJudgment(invocationResult, request);
+    return {
+      invocationFlags,
+      invocationResult,
+      isolation,
+      judgment: extracted.judgment,
+      outputBounded: extracted.outputBounded,
+      usage: extracted.usage
+    };
+  } catch (error) {
+    return {
+      invocationFlags,
+      invocationResult: adapterFailure(error, invocationResult),
+      isolation,
+      judgment: null,
+      outputBounded: "",
+      usage: null
+    };
+  }
+}
+
+function executionFrom(result: RuntimeInvocationResult): RuntimeExecution {
+  if (result.status === "completed") {
+    return { status: "completed", failureReason: null, exitStatus: 0, signal: null, errorCode: null };
+  }
+  return {
+    status: "failed",
+    failureReason: result.failureReason,
+    exitStatus: result.exitStatus,
+    signal: result.signal,
+    errorCode: result.errorCode
+  };
+}
+
+// Composition-level policy on resolved paths: kernel artifact
+// writes must never land inside the observed review repository — including
+// inside Git-ignored directories — or they would dirty the workspace (or
+// hide the dirt) and become untracked review evidence. Paths are normalized
+// through realpath so symlinked roots (for example /var mapped onto
+// /private/var) cannot hide containment; not-yet-existing candidates are
+// resolved through their nearest existing ancestor.
+function resolveRealPath(target: string): string {
+  const resolved = path.resolve(target);
+  try {
+    return realpathSync(resolved);
+  } catch {
+    const parent = path.dirname(resolved);
+    if (parent === resolved) {
+      return resolved;
+    }
+    return path.join(resolveRealPath(parent), path.basename(resolved));
+  }
+}
+
+function isInsideDirectory(candidateDir: string, directory: string): boolean {
+  const resolved = resolveRealPath(candidateDir);
+  const root = resolveRealPath(directory);
+  return resolved === root || resolved.startsWith(`${root}${path.sep}`);
+}
+
+// The single cycle: K1 prepare -> K2 authorize -> K3 one fresh critic ->
+// K4 validate judgment and provenance -> K5 emit one decision receipt.
+export function runCycle(options: CycleOptions): CycleOutcome {
+  const now = options.now ?? (() => new Date().toISOString());
+
+  const intentViolations = validateIntent(options.intent);
+  if (intentViolations.length > 0) {
+    return blockedOutcome({ problem: "invalid-intent", violations: intentViolations });
+  }
+  const intent = options.intent as ReviewIntent;
+
+  // Receipt provenance is resolved before any evidence capture: an
+  // installation that cannot state its own version emits no artifacts
+  // rather than an unattributed receipt.
+  let kernelVersion: string;
+  try {
+    kernelVersion = (options.kernelVersionReader ?? readKernelVersion)();
+  } catch {
+    return blockedOutcome({
+      problem: "kernel-version-unavailable",
+      detail: "the kernel cannot determine its own version; receipts must record which kernel produced them"
+    });
+  }
+
+  const reader = options.snapshotReader ?? createGitSnapshotReader();
+  const store = options.artifactStore ?? createFsArtifactStore();
+  const resolve = options.resolveRuntime ?? ((preference?: string) => resolveReviewer({ preference }));
+
+  const range = reader.validateRange({ repo: intent.repo, base: intent.base, candidate: intent.candidate });
+  if (!range.ok) {
+    return blockedOutcome({ problem: "invalid-range", detail: JSON.stringify(range.problems) });
+  }
+
+  // Entry gate: the review workspace must be observed Git-clean at
+  // the declared candidate before any evidence collection, artifact write,
+  // or reviewer invocation — prepare-only included. The kernel observes the
+  // supplied workspace only; it never prepares, cleans, or repairs it.
+  const entry = reader.observeWorkspace(intent.repo);
+  if (entry.kind === "unavailable") {
+    return blockedOutcome({
+      problem: "workspace-observation-unavailable",
+      detail: `the review workspace could not be observed (${entry.reason}${entry.detail === undefined || entry.detail.length === 0 ? "" : `: ${entry.detail}`})`
+    });
+  }
+  if (!entry.clean) {
+    return blockedOutcome({
+      problem: "workspace-not-clean",
+      detail: `the review workspace is not Git-clean; git status --porcelain reports: ${entry.status.trim().length > 0 ? entry.status.trim() : "(bounded away)"}`
+    });
+  }
+  if (entry.head !== intent.candidate) {
+    return blockedOutcome({
+      problem: "workspace-candidate-mismatch",
+      detail: `workspace HEAD is ${entry.head}, but the review intent declares candidate ${intent.candidate}`
+    });
+  }
+
+  const evidenceOutcome = reader.readEvidence({
+    repo: intent.repo,
+    base: intent.base,
+    candidate: intent.candidate,
+    checks: intent.checks,
+    supportingFiles: intent.supportingFiles ?? []
+  });
+  if (!evidenceOutcome.ok) {
+    return blockedOutcome({ problem: evidenceOutcome.problem, detail: evidenceOutcome.detail });
+  }
+
+  const maxPacketBytes = options.maxPacketBytes ?? resolveMaxPacketBytes();
+  if (maxPacketBytes === null) {
+    return blockedOutcome({ problem: "invalid-budget-limit", detail: "TORTURE_MAX_PACKET_BYTES is not a positive integer" });
+  }
+  const assembled = assemblePacket({
+    subject: {
+      repo: intent.repo,
+      base: intent.base,
+      candidate: intent.candidate,
+      mission: intent.mission,
+      acceptanceCriteria: intent.acceptanceCriteria,
+      knownRisks: intent.knownRisks ?? [],
+      omittedEvidence: intent.omittedEvidence ?? []
+    },
+    evidence: evidenceOutcome.evidence,
+    maxPacketBytes,
+    createdAt: now()
+  });
+  if (!assembled.ok) {
+    if (assembled.problem === "packet-over-budget") {
+      return blockedOutcome({ problem: assembled.problem, detail: assembled.detail });
+    }
+    if (assembled.problem === "packet-self-validation-failed") {
+      return blockedOutcome({ problem: assembled.problem, violations: assembled.violations });
+    }
+    return blockedOutcome({ problem: assembled.problem, detail: assembled.detail });
+  }
+  const packet = assembled.packet;
+
+  const runDir = store.resolveRunDir(packet, options.outDir);
+  if (isInsideDirectory(runDir, entry.repoRoot)) {
+    return blockedOutcome({
+      problem: "artifact-dir-inside-review-workspace",
+      detail: `run directory ${runDir} lies inside the observed review repository ${entry.repoRoot}; packets and receipts must be stored outside it`,
+      packetSha256: packet.packetSha256
+    });
+  }
+  const writtenPacket = store.writePacket(runDir, packet);
+  if (!writtenPacket.ok) {
+    return blockedOutcome({ problem: writtenPacket.problem ?? "packet-write-failed", packetSha256: packet.packetSha256 });
+  }
+  const packetPath = writtenPacket.path as string;
+
+  // Self-check: re-read and re-validate the artifact actually persisted,
+  // through the same store port that wrote it, before any reviewer spend,
+  // so the persisted binding is the one that was verified.
+  const persisted = store.readPacket(packetPath);
+  if (!persisted.ok) {
+    return blockedOutcome({ problem: "packet-write-verification-failed", detail: persisted.problem, packetSha256: packet.packetSha256 });
+  }
+  const persistedViolations = validatePacket(persisted.value);
+  if (persistedViolations.length > 0) {
+    return blockedOutcome({ problem: "packet-write-verification-failed", violations: persistedViolations, packetSha256: packet.packetSha256 });
+  }
+  const persistedHash = (persisted.value as ReviewPacket).packetSha256;
+  if (persistedHash !== packet.packetSha256) {
+    return blockedOutcome({
+      problem: "packet-write-verification-failed",
+      detail: `persisted packetSha256 ${persistedHash} does not match the assembled packet ${packet.packetSha256}`,
+      packetSha256: packet.packetSha256
+    });
+  }
+
+  if (options.prepareOnly === true) {
+    return {
+      prepared: true,
+      prepareOnly: true,
+      route: null,
+      exitCode: 0,
+      packetSha256: packet.packetSha256,
+      packetPath
+    };
+  }
+
+  // K2: invocation is the authorization; deterministic admission before spend.
+  const resolution = options.resolveRuntime
+    ? options.resolveRuntime(options.reviewerName)
+    : resolve(options.reviewerName);
+  const reviewerTimeoutMs = options.reviewerTimeoutMs ?? resolveReviewerTimeoutMs();
+
+  if (!resolution.ok) {
+    return writeBlockedReceipt({
+      packet,
+      runDir,
+      store,
+      now,
+      kernelVersion,
+      routeReason: "no-admitted-reviewer",
+      violations: [
+        {
+          rule: "runtime.admission",
+          detail: summarizeProbes(resolution)
+        }
+      ],
+      packetPath
+    });
+  }
+  if (reviewerTimeoutMs === null) {
+    return writeBlockedReceipt({
+      packet,
+      runDir,
+      store,
+      now,
+      kernelVersion,
+      routeReason: "invalid-reviewer-timeout",
+      violations: [{ rule: "run.env.reviewerTimeout", detail: "TORTURE_REVIEWER_TIMEOUT_MS is not a positive integer" }],
+      packetPath
+    });
+  }
+
+  // K3: one fresh critic from a scratch directory holding only the packet
+  // and the output contract. The entry observation above is the pre-review
+  // baseline: the kernel itself writes nothing inside the review repository
+  // (enforced above), so the baseline holds until the critic is launched.
+  const runtime = resolution.runtime;
+  let schemaContent: string;
+  try {
+    schemaContent = readFileSync(options.judgmentSchemaPathOverride ?? JUDGMENT_SCHEMA_PATH, "utf8");
+  } catch (error) {
+    return writeBlockedReceipt({
+      packet,
+      runDir,
+      store,
+      now,
+      kernelVersion,
+      routeReason: "schema-unavailable",
+      violations: [{ rule: "run.schema.unavailable", detail: String((error as Error).message) }],
+      packetPath
+    });
+  }
+  if (schemaContent.trim().length === 0) {
+    return writeBlockedReceipt({
+      packet,
+      runDir,
+      store,
+      now,
+      kernelVersion,
+      routeReason: "schema-unavailable",
+      violations: [{ rule: "run.schema.unavailable", detail: "judgment schema content is empty; output-shape enforcement cannot be guaranteed" }],
+      packetPath
+    });
+  }
+  try {
+    JSON.parse(schemaContent);
+  } catch {
+    return writeBlockedReceipt({
+      packet,
+      runDir,
+      store,
+      now,
+      kernelVersion,
+      routeReason: "schema-unavailable",
+      violations: [{ rule: "run.schema.unavailable", detail: "judgment schema content is not parseable JSON; output-shape enforcement cannot be guaranteed" }],
+      packetPath
+    });
+  }
+  let criticPrompt: string;
+  try {
+    criticPrompt = readFileSync(options.criticPromptPathOverride ?? CRITIC_PROMPT_PATH, "utf8");
+  } catch (error) {
+    return writeBlockedReceipt({
+      packet,
+      runDir,
+      store,
+      now,
+      kernelVersion,
+      routeReason: "prompt-unavailable",
+      violations: [{ rule: "run.prompt.unavailable", detail: String((error as Error).message) }],
+      packetPath
+    });
+  }
+  const scratchDir = mkdtempSync(path.join(tmpdir(), "torture-review-"));
+  let attempt: ReturnType<typeof executeReviewer>;
+  try {
+    const packetCopyPath = path.join(scratchDir, "packet.json");
+    const schemaPath = path.join(scratchDir, "judgment.schema.json");
+    const outputPath = path.join(scratchDir, "judgment.json");
+    mkdirSync(scratchDir, { recursive: true });
+    writeFileSync(packetCopyPath, canonicalize(packet));
+    writeFileSync(schemaPath, schemaContent);
+    const promptText = `${criticPrompt.trim()}\n\nThe review packet is packet.json in your working directory. Its packetSha256 is ${packet.packetSha256}.`;
+    const request = {
+      scratchDir,
+      packetPath: packetCopyPath,
+      schemaPath,
+      schemaContent,
+      outputPath,
+      promptText,
+      timeoutMs: reviewerTimeoutMs
+    };
+    attempt = executeReviewer(runtime, request);
+  } finally {
+    rmSync(scratchDir, { recursive: true, force: true });
+  }
+
+  // K4: deterministic validation plus provenance.
+  const validation: ValidationResult = validateJudgment({ judgment: attempt.judgment, packet });
+  const outcomeViolations = validation.valid ? undefined : validation.violations;
+
+  // Exit observation: the same closed observation must hold after
+  // the critic boundary. A Git-visible change (dirty tree or changed HEAD)
+  // is a mutation; an observation that cannot complete blocks approval and
+  // cannot be masked by a reviewer failure or a valid judgment. The claim
+  // is bounded to these two points — no continuous monitoring, actor
+  // attribution, or ignored-file coverage.
+  const exit = reader.observeWorkspace(intent.repo);
+  const mutationCheck = exit.kind === "unavailable"
+    ? { checked: false, changed: false, reason: "workspace-observation-unavailable" }
+    : { checked: true, changed: !exit.clean || exit.head !== entry.head };
+  const probe = resolution.probes.find((probeEntry) => probeEntry.runtime === runtime.name) ?? null;
+  const derived = deriveRoute({
+    validation,
+    judgment: attempt.judgment,
+    execution: executionFrom(attempt.invocationResult),
+    reviewerAdmitted: probe?.admitted ?? true,
+    mutationCheck
+  });
+  const { route, routeReason, exitCode } = derived;
+
+  const provenance: RuntimeProvenance = {
+    runtime: runtime.name,
+    version: probe?.version ?? null,
+    admitted: probe?.admitted ?? true,
+    invocationFlags: attempt.invocationFlags,
+    execution: executionFrom(attempt.invocationResult),
+    stderrBounded: boundedStderr(attempt.invocationResult.stderr),
+    outputBounded: attempt.outputBounded
+  };
+
+  // K5: one decision receipt.
+  const createdAt = now();
+  const receiptId = sha256Hex(
+    canonicalize({
+      packetSha256: packet.packetSha256,
+      runtime: runtime.name,
+      createdAt,
+      nonce: randomUUID()
+    })
+  ).slice(0, 32);
+  const receipt = buildReceipt({
+    receiptId,
+    createdAt,
+    kernelVersion,
+    packet,
+    reviewerBoundary: {
+      runtime: provenance,
+      isolation: attempt.isolation,
+      usage: attempt.usage
+    },
+    judgment: attempt.judgment,
+    validation,
+    route,
+    routeReason,
+    mutationCheck
+  });
+  const receiptPersistence = persistReceipt(store, runDir, receipt);
+  if (receiptPersistence.state === "unpersisted") {
+    return {
+      prepared: true,
+      prepareOnly: false,
+      route,
+      exitCode: RECEIPT_UNPERSISTED_EXIT_CODE,
+      routeReason,
+      problem: receiptPersistence.problem,
+      detail: receiptPersistence.detail,
+      violations: route === "BLOCKED" && routeReason === "invalid-judgment" ? outcomeViolations : undefined,
+      packetSha256: packet.packetSha256,
+      packetPath,
+      receipt,
+      receiptPersistence
+    };
+  }
+
+  return {
+    prepared: true,
+    prepareOnly: false,
+    route,
+    exitCode,
+    routeReason,
+    violations: route === "BLOCKED" && routeReason === "invalid-judgment" ? outcomeViolations : undefined,
+    packetSha256: packet.packetSha256,
+    packetPath,
+    receiptPath: receiptPersistence.path,
+    receipt,
+    receiptPersistence
+  };
+}
+
+function summarizeProbes(resolution: { probes: { runtime: string; admitted: boolean; errors: string[] }[] }): string {
+  return resolution.probes
+    .map((probe) => `${probe.runtime}: ${probe.admitted ? "admitted" : `not admitted (${probe.errors.join("; ") || "no probe detail"})`}`)
+    .join(", ")
+    .slice(0, 480);
+}
+
+function writeBlockedReceipt({
+  packet,
+  runDir,
+  store,
+  now,
+  kernelVersion,
+  routeReason,
+  violations,
+  packetPath
+}: {
+  packet: ReviewPacket;
+  runDir: string;
+  store: ArtifactStorePort;
+  now: () => string;
+  kernelVersion: string;
+  routeReason: string;
+  violations: Violation[];
+  packetPath: string;
+}): CycleOutcome {
+  const createdAt = now();
+  const receiptId = sha256Hex(
+    canonicalize({
+      packetSha256: packet.packetSha256,
+      runtime: "none",
+      createdAt,
+      nonce: randomUUID()
+    })
+  ).slice(0, 32);
+  const validation = { valid: false, violations };
+  const mutationCheck = { checked: false, changed: false, reason: "review-not-launched" };
+  const derived = deriveRoute({
+    validation,
+    judgment: null,
+    execution: null,
+    reviewerAdmitted: false,
+    mutationCheck,
+    skipReason: routeReason
+  });
+  const receipt = buildReceipt({
+    receiptId,
+    createdAt,
+    kernelVersion,
+    packet,
+    reviewerBoundary: { runtime: null, isolation: null, usage: null, skipReason: routeReason },
+    judgment: null,
+    validation,
+    route: derived.route,
+    routeReason: derived.routeReason,
+    mutationCheck
+  });
+  const receiptPersistence = persistReceipt(store, runDir, receipt);
+  return {
+    prepared: true,
+    prepareOnly: false,
+    route: derived.route,
+    exitCode: receiptPersistence.state === "persisted" ? derived.exitCode : RECEIPT_UNPERSISTED_EXIT_CODE,
+    routeReason: derived.routeReason,
+    violations,
+    packetSha256: packet.packetSha256,
+    packetPath,
+    problem: receiptPersistence.state === "unpersisted" ? receiptPersistence.problem : undefined,
+    detail: receiptPersistence.state === "unpersisted" ? receiptPersistence.detail : undefined,
+    receiptPath: receiptPersistence.state === "persisted" ? receiptPersistence.path : undefined,
+    receipt,
+    receiptPersistence
+  };
+}

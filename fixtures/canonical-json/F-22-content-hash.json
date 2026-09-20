@@ -1,0 +1,7 @@
+{
+  "name": "supporting content hash binds the exact reviewer-visible string",
+  "kind": "canonical-json",
+  "case": "content-hash",
+  "content": "export function add(a, b) {\n  return a + b;\n}\n",
+  "expectedContentSha256": "5b63136552577a64d788dc3cd4552739d0d60f9e1adb63ec4dfb6932d56fc75d"
+}

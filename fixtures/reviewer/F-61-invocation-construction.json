@@ -1,0 +1,54 @@
+{
+  "name": "reviewer invocations are model-agnostic and non-editing",
+  "kind": "reviewer-invocation",
+  "input": {
+    "scratchDir": "/tmp/torture-scratch",
+    "packetPath": "/tmp/torture-scratch/packet.json",
+    "schemaPath": "/tmp/torture-scratch/judgment.schema.json",
+    "schemaContent": "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"required\":[\"status\"]}",
+    "outputPath": "/tmp/torture-scratch/judgment.json",
+    "promptText": "Review the packet in your working directory.",
+    "timeoutMs": 60000
+  },
+  "cases": [
+    {
+      "runtime": "codex",
+      "expectedFlags": [
+        "--skip-git-repo-check",
+        "--ephemeral",
+        "--ignore-user-config",
+        "--json",
+        "--sandbox",
+        "read-only",
+        "--cd",
+        "--output-schema",
+        "--output-last-message"
+      ],
+      "forbiddenFlags": ["--model", "-m", "--config", "--profile"],
+      "expectedFlagValues": [
+        ["--sandbox", "read-only"],
+        ["--cd", "/tmp/torture-scratch"],
+        ["--output-schema", "/tmp/torture-scratch/judgment.schema.json"],
+        ["--output-last-message", "/tmp/torture-scratch/judgment.json"]
+      ]
+    },
+    {
+      "runtime": "claude",
+      "expectedFlags": [
+        "--print",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "plan",
+        "--no-session-persistence",
+        "--json-schema"
+      ],
+      "forbiddenFlags": ["--model", "--fallback-model"],
+      "expectedFlagValues": [
+        ["--output-format", "json"],
+        ["--permission-mode", "plan"]
+      ],
+      "expectedJsonSchemaValue": "{\"type\":\"object\",\"required\":[\"status\"]}"
+    }
+  ]
+}

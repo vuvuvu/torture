@@ -1,0 +1,52 @@
+{
+  "name": "approval contradicted by any finding fails closed",
+  "kind": "validate-judgment",
+  "packet": {
+    "packetSha256": "abababababababababababababababababababababababababababababababab",
+    "checkEvidence": [
+      {
+        "command": "node --test",
+        "exitStatus": 0,
+        "timedOut": false
+      }
+    ]
+  },
+  "judgment": {
+    "packageType": "torture-judgment",
+    "version": "1.0",
+    "packetSha256": "abababababababababababababababababababababababababababababababab",
+    "status": "APPROVED",
+    "findings": [
+      {
+        "severity": "major",
+        "faultDomain": "IMPLEMENTATION_DEFECT",
+        "confidence": "HIGH",
+        "issue": "The retry loop does not stop at the configured retry count.",
+        "evidence": "packet diff hunk 2 shows the loop condition uses retries < Infinity.",
+        "requiredAction": "Bound the loop by the configured retry count.",
+        "requiredEvidence": "A passing test that retries stop after the configured count.",
+        "suggestedResolution": "Compare the attempt counter against the configured retry count."
+      }
+    ],
+    "evidenceChecked": [
+      {
+        "label": "node --test",
+        "result": "PASS",
+        "notes": "exit 0"
+      }
+    ],
+    "unsupportedOrAmbiguousClaims": [],
+    "criticRouting": {
+      "returnTo": "Landing",
+      "reason": "no material findings"
+    }
+  },
+  "expected": {
+    "valid": false,
+    "route": "BLOCKED",
+    "exitCode": 21,
+    "violationRules": [
+      "judgment.contradiction.approvedWithFinding"
+    ]
+  }
+}

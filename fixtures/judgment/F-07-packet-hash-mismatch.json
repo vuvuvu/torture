@@ -1,0 +1,41 @@
+{
+  "name": "judgment bound to a different packet fails closed",
+  "kind": "validate-judgment",
+  "packet": {
+    "packetSha256": "abababababababababababababababababababababababababababababababab",
+    "checkEvidence": [
+      {
+        "command": "node --test",
+        "exitStatus": 0,
+        "timedOut": false
+      }
+    ]
+  },
+  "judgment": {
+    "packageType": "torture-judgment",
+    "version": "1.0",
+    "packetSha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    "status": "APPROVED",
+    "findings": [],
+    "evidenceChecked": [
+      {
+        "label": "node --test",
+        "result": "PASS",
+        "notes": "exit 0"
+      }
+    ],
+    "unsupportedOrAmbiguousClaims": [],
+    "criticRouting": {
+      "returnTo": "Landing",
+      "reason": "no material findings"
+    }
+  },
+  "expected": {
+    "valid": false,
+    "route": "BLOCKED",
+    "exitCode": 21,
+    "violationRules": [
+      "judgment.binding.packetSha256"
+    ]
+  }
+}

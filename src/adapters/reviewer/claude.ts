@@ -1,0 +1,184 @@
+import { isPlainObject } from "../../core/helpers.ts";
+import type { CriticJudgment, IsolationEvidence, RuntimeProbe, RuntimeUsageSummary } from "../../core/types.ts";
+import type { CriticRequest, ExtractedJudgment, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "../../ports/reviewer-runtime.ts";
+import { boundedOutput, findBinary, firstLine, isJudgmentShaped, runProbeCommand, spawnDetached, tryParseJson } from "./shared.ts";
+
+export interface ClaudeRuntimeOptions {
+  pathEnv?: string;
+}
+
+const CLAUDE_ISOLATION: IsolationEvidence = {
+  contractVersion: "reviewer-isolation-evidence-v1",
+  trustLevel: "permission-policy-contract",
+  strongIsolationEquivalent: false,
+  backend: "direct-cli",
+  contextBoundary: {
+    mode: "packet-only-scratch-directory",
+    expectation: "the critic is launched with the scratch directory as its working directory; the target repository is not present there"
+  },
+  freshContext: { mode: "native-flag", flag: "--no-session-persistence" },
+  readOnly: { mode: "permission-mode", flag: "--permission-mode plan", expectation: "plan mode permits analysis tools but not edits" },
+  credentialIsolation: {
+    mode: "not-probed",
+    expectation: "ambient credential access is not measured by the direct adapter"
+  },
+  networkPolicy: {
+    mode: "not-controlled-by-harness",
+    expectation: "network access is not constrained by the harness for the direct adapter"
+  },
+  gaps: [
+    "claude plan mode is a permission policy, not an OS-level sandbox",
+    "ambient credential isolation is not probed by the direct adapter",
+    "network policy is not controlled by the harness for the direct adapter"
+  ]
+};
+
+export function summarizeClaudeUsage(stdout: string): RuntimeUsageSummary {
+  const parsed = tryParseJson(stdout);
+  const base = { source: "claude-result-json" };
+  if (!parsed.ok || !isPlainObject(parsed.value)) {
+    return { ...base, status: "unavailable" as const, reason: "reviewer stdout was not a result JSON object" };
+  }
+  const result = parsed.value;
+  const usage = isPlainObject(result.usage) ? result.usage : undefined;
+  const inputTokens = optionalTokenCount(usage?.input_tokens);
+  const outputTokens = optionalTokenCount(usage?.output_tokens);
+  if (inputTokens === null || outputTokens === null) {
+    return { ...base, status: "unavailable" as const, reason: "result JSON did not contain usable usage counts" };
+  }
+  return {
+    ...base,
+    status: "captured" as const,
+    inputTokens,
+    outputTokens,
+    totalCostUsd: typeof result.total_cost_usd === "number" ? result.total_cost_usd : null
+  };
+}
+
+function optionalTokenCount(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): ReviewerRuntimePort {
+  const pathEnv = options.pathEnv ?? process.env.PATH ?? "";
+  return {
+    name: "claude",
+
+    probe(): RuntimeProbe {
+      const binaryPath = findBinary(pathEnv, "claude");
+      if (binaryPath === null) {
+        return {
+          runtime: "claude",
+          binaryPath: null,
+          version: null,
+          authenticated: "unknown",
+          admitted: false,
+          warnings: [],
+          errors: ["claude binary not found on PATH"]
+        };
+      }
+      const version = runProbeCommand(binaryPath, ["--version"]);
+      const versionString = version.status === 0 ? firstLine(version.stdout) : null;
+      const auth = runProbeCommand(binaryPath, ["auth", "status"]);
+      const authText = `${auth.stdout}\n${auth.stderr}`;
+      let authenticated: boolean | "unknown" = "unknown";
+      const authJson = tryParseJson(auth.stdout);
+      if (authJson.ok && isPlainObject(authJson.value) && typeof authJson.value.loggedIn === "boolean") {
+        authenticated = authJson.value.loggedIn;
+      } else if (/logged in/i.test(authText)) {
+        authenticated = true;
+      } else if (/not logged in/i.test(authText)) {
+        authenticated = false;
+      }
+      const warnings: string[] = [];
+      const errors: string[] = [];
+      if (versionString === null) {
+        errors.push("claude --version did not succeed");
+      }
+      if (authenticated === false) {
+        errors.push("claude reports it is not logged in");
+      } else if (authenticated === "unknown") {
+        warnings.push("claude authentication state is unknown; invocation may fail");
+      }
+      warnings.push("admission is based on binary presence and probe commands, not an OS-level isolation probe");
+      return {
+        runtime: "claude",
+        binaryPath,
+        version: versionString,
+        authenticated,
+        admitted: versionString !== null && authenticated !== false,
+        warnings,
+        errors
+      };
+    },
+
+    isolationEvidence(): IsolationEvidence {
+      return CLAUDE_ISOLATION;
+    },
+
+    buildInvocation(request: CriticRequest): RuntimeInvocation {
+      // The critic runs with cwd = scratch directory (claude inherits the
+      // launch directory). Plan mode permits analysis tools but not edits.
+      // --json-schema is emitted unconditionally: an empty or invalid
+      // schema makes the CLI reject the run, which surfaces as a BLOCKED
+      // receipt - enforcement is never silently dropped.
+      const args = [
+        "--print",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "plan",
+        "--no-session-persistence",
+        "--json-schema",
+        stripMetaSchema(request.schemaContent),
+        promptWithPacket(request)
+      ];
+      return { command: "claude", args, cwd: request.scratchDir, promptArgIndex: args.length - 1 };
+    },
+
+    invoke(request: CriticRequest): RuntimeInvocationResult {
+      const invocation = this.buildInvocation(request);
+      const binaryPath = findBinary(pathEnv, "claude") ?? invocation.command;
+      return spawnDetached({ command: binaryPath, args: invocation.args, cwd: invocation.cwd, timeoutMs: request.timeoutMs });
+    },
+
+    extractJudgment(result: RuntimeInvocationResult, _request: CriticRequest): ExtractedJudgment {
+      const parsed = tryParseJson(result.stdout);
+      let judgment = null as CriticJudgment | null;
+      let rawOutput = result.stdout;
+      if (parsed.ok && isPlainObject(parsed.value) && typeof parsed.value.result === "string") {
+        rawOutput = parsed.value.result;
+        const inner = tryParseJson(rawOutput);
+        if (inner.ok && isJudgmentShaped(inner.value)) {
+          judgment = inner.value;
+        }
+      } else if (parsed.ok && isJudgmentShaped(parsed.value)) {
+        judgment = parsed.value;
+      }
+      return {
+        judgment,
+        outputBounded: boundedOutput(rawOutput),
+        usage: summarizeClaudeUsage(result.stdout)
+      };
+    }
+  };
+}
+
+function stripMetaSchema(schemaContent: string): string {
+  // The CLI's bundled validator rejects draft-2020-12 $schema/$id keys; the
+  // remaining schema keywords are validator-agnostic. Unparseable content is
+  // passed through unchanged so the CLI rejects it and the run fails closed
+  // with the CLI's error in the receipt - it never degrades to "no schema".
+  try {
+    const schema = JSON.parse(schemaContent) as Record<string, unknown>;
+    delete schema.$schema;
+    delete schema.$id;
+    return JSON.stringify(schema);
+  } catch {
+    return schemaContent;
+  }
+}
+
+function promptWithPacket(request: CriticRequest): string {
+  return `${request.promptText}\n\nYour response is validated against judgment.schema.json in your working directory (enforced by --json-schema). The reviewed packet is packet.json in your working directory; echo its packetSha256 exactly. Output the judgment JSON and nothing else.`;
+}

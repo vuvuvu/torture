@@ -1,0 +1,27 @@
+{
+  "name": "claude usage summarizer reads the result JSON object",
+  "kind": "reviewer-usage",
+  "runtime": "claude",
+  "cases": [
+    {
+      "label": "usage captured from result JSON",
+      "stdout": "{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"{}\",\"usage\":{\"input_tokens\":120,\"output_tokens\":40},\"total_cost_usd\":0.012}",
+      "expected": {
+        "status": "captured",
+        "inputTokens": 120,
+        "outputTokens": 40,
+        "totalCostUsd": 0.012
+      }
+    },
+    {
+      "label": "plain text stdout is unavailable",
+      "stdout": "the critic answered in prose",
+      "expected": { "status": "unavailable" }
+    },
+    {
+      "label": "result JSON without usable usage is unavailable",
+      "stdout": "{\"type\":\"result\",\"result\":\"{}\"}",
+      "expected": { "status": "unavailable" }
+    }
+  ]
+}

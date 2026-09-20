@@ -1,0 +1,7 @@
+{
+  "name": "a packet within the byte budget is admitted",
+  "kind": "budget",
+  "packetBytes": 1000,
+  "maxBytes": 180000,
+  "expected": { "admitted": true }
+}

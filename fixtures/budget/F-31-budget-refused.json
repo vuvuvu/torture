@@ -1,0 +1,9 @@
+{
+  "name": "an oversized or empty packet is refused and must be split explicitly",
+  "kind": "budget",
+  "cases": [
+    { "packetBytes": 180001, "maxBytes": 180000, "expected": { "admitted": false } },
+    { "packetBytes": 0, "maxBytes": 180000, "expected": { "admitted": false } },
+    { "packetBytes": -5, "maxBytes": 180000, "expected": { "admitted": false } }
+  ]
+}

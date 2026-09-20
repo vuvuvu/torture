@@ -1,0 +1,116 @@
+# Review routes
+
+TORTURE resolves a completed review to one of four routes.
+
+The route is derived from execution facts, deterministic validation, required workspace observations, and the validated critic judgment. It is not merely a label supplied by the critic.
+
+| Route | Exit code | Meaning |
+| --- | ---: | --- |
+| `APPROVED` | `0` | No material issue was found for the stated mission against the supplied evidence, and the approval contract was satisfied. |
+| `LOOP` | `20` | Concrete findings were found that can be repaired and reviewed in a new cycle. |
+| `BLOCKED` | `21` | TORTURE could not reach an admissible review decision under the required evidence or execution state. |
+| `ESCALATE` | `22` | A human-owned architecture, policy, safety, or specification decision is required. |
+
+Receipt persistence is a separate operational fact. If a completed receipt cannot be persisted, the receipt's review route is preserved, but the command exits `21` until the same receipt is durably persisted and verifies against its packet.
+
+## Route derivation
+
+At a high level, TORTURE evaluates the review in this order:
+
+1. **Review subject and packet must be valid.**
+2. **Required workspace observations must be available and acceptable.**
+3. **The reviewer invocation must complete in a form that can support a judgment.**
+4. **The critic judgment must validate deterministically and bind to the packet.**
+5. **The validated judgment supplies the normal review route.**
+6. **Higher-priority execution or workspace failures override a route that would otherwise approve.**
+
+The exact implementation lives in the maintained source and fixtures; this document describes the public semantics.
+
+## APPROVED
+
+An approval means the bounded approval contract holds for the reviewed subject and evidence set.
+
+Among the maintained requirements:
+
+- the judgment binds to the packet;
+- no material findings are recorded;
+- no unsupported or ambiguous claims are recorded;
+- checked evidence required for approval is reported as passing;
+- packet check evidence required for approval passed;
+- routing returns to `Landing`;
+- reviewer execution and workspace observations permit approval.
+
+An approval applies to the exact reviewed candidate. A changed candidate requires a fresh cycle.
+
+## LOOP
+
+`LOOP` means the review found concrete issues suitable for repair.
+
+A typical calling workflow may:
+
+1. inspect the findings;
+2. repair the implementation or evidence;
+3. create a new candidate commit;
+4. submit that candidate to a new TORTURE cycle.
+
+TORTURE itself does not perform the repair or automatically start the next review.
+
+## BLOCKED
+
+`BLOCKED` means the review cannot honestly produce an admissible normal judgment under the current run state.
+
+Examples include:
+
+- no admitted reviewer runtime;
+- reviewer execution failure or timeout;
+- invalid packet;
+- invalid or contradictory judgment;
+- missing evidence required to make the decision;
+- unacceptable prepared-workspace state;
+- required workspace observation unavailable;
+- source mutation observed across the critic boundary.
+
+A blocked result should be read through its `routeReason`, validation violations, reviewer execution record, and critic findings where present.
+
+## ESCALATE
+
+`ESCALATE` is used when the next decision belongs to a human rather than a repairable implementation step.
+
+Examples can include architecture, policy, safety, or unresolved specification decisions.
+
+An escalated judgment must route back to `Human`.
+
+## Route precedence
+
+The current kernel fails closed when execution facts conflict with an otherwise acceptable judgment.
+
+In particular, relevant workspace mutation, unavailable required workspace observation, reviewer execution failure, or invalid judgment can prevent an `APPROVED` critic response from becoming an approval route.
+
+This separation is intentional:
+
+- the critic performs semantic review;
+- deterministic code checks whether the review completed under an admissible protocol.
+
+## Reading a stopped run
+
+Once packet preparation succeeds, the run directory contains:
+
+```text
+packet.json
+```
+
+A reviewed or post-packet stopped run also contains a receipt when receipt persistence succeeds:
+
+```text
+receipt-<id>.json
+```
+
+When diagnosing a stopped run, inspect:
+
+1. `route`;
+2. `routeReason`;
+3. `validation.violations`;
+4. reviewer execution information;
+5. critic findings and evidence assessment.
+
+A `BLOCKED` run can still contain useful critic findings. Blocking means the protocol could not admit a normal decision; it does not mean every piece of review information should be discarded.

@@ -1,0 +1,73 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/vuvuvu/torture/main/schemas/intent.schema.json",
+  "title": "ReviewIntent",
+  "description": "The review contract a calling harness hands to `torture run --intent <path>`. This schema mirrors src/core/validate-intent.ts so callers can validate before spending anything; the kernel's own validator remains the authoritative enforcement at run time. Unknown properties are accepted and ignored, exactly as the validator ignores them. The three disclosure fields are nullable because the validator coalesces null to empty (`?? []`).",
+  "type": "object",
+  "required": ["intentVersion", "repo", "base", "candidate", "mission", "acceptanceCriteria", "checks"],
+  "properties": {
+    "intentVersion": {
+      "const": "1",
+      "description": "Contract version; only \"1\" is defined."
+    },
+    "repo": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Absolute path to the git repository holding the review subject."
+    },
+    "base": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40,64}$",
+      "description": "Base commit id; full lowercase hex (40 for SHA-1 repos, up to 64 for SHA-256 repos). Short SHAs are rejected on purpose: a pinned subject must be unambiguous."
+    },
+    "candidate": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40,64}$",
+      "description": "Candidate commit id under review; must be a descendant of base."
+    },
+    "mission": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Standalone statement of the change and what it claims to do. This is the question the critic answers; write it so a reader with no other context can judge the candidate against it."
+    },
+    "acceptanceCriteria": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Concrete, checkable criteria the critic holds the diff against."
+    },
+    "checks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["command"],
+        "properties": {
+          "command": { "type": "string", "minLength": 1 }
+        }
+      },
+      "description": "Commands the kernel runs in a clean extraction of the candidate commit; their recorded exit status and bounded output are the check evidence. At least one is required: an intent with zero checks asks the critic to approve prose, not behavior."
+    },
+    "supportingFiles": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "required": ["path"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1 }
+        }
+      },
+      "description": "Optional files read from the candidate commit and embedded (content-hashed) in the packet. Null is accepted and treated as absent."
+    },
+    "knownRisks": {
+      "type": ["array", "null"],
+      "items": { "type": "string" },
+      "description": "Optional honest disclosures of known risks, visible to the critic. Null is accepted and treated as absent."
+    },
+    "omittedEvidence": {
+      "type": ["array", "null"],
+      "items": { "type": "string" },
+      "description": "Optional honest disclosures of evidence deliberately left out of the packet. Null is accepted and treated as absent."
+    }
+  }
+}

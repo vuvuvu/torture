@@ -1,0 +1,20 @@
+{
+  "name": "canonical hash is stable across key order and ignores the hash field",
+  "kind": "canonical-json",
+  "case": "key-order-stability",
+  "encodingA": {
+    "mission": "m",
+    "acceptanceCriteria": ["c"],
+    "diff": "d",
+    "changedFiles": ["f"],
+    "packetSha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "encodingB": {
+    "packetSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "changedFiles": ["f"],
+    "diff": "d",
+    "acceptanceCriteria": ["c"],
+    "mission": "m"
+  },
+  "expectedPacketSha256": "cd855f54a797c2071c315a8310676a4d014592219face76dcbe580b2c55a5832"
+}

@@ -1,0 +1,171 @@
+#!/usr/bin/env node
+import path from "node:path";
+import { readJsonFile } from "./adapters/fs-artifact-store.ts";
+import { buildRunCommandOutput } from "./cli-output.ts";
+import { readKernelVersion, runCycle } from "./run.ts";
+import { verifyReceipt } from "./verify.ts";
+
+const USAGE = `torture: one bounded review cycle - explicit evidence, one fresh non-editing critic, one decision receipt
+
+usage:
+  torture run --intent <intent.json> [options]
+  torture verify --receipt <receipt.json> [--packet <packet.json>]
+
+run options:
+  --reviewer <name>       reviewer runtime to use (codex, claude); default: auto-resolve
+  --prepare-only          stop after writing packet.json; no kernel critic call
+  --out <dir>             base directory for run artifacts (default: torture-runs)
+  --max-packet-bytes <n>  packet byte budget (default: 180000, env TORTURE_MAX_PACKET_BYTES)
+  --reviewer-timeout-ms <n>  critic call timeout (default: 1800000, env TORTURE_REVIEWER_TIMEOUT_MS)
+  --help                  show this help
+  --version               print the package version
+
+Preparation runs declared checks, which may have their own costs and effects.
+Keep --out outside the prepared review repository.
+
+verify re-derives a receipt from its artifacts - packet self-identity, hash
+binding, judgment validity under current rules, and the route - with zero
+model calls and no access to the reviewed repository. The packet defaults
+to packet.json beside the receipt.
+
+The run exit code is normally the route: APPROVED=0 LOOP=20 BLOCKED=21
+ESCALATE=22. An unpersisted completed receipt always exits 21 while preserving
+its review route in the structured receipt value.
+The verify exit code is 0 when the receipt re-derives, 21 when it does not.
+`;
+
+interface RunFlags {
+  intent?: string;
+  reviewer?: string;
+  prepareOnly: boolean;
+  out?: string;
+  maxPacketBytes?: number;
+  reviewerTimeoutMs?: number;
+}
+
+function parseFlags(args: string[]): RunFlags | null {
+  const flags: RunFlags = { prepareOnly: false };
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === undefined) break;
+    switch (arg) {
+      case "--intent":
+        flags.intent = args[index + 1];
+        index += 1;
+        break;
+      case "--reviewer":
+        flags.reviewer = args[index + 1];
+        index += 1;
+        break;
+      case "--prepare-only":
+        flags.prepareOnly = true;
+        break;
+      case "--out":
+        flags.out = args[index + 1];
+        index += 1;
+        break;
+      case "--max-packet-bytes": {
+        const value = Number.parseInt(args[index + 1] ?? "", 10);
+        if (!Number.isSafeInteger(value) || value <= 0) return null;
+        flags.maxPacketBytes = value;
+        index += 1;
+        break;
+      }
+      case "--reviewer-timeout-ms": {
+        const value = Number.parseInt(args[index + 1] ?? "", 10);
+        if (!Number.isSafeInteger(value) || value <= 0) return null;
+        flags.reviewerTimeoutMs = value;
+        index += 1;
+        break;
+      }
+      default:
+        return null;
+    }
+  }
+  return flags.intent === undefined ? null : flags;
+}
+
+function printJson(value: unknown): void {
+  console.log(JSON.stringify(value, null, 2));
+}
+
+function parseVerifyFlags(args: string[]): { receipt: string; packet?: string } | null {
+  const flags: { receipt?: string; packet?: string } = {};
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === undefined) break;
+    if (arg === "--receipt" || arg === "--packet") {
+      const value = args[index + 1];
+      if (typeof value !== "string" || value.length === 0) return null;
+      flags[arg === "--receipt" ? "receipt" : "packet"] = value;
+      index += 1;
+    } else {
+      return null;
+    }
+  }
+  return typeof flags.receipt === "string" ? { receipt: flags.receipt, packet: flags.packet } : null;
+}
+
+const [command, ...rest] = process.argv.slice(2);
+
+if (command === "run") {
+  const flags = parseFlags(rest);
+  if (flags === null) {
+    console.error(USAGE);
+    process.exitCode = 64;
+  } else {
+    const loaded = readJsonFile(flags.intent as string);
+    if (!loaded.ok) {
+      printJson({ route: "BLOCKED", exitCode: 21, routeReason: loaded.problem, detail: loaded.detail });
+      process.exitCode = 21;
+    } else {
+      const outcome = runCycle({
+        intent: loaded.value,
+        reviewerName: flags.reviewer,
+        prepareOnly: flags.prepareOnly,
+        outDir: flags.out,
+        maxPacketBytes: flags.maxPacketBytes,
+        reviewerTimeoutMs: flags.reviewerTimeoutMs
+      });
+      printJson(buildRunCommandOutput(outcome));
+      process.exitCode = outcome.exitCode;
+    }
+  }
+} else if (command === "verify") {
+  const flags = parseVerifyFlags(rest);
+  if (flags === null) {
+    console.error(USAGE);
+    process.exitCode = 64;
+  } else {
+    const loadedReceipt = readJsonFile(flags.receipt as string);
+    const packetPath = flags.packet ?? path.join(path.dirname(path.resolve(flags.receipt as string)), "packet.json");
+    const loadedPacket = readJsonFile(packetPath);
+    if (!loadedReceipt.ok || !loadedPacket.ok) {
+      const violations = [];
+      if (!loadedReceipt.ok) {
+        violations.push({ rule: "verify.receipt.unreadable", detail: `${flags.receipt}: ${loadedReceipt.problem}${loadedReceipt.detail ? ` (${loadedReceipt.detail})` : ""}` });
+      }
+      if (!loadedPacket.ok) {
+        violations.push({ rule: "verify.packet.unreadable", detail: `${packetPath}: ${loadedPacket.problem}${loadedPacket.detail ? ` (${loadedPacket.detail})` : ""}` });
+      }
+      printJson({ command: "verify", verified: false, receiptPath: flags.receipt, packetPath, violations });
+      process.exitCode = 21;
+    } else {
+      const outcome = verifyReceipt({ receipt: loadedReceipt.value, packet: loadedPacket.value });
+      printJson({
+        command: "verify",
+        verified: outcome.verified,
+        receiptPath: flags.receipt,
+        packetPath,
+        violations: outcome.violations
+      });
+      process.exitCode = outcome.verified ? 0 : 21;
+    }
+  }
+} else if (command === "--version" || command === "version") {
+  console.log(readKernelVersion());
+  process.exitCode = 0;
+} else {
+  console.error(USAGE);
+  process.exitCode = command === "help" || command === "--help" ? 0 : 64;
+}

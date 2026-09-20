@@ -1,0 +1,50 @@
+{
+  "name": "a missing-evidence judgment routes to BLOCKED",
+  "kind": "validate-judgment",
+  "packet": {
+    "packetSha256": "abababababababababababababababababababababababababababababababab",
+    "checkEvidence": [
+      {
+        "command": "node --test",
+        "exitStatus": 0,
+        "timedOut": false
+      }
+    ]
+  },
+  "judgment": {
+    "packageType": "torture-judgment",
+    "version": "1.0",
+    "packetSha256": "abababababababababababababababababababababababababababababababab",
+    "status": "BLOCKED",
+    "findings": [
+      {
+        "severity": "major",
+        "faultDomain": "EVIDENCE_GAP",
+        "confidence": "HIGH",
+        "issue": "The packet does not include the test the criteria reference.",
+        "evidence": "acceptance criterion 1 names tests not present in checkEvidence.",
+        "requiredAction": "Run the referenced test command and rebuild the packet.",
+        "requiredEvidence": "checkEvidence with the referenced command and output.",
+        "suggestedResolution": "Add the test command to the intent checks list."
+      }
+    ],
+    "evidenceChecked": [
+      {
+        "label": "node --test",
+        "result": "PASS",
+        "notes": "exit 0"
+      }
+    ],
+    "unsupportedOrAmbiguousClaims": [],
+    "criticRouting": {
+      "returnTo": "Worker",
+      "reason": "evidence can be rebuilt locally"
+    }
+  },
+  "expected": {
+    "valid": true,
+    "route": "BLOCKED",
+    "exitCode": 21,
+    "violationRules": []
+  }
+}

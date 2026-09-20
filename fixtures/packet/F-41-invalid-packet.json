@@ -1,0 +1,37 @@
+{
+  "name": "a packet with shape defects fails closed",
+  "kind": "packet-validation",
+  "packet": {
+    "packageType": "torture-packet",
+    "version": "1.0",
+    "packetSha256": "50eba0fb2f6f5f044dc5e85cfb4c2313051f2c2cf097adde1b2df817aff5a91e",
+    "packetBytes": 1000,
+    "maxPacketBytes": 180000,
+    "createdAt": "2026-08-31T00:00:00.000Z",
+    "repo": "/tmp/demo",
+    "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "candidate": "cccccccccccccccccccccccccccccccccccccccc",
+    "mission": "",
+    "acceptanceCriteria": [],
+    "diff": "",
+    "diffStat": null,
+    "changedFiles": [],
+    "checkEvidence": "not-an-array",
+    "supportingContents": [],
+    "knownRisks": [],
+    "omittedEvidence": [],
+    "reviewInstructions": { "doNotEditFiles": false, "outputFormat": "Prose" }
+  },
+  "expected": {
+    "valid": false,
+    "violationRules": [
+      "packet.schema.mission",
+      "packet.schema.acceptanceCriteria",
+      "packet.schema.diff",
+      "packet.schema.changedFiles",
+      "packet.schema.checkEvidence",
+      "packet.reviewInstructions.doNotEditFiles",
+      "packet.reviewInstructions.outputFormat"
+    ]
+  }
+}

@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://torture.local/judgment.schema.json",
+  "title": "torture Critic Judgment",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "packageType",
+    "version",
+    "packetSha256",
+    "status",
+    "findings",
+    "evidenceChecked",
+    "unsupportedOrAmbiguousClaims",
+    "criticRouting"
+  ],
+  "properties": {
+    "packageType": { "type": "string", "const": "torture-judgment" },
+    "version": { "type": "string", "const": "1.0" },
+    "packetSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "status": { "type": "string", "enum": ["APPROVED", "LOOP", "BLOCKED", "ESCALATE"] },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "severity",
+          "faultDomain",
+          "confidence",
+          "issue",
+          "evidence",
+          "requiredAction",
+          "requiredEvidence",
+          "suggestedResolution"
+        ],
+        "properties": {
+          "severity": { "type": "string", "enum": ["critical", "major", "minor"] },
+          "faultDomain": {
+            "type": "string",
+            "enum": [
+              "IMPLEMENTATION_DEFECT",
+              "EVIDENCE_GAP",
+              "SPEC_AMBIGUITY",
+              "SCHEMA_OR_HARNESS_DEFECT",
+              "CRITIC_ERROR",
+              "ENVIRONMENT_FAILURE",
+              "UNCLASSIFIED"
+            ]
+          },
+          "confidence": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "UNKNOWN"] },
+          "issue": { "type": "string", "minLength": 1 },
+          "evidence": { "type": "string", "minLength": 1 },
+          "requiredAction": { "type": "string", "minLength": 1 },
+          "requiredEvidence": { "type": "string", "minLength": 1 },
+          "suggestedResolution": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "evidenceChecked": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "result", "notes"],
+        "properties": {
+          "label": { "type": "string", "minLength": 1 },
+          "result": { "type": "string", "enum": ["PASS", "FAIL", "NOT_RUN"] },
+          "notes": { "type": "string" }
+        }
+      }
+    },
+    "unsupportedOrAmbiguousClaims": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["claim", "status", "requiredResolution"],
+        "properties": {
+          "claim": { "type": "string", "minLength": 1 },
+          "status": { "type": "string", "enum": ["AMBIGUOUS", "UNSUPPORTED"] },
+          "requiredResolution": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "criticRouting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["returnTo", "reason"],
+      "properties": {
+        "returnTo": { "type": "string", "enum": ["Worker", "Planner", "Human", "Landing"] },
+        "reason": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

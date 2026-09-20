@@ -1,0 +1,39 @@
+{
+  "name": "supporting content that does not match its bound hash fails closed",
+  "kind": "packet-validation",
+  "packet": {
+    "packageType": "torture-packet",
+    "version": "1.0",
+    "packetSha256": "placeholder-recomputed-by-check",
+    "packetBytes": 1000,
+    "maxPacketBytes": 180000,
+    "createdAt": "2026-08-31T00:00:00.000Z",
+    "repo": "/tmp/demo",
+    "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "candidate": "cccccccccccccccccccccccccccccccccccccccc",
+    "mission": "Add integer addition without dependencies.",
+    "acceptanceCriteria": ["add(2,3) returns 5"],
+    "diff": "diff --git a/add.mjs b/add.mjs\n",
+    "diffStat": "",
+    "changedFiles": ["add.mjs"],
+    "checkEvidence": [
+      { "command": "node --test", "exitStatus": 0, "timedOut": false, "durationMs": 120, "stdout": "ok\n", "stderr": "" }
+    ],
+    "supportingContents": [
+      {
+        "path": "add.mjs",
+        "selection": { "kind": "full-file" },
+        "content": "export function add(a, b) {\n  return a + b;\n}\n",
+        "includedContentSha256": "1111111111111111111111111111111111111111111111111111111111111111"
+      }
+    ],
+    "knownRisks": [],
+    "omittedEvidence": [],
+    "reviewInstructions": { "doNotEditFiles": true, "outputFormat": "ReviewJudgment" }
+  },
+  "expected": {
+    "valid": false,
+    "violationRules": ["packet.binding.supportingContent.0"]
+  },
+  "recomputePacketSha256": true
+}

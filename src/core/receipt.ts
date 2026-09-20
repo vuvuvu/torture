@@ -1,0 +1,80 @@
+import type {
+  CriticJudgment,
+  EvidenceIdentity,
+  IsolationEvidence,
+  MutationCheck,
+  ReceiptSubject,
+  ReviewPacket,
+  ReviewReceipt,
+  ReviewerBoundary,
+  Route,
+  RuntimeProvenance,
+  RuntimeUsageSummary,
+  ValidationResult
+} from "./types.ts";
+
+export interface BuildReceiptInput {
+  receiptId: string;
+  createdAt: string;
+  kernelVersion: string;
+  packet: ReviewPacket;
+  reviewerBoundary: ReviewerBoundary;
+  judgment: CriticJudgment | null;
+  validation: ValidationResult;
+  route: Route;
+  routeReason: string;
+  mutationCheck: MutationCheck;
+}
+
+// K5: one authority, many views. The receipt is the cycle's authoritative
+// result; reports, briefs, and displays are projections of it.
+export function buildReceipt(input: BuildReceiptInput): ReviewReceipt {
+  const { packet, reviewerBoundary, judgment, validation, route, routeReason, mutationCheck } = input;
+  const subject: ReceiptSubject = {
+    repo: packet.repo,
+    base: packet.base,
+    candidate: packet.candidate,
+    mission: packet.mission,
+    acceptanceCriteria: packet.acceptanceCriteria
+  };
+  const evidenceIdentity: EvidenceIdentity = {
+    packetSha256: packet.packetSha256,
+    packetBytes: packet.packetBytes
+  };
+  return {
+    packageType: "torture-receipt",
+    version: "1.3",
+    kernelVersion: input.kernelVersion,
+    receiptId: input.receiptId,
+    createdAt: input.createdAt,
+    subject,
+    evidenceIdentity,
+    reviewerBoundary,
+    judgment,
+    validation,
+    route,
+    routeReason,
+    mutationCheck
+  };
+}
+
+export function skippedReviewerBoundary(skipReason: string): ReviewerBoundary {
+  return {
+    runtime: null,
+    isolation: null,
+    usage: null,
+    skipReason
+  };
+}
+
+export function provenanceToBoundary({
+  provenance,
+  isolation,
+  usage
+}: {
+  provenance: RuntimeProvenance;
+  isolation: IsolationEvidence | null;
+  usage: RuntimeUsageSummary | null;
+}): ReviewerBoundary {
+  return { runtime: provenance, isolation, usage };
+}

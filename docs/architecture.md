@@ -1,0 +1,230 @@
+# Architecture
+
+TORTURE implements one bounded review cycle for one Git change, one mission, and one evidence set.
+
+The design separates three different jobs:
+
+- a **caller** defines what is being reviewed;
+- a **critic** makes the substantive review judgment;
+- deterministic **kernel code** decides whether that judgment is admissible and records the result.
+
+The worker that produced the change is not the component that approves it.
+
+## Review cycle
+
+A normal run follows this sequence:
+
+```text
+intent
+  │
+  ▼
+validate intent
+  │
+  ▼
+observe review workspace
+  │
+  ▼
+read exact Git subject + run declared checks
+  │
+  ▼
+build and persist packet
+  │
+  ▼
+resolve reviewer runtime
+  │
+  ▼
+invoke one fresh non-editing critic
+  │
+  ▼
+observe workspace again
+  │
+  ▼
+validate judgment deterministically
+  │
+  ▼
+derive route
+  │
+  ▼
+build and persist receipt
+```
+
+A `--prepare-only` run stops after the packet is written and validated from disk.
+
+## Core
+
+`src/core/` contains the deterministic review rules.
+
+Its responsibilities include:
+
+- intent validation;
+- canonical representation and hashing;
+- packet construction and validation;
+- judgment validation;
+- route derivation;
+- receipt construction and receipt-schema handling;
+- review-budget rules.
+
+The core does not invoke Git, spawn reviewer CLIs, write files, or implement workflow repair loops.
+
+## Ports
+
+`src/ports/` defines interfaces owned by the kernel for capabilities that live outside the pure core.
+
+Current ports cover:
+
+- evidence snapshots;
+- reviewer runtimes;
+- artifact persistence.
+
+This keeps the review rules separate from particular infrastructure.
+
+## Adapters
+
+`src/adapters/` implements the current external capabilities.
+
+### Git snapshot reader
+
+The current evidence adapter binds a review to an exact `base` and `candidate` commit pair.
+
+Source evidence is read from Git objects rather than inferred from a worker summary.
+
+### Declared check runner
+
+Checks from the intent are executed against a clean extraction of the candidate commit. Their command, completion state, bounded output, and commit binding become packet evidence.
+
+### Reviewer runtimes
+
+Reviewer adapters currently support installed Codex and Claude CLIs.
+
+TORTURE does not hard-code a model identifier. The selected CLI uses its authenticated environment and records runtime provenance in the receipt.
+
+Reviewer invocations are fresh and configured as non-editing. The exact trust boundary is documented in [trust-model.md](trust-model.md).
+
+### Artifact store
+
+The filesystem artifact store persists packets and receipts as write-once run artifacts.
+
+## Composition
+
+`src/run.ts` composes one full cycle.
+
+It coordinates:
+
+1. intent validation;
+2. workspace observation;
+3. evidence collection;
+4. packet persistence;
+5. reviewer admission and invocation;
+6. post-review workspace observation;
+7. judgment validation;
+8. route derivation;
+9. receipt persistence.
+
+It does not repair a failed candidate and it does not automatically start another cycle.
+
+## CLI
+
+`src/cli.ts` exposes two public operations:
+
+```text
+torture run
+torture verify
+```
+
+`run` executes or prepares one review cycle.
+
+`verify` re-derives supported receipt invariants from stored artifacts without another critic call and without needing access to the reviewed repository.
+
+## Evidence packet
+
+`packet.json` is the critic's review input.
+
+It contains the review mission and criteria together with evidence derived from the selected subject, including the change, declared checks, and requested supporting material.
+
+The packet is canonically hashed. The critic's judgment must bind back to that packet identity.
+
+## Judgment
+
+The critic returns structured JSON matching the judgment contract.
+
+The critic supplies the semantic review: findings, evidence assessment, unsupported or ambiguous claims, and requested route.
+
+The critic does not decide whether its own response satisfies the protocol.
+
+## Deterministic validation
+
+Kernel validation checks the critic output for required structure and consistency.
+
+Among other rules, it verifies:
+
+- packet-hash binding;
+- schema shape;
+- approval consistency;
+- evidence-state consistency;
+- routing consistency;
+- reviewer execution state;
+- relevant workspace observations.
+
+A judgment that fails the protocol cannot become an approval.
+
+## Routes
+
+The validated review resolves to:
+
+```text
+APPROVED
+LOOP
+BLOCKED
+ESCALATE
+```
+
+Route semantics and precedence are defined in [routes.md](routes.md).
+
+## Receipt
+
+A completed cycle produces a receipt containing the review outcome and the facts needed to inspect it later.
+
+The receipt records:
+
+- packet identity;
+- kernel version;
+- reviewer provenance and execution;
+- critic judgment;
+- deterministic validation;
+- workspace observations where applicable;
+- final route and route reason;
+- persistence state.
+
+The receipt is the durable record of the bounded review operation.
+
+## Repository layout
+
+```text
+src/core/                   deterministic review rules
+src/ports/                  kernel-owned interfaces
+src/adapters/               Git, reviewer, check, and storage adapters
+src/run.ts                  one-cycle composition
+src/verify.ts               zero-model receipt verification
+src/cli.ts                  CLI
+
+schemas/                    machine-readable public contracts
+prompts/                    critic prompt
+fixtures/                   deterministic behavioural fixtures
+check.ts                    maintained behavioural/invariant gate
+scripts/                    release/consumer verification
+tests/                      focused tests outside the main fixture gate
+
+docs/architecture.md        architecture
+docs/trust-model.md         trust boundaries
+docs/routes.md              routing contract
+```
+
+## Runtime and publication
+
+The source is TypeScript ESM using erasable TypeScript syntax.
+
+Supported Node lines are 24 and 26.
+
+The project has no runtime npm dependencies. TypeScript and Node types are development dependencies used for type checking and publication output.
+
+Publication emits JavaScript into `dist/`. The npm package needs the emitted CLI plus the runtime prompt and schema assets; the source fixture corpus and repository test harness are not runtime payload.

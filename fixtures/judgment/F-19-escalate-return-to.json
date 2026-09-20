@@ -1,0 +1,52 @@
+{
+  "name": "ESCALATE must return to Human",
+  "kind": "validate-judgment",
+  "packet": {
+    "packetSha256": "abababababababababababababababababababababababababababababababab",
+    "checkEvidence": [
+      {
+        "command": "node --test",
+        "exitStatus": 0,
+        "timedOut": false
+      }
+    ]
+  },
+  "judgment": {
+    "packageType": "torture-judgment",
+    "version": "1.0",
+    "packetSha256": "abababababababababababababababababababababababababababababababab",
+    "status": "ESCALATE",
+    "findings": [
+      {
+        "severity": "critical",
+        "faultDomain": "SPEC_AMBIGUITY",
+        "confidence": "HIGH",
+        "issue": "i",
+        "evidence": "e",
+        "requiredAction": "a",
+        "requiredEvidence": "r",
+        "suggestedResolution": "s"
+      }
+    ],
+    "evidenceChecked": [
+      {
+        "label": "node --test",
+        "result": "PASS",
+        "notes": ""
+      }
+    ],
+    "unsupportedOrAmbiguousClaims": [],
+    "criticRouting": {
+      "returnTo": "Worker",
+      "reason": "policy conflict"
+    }
+  },
+  "expected": {
+    "valid": false,
+    "route": "BLOCKED",
+    "exitCode": 21,
+    "violationRules": [
+      "judgment.contradiction.escalateReturnTo"
+    ]
+  }
+}

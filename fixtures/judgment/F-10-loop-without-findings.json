@@ -1,0 +1,41 @@
+{
+  "name": "LOOP with nothing to repair fails closed",
+  "kind": "validate-judgment",
+  "packet": {
+    "packetSha256": "abababababababababababababababababababababababababababababababab",
+    "checkEvidence": [
+      {
+        "command": "node --test",
+        "exitStatus": 0,
+        "timedOut": false
+      }
+    ]
+  },
+  "judgment": {
+    "packageType": "torture-judgment",
+    "version": "1.0",
+    "packetSha256": "abababababababababababababababababababababababababababababababab",
+    "status": "LOOP",
+    "findings": [],
+    "evidenceChecked": [
+      {
+        "label": "node --test",
+        "result": "PASS",
+        "notes": "exit 0"
+      }
+    ],
+    "unsupportedOrAmbiguousClaims": [],
+    "criticRouting": {
+      "returnTo": "Worker",
+      "reason": "revise"
+    }
+  },
+  "expected": {
+    "valid": false,
+    "route": "BLOCKED",
+    "exitCode": 21,
+    "violationRules": [
+      "judgment.contradiction.loopWithoutFindings"
+    ]
+  }
+}

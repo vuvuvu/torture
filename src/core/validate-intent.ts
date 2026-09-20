@@ -1,0 +1,72 @@
+import { isGitSha, isPlainObject, violation } from "./helpers.ts";
+import type { DeclaredCheck, ReviewIntent, SupportingFileSelector, Violation } from "./types.ts";
+
+export function validateIntent(intent: unknown): Violation[] {
+  const violations: Violation[] = [];
+  if (!isPlainObject(intent)) {
+    violations.push(violation("intent.schema.type", "intent must be a JSON object"));
+    return violations;
+  }
+  if (intent.intentVersion !== "1") {
+    violations.push(violation("intent.schema.intentVersion", 'expected "1"'));
+  }
+  if (typeof intent.repo !== "string" || (intent.repo as string).length === 0) {
+    violations.push(violation("intent.schema.repo", "must be a non-empty path"));
+  }
+  for (const key of ["base", "candidate"] as const) {
+    if (!isGitSha(intent[key])) {
+      violations.push(violation(`intent.schema.${key}`, "must be a 40+ character lowercase hex git object id"));
+    }
+  }
+  if (typeof intent.mission !== "string" || (intent.mission as string).length === 0) {
+    violations.push(violation("intent.schema.mission", "must be a standalone non-empty mission"));
+  }
+  const criteria = intent.acceptanceCriteria;
+  if (!Array.isArray(criteria) || criteria.length === 0) {
+    violations.push(violation("intent.schema.acceptanceCriteria", "must be a non-empty array of strings"));
+  } else if (criteria.some((entry) => typeof entry !== "string" || entry.length === 0)) {
+    violations.push(violation("intent.schema.acceptanceCriteria", "every criterion must be a non-empty string"));
+  }
+  const checks = intent.checks;
+  if (!Array.isArray(checks) || checks.length === 0) {
+    violations.push({
+      rule: "intent.schema.checks",
+      detail: "at least one declared check is required; declare the command that proves the change"
+    });
+  } else {
+    (checks as unknown[]).forEach((check, index) => {
+      if (!isPlainObject(check) || typeof check.command !== "string" || check.command.length === 0) {
+        violations.push(violation("intent.schema.checks", `check ${index} must declare a command string`));
+      }
+    });
+  }
+  const supportingFiles = intent.supportingFiles ?? [];
+  if (!Array.isArray(supportingFiles)) {
+    violations.push(violation("intent.schema.supportingFiles", "must be an array"));
+  } else {
+    (supportingFiles as unknown[]).forEach((entry, index) => {
+      if (!isPlainObject(entry) || typeof entry.path !== "string" || entry.path.length === 0) {
+        violations.push(violation("intent.schema.supportingFiles", `entry ${index} must declare a path`));
+      }
+    });
+  }
+  for (const key of ["knownRisks", "omittedEvidence"] as const) {
+    const value = intent[key] ?? [];
+    if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) {
+      violations.push(violation(`intent.schema.${key}`, "must be an array of strings"));
+    }
+  }
+  return violations;
+}
+
+export function intentIsReviewIntent(intent: unknown): intent is ReviewIntent {
+  return isPlainObject(intent) && intent.intentVersion === "1";
+}
+
+export function declaredChecksOf(intent: ReviewIntent): DeclaredCheck[] {
+  return intent.checks;
+}
+
+export function supportingFilesOf(intent: ReviewIntent): SupportingFileSelector[] {
+  return intent.supportingFiles ?? [];
+}

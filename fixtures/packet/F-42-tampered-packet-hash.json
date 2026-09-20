@@ -1,0 +1,31 @@
+{
+  "name": "a tampered packet hash fails the binding check",
+  "kind": "packet-validation",
+  "packet": {
+    "packageType": "torture-packet",
+    "version": "1.0",
+    "packetSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "packetBytes": 1000,
+    "maxPacketBytes": 180000,
+    "createdAt": "2026-08-31T00:00:00.000Z",
+    "repo": "/tmp/demo",
+    "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "candidate": "cccccccccccccccccccccccccccccccccccccccc",
+    "mission": "Add integer addition without dependencies.",
+    "acceptanceCriteria": ["add(2,3) returns 5"],
+    "diff": "diff --git a/add.mjs b/add.mjs\n",
+    "diffStat": "",
+    "changedFiles": ["add.mjs"],
+    "checkEvidence": [
+      { "command": "node --test", "exitStatus": 0, "timedOut": false, "durationMs": 120, "stdout": "ok\n", "stderr": "" }
+    ],
+    "supportingContents": [],
+    "knownRisks": [],
+    "omittedEvidence": [],
+    "reviewInstructions": { "doNotEditFiles": true, "outputFormat": "ReviewJudgment" }
+  },
+  "expected": {
+    "valid": false,
+    "violationRules": ["packet.binding.packetSha256"]
+  }
+}

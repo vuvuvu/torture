@@ -1,0 +1,337 @@
+{
+  "contractVersion": "torture-intent-parity-v1",
+  "description": "Probe intents pinning that schemas/intent.schema.json and src/core/validate-intent.ts agree on every case: each expectedValid=true case must produce zero validator violations and pass the schema; each expectedValid=false case must produce at least one validator violation and fail the schema. The check also fails if the schema ever grows keywords the parity evaluator does not verify.",
+  "cases": [
+    {
+      "name": "full valid intent is accepted by both",
+      "expectedValid": true,
+      "intent": {
+        "intentVersion": "1",
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice", "Other status codes are not retried"],
+        "checks": [{ "command": "npm test" }],
+        "supportingFiles": [{ "path": "src/retry.ts" }],
+        "knownRisks": ["Retry storm risk is documented"],
+        "omittedEvidence": []
+      }
+    },
+    {
+      "name": "minimal valid intent with all optional fields absent",
+      "expectedValid": true,
+      "intent": {
+        "intentVersion": "1",
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "command": "npm test" }]
+      }
+    },
+    {
+      "name": "explicit null disclosure lists are accepted as absent",
+      "expectedValid": true,
+      "intent": {
+        "intentVersion": "1",
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "command": "npm test" }],
+        "supportingFiles": null,
+        "knownRisks": null,
+        "omittedEvidence": null
+      }
+    },
+    {
+      "name": "unknown extra properties are ignored by both",
+      "expectedValid": true,
+      "intent": {
+        "intentVersion": "1",
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "command": "npm test", "timeoutSeconds": 30 }],
+        "futureField": { "unrecognized": true }
+      }
+    },
+    {
+      "name": "64-character SHA-256-repo commit ids are accepted",
+      "expectedValid": true,
+      "intent": {
+        "intentVersion": "1",
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a00123456789abcdef01234567",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4ffedcba9876543210fedcba98",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "command": "npm test" }]
+      }
+    },
+    {
+      "name": "65-character commit ids fail both (the id pattern caps at 64)",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "1",
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a00123456789abcdef0123456",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4ffedcba9876543210fedcba987",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "command": "npm test" }]
+      }
+    },
+    {
+      "name": "wrong intentVersion fails both",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "2",
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "command": "npm test" }]
+      }
+    },
+    {
+      "name": "missing intentVersion fails both",
+      "expectedValid": false,
+      "intent": {
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "command": "npm test" }]
+      }
+    },
+    {
+      "name": "array intent fails both",
+      "expectedValid": false,
+      "intent": []
+    },
+    {
+      "name": "null intent fails both",
+      "expectedValid": false,
+      "intent": null
+    },
+    {
+      "name": "empty repo path fails both",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "1",
+        "repo": "",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "command": "npm test" }]
+      }
+    },
+    {
+      "name": "39-character base SHA fails both",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "1",
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "command": "npm test" }]
+      }
+    },
+    {
+      "name": "uppercase candidate SHA fails both",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "1",
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0DB4B1206DB83CDC1AA2136159A8B62CFAFF2F4F",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "command": "npm test" }]
+      }
+    },
+    {
+      "name": "empty mission fails both",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "1",
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "command": "npm test" }]
+      }
+    },
+    {
+      "name": "empty acceptance criteria array fails both",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "1",
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": [],
+        "checks": [{ "command": "npm test" }]
+      }
+    },
+    {
+      "name": "non-string acceptance criterion fails both",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "1",
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice", 42],
+        "checks": [{ "command": "npm test" }]
+      }
+    },
+    {
+      "name": "empty-string acceptance criterion fails both",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "1",
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": [""],
+        "checks": [{ "command": "npm test" }]
+      }
+    },
+    {
+      "name": "missing checks fails both",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "1",
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"]
+      }
+    },
+    {
+      "name": "empty checks array fails both",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "1",
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": []
+      }
+    },
+    {
+      "name": "check without a command fails both",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "1",
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "name": "unit tests" }]
+      }
+    },
+    {
+      "name": "check with empty command fails both",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "1",
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "command": "" }]
+      }
+    },
+    {
+      "name": "non-object check entry fails both",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "1",
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": ["npm test"]
+      }
+    },
+    {
+      "name": "non-array supportingFiles fails both",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "1",
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "command": "npm test" }],
+        "supportingFiles": "src/retry.ts"
+      }
+    },
+    {
+      "name": "supporting file entry without a path fails both",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "1",
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "command": "npm test" }],
+        "supportingFiles": [{ "glob": "src/*.ts" }]
+      }
+    },
+    {
+      "name": "knownRisks with a non-string entry fails both",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "1",
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "command": "npm test" }],
+        "knownRisks": [null]
+      }
+    },
+    {
+      "name": "non-array omittedEvidence fails both",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "1",
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "command": "npm test" }],
+        "omittedEvidence": {}
+      }
+    }
+  ]
+}
