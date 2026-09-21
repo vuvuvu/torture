@@ -1,0 +1,588 @@
+# Walkthrough — the single review cycle, stage by stage
+
+TORTURE is a trust kernel that answers one bounded question: **did a
+separate, fresh, non-editing critic find any material problem with this
+change, against this evidence, at this time?** It answers it in exactly
+one cycle — explicit evidence in, one decision receipt out — and refuses
+to guess anywhere along the way: every undecided case routes to `BLOCKED`,
+never to a silent default.
+
+This document is a reader's guide to that cycle. Each stage describes
+what goes in, what gets computed, what comes out, where the code lives,
+and — most importantly — *why* the behavior is shaped this way. It
+describes behavior only; the source and the behavioral oracle in
+`fixtures/` (43 checks, zero model calls) remain the normative reference.
+
+For the operational sequence a calling agent uses to run one review of a
+user's change, see
+[Calling TORTURE from an agent](calling-torture.md).
+
+Orientation facts that shape everything below:
+
+- No build step, no runtime dependencies: plain TypeScript functions run
+  directly by Node, with the typechecker and the source invariants as the
+  only enforcement surface.
+- Hexagonal layout: `src/core/` is pure domain (no filesystem, no
+  processes, no network); `src/ports/` declares the interfaces the core
+  owns; `src/adapters/` implements them; `src/run.ts` composes one cycle;
+  `src/cli.ts` parses arguments and prints.
+- The kernel owns **one** cycle. `LOOP` is a route label meaning "return
+  to Worker"; any repair loop is the calling harness re-invoking the
+  kernel with fresh intents. Iteration lives outside, by design.
+
+## The whole cycle at a glance
+
+```mermaid
+flowchart TD
+    CLI["CLI entry<br/>src/cli.ts"] --> IV{"Intent valid?"}
+    IV -- "no" --> B1["BLOCKED outcome, exit 21<br/>(no artifacts yet)"]
+    IV -- "yes" --> RV{"Commit range valid?"}
+    RV -- "no" --> B1
+    RV -- "yes" --> WS{"Workspace clean at the<br/>declared candidate?<br/>(prepared workspace rule)"}
+    WS -- "no" --> B1
+    WS -- "yes" --> EV["Evidence capture:<br/>diff, declared checks, supporting files"]
+    EV -- "failure" --> B1
+    EV -- "ok" --> PA["Packet assembly:<br/>canonical self-hash, byte budget,<br/>self-validation"]
+    PA -- "over budget / invalid" --> B1
+    PA -- "ok" --> WP["Write-once packet.json,<br/>re-read and re-validated from disk"]
+    WP --> PO{"--prepare-only?"}
+    PO -- "yes" --> EXIT0["exit 0 — no kernel critic call"]
+    PO -- "no" --> ADM{"Admitted reviewer runtime?<br/>probe gate"}
+    ADM -- "no" --> BR1["BLOCKED receipt<br/>no-admitted-reviewer"]
+    ADM -- "yes" --> CG{"Judgment schema and critic<br/>prompt available?"}
+    CG -- "no" --> BR2["BLOCKED receipt<br/>schema/prompt-unavailable"]
+    CG -- "yes" --> FC["One fresh critic from a<br/>scratch directory"]
+    FC --> DV["Deterministic validation:<br/>shape, hash binding,<br/>logical contradictions"]
+    DV --> MC{"Workspace changed or<br/>unobservable during<br/>the critic call?"}
+    MC -- "changed" --> BR3["BLOCKED receipt<br/>critic-time-source-mutation"]
+    MC -- "unobservable" --> BR5["BLOCKED receipt<br/>workspace-observation-unavailable"]
+    MC -- "no" --> RC{"Reviewer process<br/>completed successfully?"}
+    RC -- "no" --> BR4["BLOCKED receipt<br/>reviewer failure"]
+    RC -- "yes" --> RR["Route = valid judgment status<br/>or BLOCKED if invalid;<br/>write-once receipt"]
+```
+
+Two failure shapes exist, and the distinction matters. Before a packet
+exists, a failure produces a plain `BLOCKED` **outcome** (exit 21, a JSON
+summary on stdout, nothing on disk). After the packet is written, a failure
+normally produces a `BLOCKED` **receipt** stored beside it — unless the
+receipt itself cannot be persisted (then the result is `unpersisted`, exit
+21, with the completed receipt returned in the structured output) or an
+unexpected error escapes the cycle's own failure handling. Such an error may
+leave partial artifacts and no structured summary. Inspect what actually exists.
+When storage succeeds, the refusal itself is recorded evidence.
+
+---
+
+## Stage 0 — CLI entry and the exit-code contract
+
+**Source:** `src/cli.ts` (usage text, strict flag parsing, and command
+dispatch)
+
+**In:** `process.argv` — a `run` command, a path to an intent file, and
+optional flags (`--reviewer`, `--prepare-only`, `--out`, byte budget,
+critic timeout).
+
+**Computed:** flag parsing is strict — any unknown flag or malformed
+numeric value prints usage and exits 64 rather than being ignored. The
+intent file is read and parsed as JSON; an unreadable or unparseable
+intent prints a `BLOCKED`-shaped summary and exits 21 immediately.
+
+**Out:** the parsed intent is handed to `runCycle`, and the cycle's outcome is
+printed as JSON. A receipt-bearing result normally uses its route as the
+process exit code: `APPROVED=0`, `LOOP=20`, `BLOCKED=21`, `ESCALATE=22`
+(`src/core/derive-route.ts`). `--prepare-only` also exits 0 without a critic
+or receipt; an unpersisted completed receipt exits 21 for storage failure.
+
+**Why this shape:** the route-shaped exit code is the machine-readable verdict
+for a completed persisted review. An outer coordinator can branch on it, but
+must distinguish `--prepare-only` from approval and inspect
+`receiptPersistence` before acting. Making flags strict keeps the contract
+from silently drifting when a typo would otherwise be treated as a
+default.
+
+## Stage 1 — Intent validation
+
+**Source:** `src/core/validate-intent.ts`, invoked at the start of
+`runCycle` in `src/run.ts`
+
+**In:** the intent object — repo path, `base` and `candidate` commit ids,
+a standalone mission, acceptance criteria, **at least one declared
+check**, optional supporting-file selectors, and optional
+`knownRisks`/`omittedEvidence` disclosure lists.
+
+**Computed:** pure shape validation. `intentVersion` must be `"1"`; both
+commit ids must be full 40–64 character lowercase hex git object ids (short
+SHAs are rejected on purpose — a pinned subject must be unambiguous);
+the mission must be non-empty; criteria non-empty strings; every check
+must declare a command string.
+
+**Out:** a list of violations. Any violation ends the cycle with a
+`BLOCKED` outcome before anything touches the repository.
+
+**Why this shape:** the intent is the *question* being asked. If the
+question itself is malformed, no answer can be trusted, so the kernel
+refuses to proceed. Requiring at least one declared check is a deliberate
+policy: a change review with zero evidence commands would ask the critic
+to approve prose, not behavior — the intent author must declare the
+command that proves the change. `knownRisks` and `omittedEvidence` give
+the author an honest disclosure channel, which later becomes something
+the critic can hold claims against.
+
+## Stage 2 — Verifying and reading the review subject
+
+**Source:** `src/adapters/git-snapshot-reader.ts` — range validation,
+evidence capture, and supporting-content reads
+
+**In:** the validated intent.
+
+**Computed:** three things, all read from git objects rather than the
+working tree:
+
+1. **Range validation** — the repo must resolve (`git rev-parse
+   --show-toplevel`), both commits must exist as commit objects
+   (`git cat-file -e`), and `base` must be an ancestor of `candidate`
+   (`git merge-base --is-ancestor`). A review of a non-linear or
+   nonexistent range is refused.
+2. **The diff** — `git diff` between the two commits, plus `--stat` and
+   the changed-file list, captured from the pinned commits. An empty diff
+   is refused: there is nothing to review.
+3. **Supporting contents** — each requested file is read with
+   `git show <candidate>:<path>`, either whole or as a validated line
+   range, and every embedded content blob is hashed on the spot.
+
+**Out:** an evidence set (diff, diffStat, changedFiles, check evidence,
+supporting contents with content hashes) — or a problem label that ends
+the cycle with a `BLOCKED` outcome.
+
+**Why this shape:** everything the critic will ever see is captured from
+**pinned commits**, never from the working tree. This is what makes the
+review reproducible and auditable: the receipt's claims are about two
+immutable ids, and a later reader can re-derive every byte with
+`git show` at the pinned candidate. The per-file content hash
+(`includedContentSha256`) makes each embedded snapshot independently
+tamper-evident.
+
+## Stage 3 — Declared checks in a clean extraction
+
+**Source:** `src/adapters/check-runner.ts` — orchestration, extraction,
+and one bounded check
+
+**In:** the declared check commands and the candidate commit.
+
+**Computed:** a throwaway directory is created, the candidate commit is
+materialized into it via `git archive` + `tar` (a clean tree with no
+`.git`, no working-tree noise, no uncommitted edits), and each check
+command runs inside it with a scrubbed environment — only `PATH`, `HOME`,
+`TMPDIR`, a fixed locale, and a `TORTURE_DECLARED_CHECK=1` marker. Each
+run captures exit status, wall-clock duration, timeout detection
+(timeout 124, spawn failure 125), and stdout/stderr **bounded to 8000
+bytes with truncation explicitly marked**. The extraction directory is
+recorded as each check's `cwd`, and the candidate SHA is recorded as each
+check's `commit`.
+
+**Out:** a list of check-evidence records bound to the candidate commit.
+
+**Why this shape:** check evidence must be *about the candidate*, not
+about whatever happens to be lying around in the working directory.
+Running in a clean extraction proves separation from the target repo and
+makes "the checks passed" a claim about the pinned tree. The schema layer
+later cross-checks each record's `commit` against the packet's
+`candidate`, so evidence cannot silently attach to the wrong revision.
+Bounded output keeps receipts small and honest — truncation is visible,
+never silent.
+
+## Stage 4 — Packet assembly: self-hashing and the byte budget
+
+**Source:** `src/core/build-packet.ts` (assembly),
+`src/core/canonical.ts` (canonical form and hashing),
+`src/core/budget.ts` (admission), and packet self-validation
+
+**In:** the subject (repo, commits, mission, criteria, disclosures) and
+the captured evidence.
+
+**Computed:** the packet object is assembled with its identity fields
+initially empty, then it hashes **itself**:
+
+```mermaid
+flowchart LR
+    P["Packet object<br/>(identity fields empty)"] --> S["Strip the self-referential<br/>packetSha256 / packetBytes"]
+    S --> Q["Recursively sort object keys,<br/>serialize compact JSON"]
+    Q --> H["SHA-256 hex<br/>= packetSha256"]
+    Q --> B["UTF-8 byte length<br/>= packetBytes"]
+```
+
+The canonical form (`src/core/canonical.ts`) sorts keys at every
+nesting level and serializes without whitespace, and the hash excludes
+the two self-referential header fields — so the identity is stable no
+matter when it is assigned. The packet then declares its own
+canonicalization in a `canonicalization` field, so an auditor can
+re-verify the binding from the artifact alone. The byte budget
+(default 180 KB) is evaluated on the *canonical* byte count; finally the
+packet validates itself with the full packet validator
+(`src/core/packet-schema.ts`), which re-derives the hash, the
+byte count, and every content hash from the assembled object.
+
+**Out:** a self-validating packet — or `packet-over-budget` /
+`packet-self-validation-failed`, both plain `BLOCKED` outcomes.
+
+**Why this shape:** the packet is the *entire* evidence boundary of the
+review, so it must be self-verifying: anyone, at any later time, can
+recompute the hash from the stored artifact and prove it was never
+edited. The byte budget is a policy lever for reviewability —
+an oversized change cannot be honestly reviewed in one pass, so the
+kernel refuses it and asks for smaller coherent slices instead of
+pretending. Self-validation before persistence means the kernel never
+writes an artifact it has not already proven internally consistent.
+
+## Stage 5 — Write-once persistence and re-verification
+
+**Source:** `src/adapters/fs-artifact-store.ts` (store), the run-dir
+resolution, containment check, write, and re-read in `src/run.ts`
+(`resolveRunDir` → artifact-location refusal → `writePacket` →
+`store.readPacket` re-validation, then the prepare-only branch)
+
+**In:** the validated packet.
+
+**Computed:** the run directory is named from the packet's own identity —
+the creation timestamp plus the first eight hex characters of
+`packetSha256` — and, before anything is written, the kernel checks on
+resolved (realpath-normalized) paths that the directory does **not** lie
+inside the observed review repository, including inside a Git-ignored
+directory; a violation refuses with `artifact-dir-inside-review-workspace`
+and no packet on disk (kernel writes must neither dirty the workspace nor
+become review evidence). The packet is then written **write-once**: if
+`packet.json` already exists at that path the write is refused. After
+writing, the kernel re-reads the file from disk and re-validates the
+*persisted bytes*, not the in-memory object.
+
+**Out:** a stored, re-verified packet. If `--prepare-only` was given, the
+cycle ends here — exit 0, no kernel critic invocation, no receipt. The
+declared checks have already run and may carry their own costs and effects.
+
+**Why this shape:** write-once storage turns the artifact directory into
+append-only history: a decision, once recorded, cannot be quietly
+rewritten (a re-run with the same content refuses to overwrite; a
+re-prepare legitimately produces a new hash because real check durations
+differ, and lands in a new directory). Re-validating from disk closes the
+gap between "what I meant to write" and "what was written" — the
+persisted binding must be the one that was verified. The prepare-only
+stop exists so evidence assembly can be inspected (or audited) before
+any reviewer is paid.
+
+## Stage 6 — Reviewer admission: probe before spend
+
+**Source:** `src/adapters/reviewer/resolve.ts` (resolution order) and
+the probes in `src/adapters/reviewer/claude.ts` and
+`src/adapters/reviewer/codex.ts`, invoked from `src/run.ts`
+
+**In:** an optional reviewer preference (default: try `codex`, then
+`claude`).
+
+**Computed:** each candidate runtime is *probed*, not assumed: the binary
+must be found on `PATH`, `--version` must succeed, and the CLI's own
+auth-status command must not report "not logged in". Probes are cheap
+local commands with a 15-second timeout — no model calls. The first
+admitted runtime wins; every probe result (including failures) is kept.
+
+**Out:** a resolved, admitted runtime — or a **`BLOCKED` receipt** with
+routeReason `no-admitted-reviewer` and every probe summarized in its
+violations. A misconfigured timeout environment likewise produces a
+`BLOCKED` receipt before any invocation.
+
+**Why this shape:** this is the kernel's spend gate. An invocation of an
+unauthenticated or absent reviewer would burn time and money to produce
+an unusable answer, so admission is decided *before* the call, and the
+refusal is recorded with the same seriousness as a review verdict. The
+adapters never pass a model identifier or reasoning-effort flag — the
+reviewer runs on its authenticated defaults, and execution is controlled
+only through read-only, ephemeral, and structured-output flags. The gate
+enforces this at source level: the kernel reviews *an agent's* judgment,
+not a specific model's.
+
+## Stage 7 — Contract guards before invocation
+
+**Source:** `src/run.ts`
+
+**In:** the admitted runtime and the kernel's own assets — the judgment
+schema and the critic prompt.
+
+**Computed:** the judgment schema file must be readable, non-empty, and
+parseable JSON; the critic prompt file must be readable. Each failure
+produces a `BLOCKED` receipt with routeReason `schema-unavailable` or
+`prompt-unavailable`.
+
+**Out:** guaranteed-enforceable output shaping, or a recorded refusal.
+
+**Why this shape:** the judgment schema is what makes the critic's answer
+machine-checkable. If the schema were missing and the kernel proceeded
+anyway, output-shape enforcement would be silently absent — the kernel
+would be accepting free-form prose and guessing at its meaning. So the
+kernel fails closed before the critic call, with the reason on the
+receipt.
+
+## Stage 8 — One fresh critic from a scratch directory
+
+**Source:** `src/run.ts` (orchestration), the invocation builders in
+`src/adapters/reviewer/claude.ts` and `src/adapters/reviewer/codex.ts`,
+isolation evidence in both adapters, and shared plumbing in
+`src/adapters/reviewer/shared.ts`
+
+**In:** the admitted runtime, the packet, the schema, the prompt, and a
+timeout (default 30 minutes).
+
+**Computed:** a fresh scratch directory is created and becomes the
+critic's entire world:
+
+```mermaid
+flowchart TB
+    subgraph scratch["Ephemeral scratch directory (critic's cwd)"]
+        PK["packet.json — canonical copy of the packet"]
+        SJ["judgment.schema.json — the output contract"]
+        OJ["judgment.json — where the answer must land"]
+    end
+    PROMPT["Critic prompt +<br/>'echo packetSha256 exactly'"] --> CLI["reviewer CLI with<br/>read-only + ephemeral +<br/>structured-output flags"]
+    PK --> CLI
+    SJ --> CLI
+    CLI --> OJ
+    REPO["Target repository —<br/>not present in the scratch dir"] -.->|"already reduced to<br/>the packet's evidence"| PK
+```
+
+The packet is copied in **canonical form** (the same bytes the hash
+covers). The prompt appends the packet's hash and instructs the critic to
+echo it exactly — the answer must bind itself to the specific evidence it
+reviewed. The invocation uses only contract flags: `claude` runs in plan
+mode (analysis permitted, edits not) with no session persistence and an
+inline output schema; `codex` runs ephemeral, config-ignoring, in a
+read-only sandbox, writing its structured answer to a file. After the
+call, the scratch directory is deleted. The extraction step
+(`extractJudgment`) pulls the judgment out of the runtime's output format
+and accepts it only if it is judgment-shaped; token usage is summarized
+when the runtime reports it.
+
+**Out:** a judgment object or null, a closed execution result, bounded raw
+output and stderr, a usage summary, and the exact invocation flags used. The
+execution result distinguishes completion from nonzero exit, signal, timeout,
+spawn failure, and adapter-boundary error.
+
+**Why this shape:** freshness (no session persistence, ephemeral config)
+means each review is a first impression, not a continuation of a
+conversation that could have been steered. The context boundary (the
+target repo is simply absent) means the critic cannot go read the working
+tree — everything it knows is the evidence packet, by construction. The
+read-only flags are *defense in depth*, not the only line: Stage 10
+independently detects edits. And the isolation evidence recorded on the
+receipt is deliberately humble — `strongIsolationEquivalent: false` with
+named gaps — because a receipt must not overclaim what a CLI flag
+contract proves.
+
+## Stage 9 — Deterministic validation: the kernel's own court
+
+**Source:** `src/core/judgment-schema.ts` (shape) and
+`src/core/validate-judgment.ts` (binding and contradictions)
+
+**In:** the extracted judgment and the packet.
+
+**Computed:** the judgment is judged — by code, not by the model that
+produced it:
+
+```mermaid
+flowchart TD
+    J["Critic output"] --> O{"Judgment-shaped<br/>JSON object?"}
+    O -- "no" --> INV["invalid"]
+    O -- "yes" --> SH{"Shape: consts, enums,<br/>findings, evidenceChecked,<br/>claims, routing?"}
+    SH -- "violation" --> INV
+    SH -- "ok" --> BIND{"judgment.packetSha256 equals<br/>packet.packetSha256?"}
+    BIND -- "no" --> INV
+    BIND -- "yes" --> LOG{"Logical contradictions?<br/>APPROVED with any finding, claim,<br/>or non-PASS evidence; APPROVED with<br/>failed packet checks; LOOP without<br/>findings; routing mismatches"}
+    LOG -- "violation" --> INV
+    LOG -- "clean" --> VAL["valid"]
+    INV --> BLK["route BLOCKED"]
+    VAL --> RT["route = judgment.status"]
+```
+
+Shape rules pin the closed vocabulary (statuses, severities, fault
+domains, routing targets) and require every finding to carry evidence,
+required action, and required evidence. The binding rule ties the
+judgment to one packet by hash. The contradiction rules encode the
+review contract: **APPROVED with even one minor finding is invalid** —
+findings are for material problems, so a proportionate approval records
+none; APPROVED requires all-PASS checked evidence and no failed packet
+checks; `APPROVED` must route to Landing, non-approval must not, `LOOP`
+requires at least one worker-repairable finding, and `ESCALATE` must
+route to a human.
+
+**Out:** a validation result (`valid` + violations), computed purely from
+the two JSON inputs.
+
+**Why this shape:** this is the constitutional core — **the LLM never
+validates its own judgment**. A critic that answers in prose, approves
+while carrying a NOT_RUN evidence entry, or blesses a packet it never
+bound to produces an invalid judgment, and the kernel routes `BLOCKED`
+with the precise violated rules named on the receipt. The validator is
+under test from two directions: the 43-check fixture oracle freezes its
+decisions, and `torture verify` re-runs it against any stored receipt
+and packet pair.
+
+## Stage 10 — Workspace observation: entry gate and critic-time change detection
+
+**Source:** the entry gate and exit observation in `src/run.ts`, the closed
+observation type in `src/ports/snapshot-reader.ts`, and the Git adapter's
+`observeWorkspace` in `src/adapters/git-snapshot-reader.ts`
+
+**In:** the prepared review workspace: a Git repository the caller has
+checked out at the exact candidate commit.
+
+**Computed:** one closed observation — resolved repository root, exact
+`HEAD`, and a `git status --porcelain` cleanliness fact, or a bounded
+unavailable result — is taken *before any evidence collection or artifact
+write*. The workspace must be clean with `HEAD` equal to the intent's
+candidate. A dirty workspace (`workspace-not-clean`), a mismatched `HEAD`
+(`workspace-candidate-mismatch`), or an observation that cannot complete
+(`workspace-observation-unavailable`) refuses the run as a plain BLOCKED
+outcome before any packet exists — `--prepare-only` included. After the
+critic returns, the same observation is taken again: a dirty tree or a
+changed `HEAD` is a Git-visible change and forces `BLOCKED` with
+`critic-time-source-mutation`; an unavailable exit observation forces
+`BLOCKED` with `workspace-observation-unavailable` and cannot be masked by
+a reviewer failure or a valid approval (receipt schema 1.3).
+
+**Out:** the receipt's compact `mutationCheck` (`checked` / `changed` /
+bounded `reason`) and, on the exit paths, the route override.
+
+**Why this shape:** an APPROVED receipt asserts "the critic reviewed this
+evidence and objected to none of it." If the workspace changed under the
+review, that assertion is unmoored. The read-only flags from Stage 8 are a
+contract the harness asked for; this check is a measurement the harness
+took — and refusing to guess when the measurement is unavailable (rather
+than treating it as "no mutation") keeps the receipt honest about what was
+actually observed. The claim is deliberately bounded to Git-visible
+cleanliness at two points: no continuous monitoring, no actor attribution,
+no ignored-file coverage, and no detection of transient changes restored
+between the observations. The kernel never creates, resets, cleans,
+commits, repairs, deletes, or transfers the workspace — an unprepared or
+dirtied workspace is the caller's to fix, which is why entry refusals
+happen before any packet exists rather than as a receipt.
+
+## Stage 11 — Route, receipt, and exit code
+
+**Source:** route composition in `src/run.ts`, the pure policy in
+`src/core/derive-route.ts`, receipt construction in `src/core/receipt.ts`, and
+persistence through the artifact store.
+
+**In:** the validation result, the judgment, the mutation check, and the
+recorded provenance. Schema 1.3 provenance includes runtime name and version,
+invocation flags, the closed execution result, bounded stderr and output, and
+usage.
+
+**Computed:** one pure function derives the schema 1.3 route. The primary
+post-review precedence is: observed workspace change, unavailable workspace
+observation, failed reviewer execution, then an invalid or missing judgment.
+Only a completed execution with a valid judgment over an unchanged,
+observed-clean workspace can use the judgment's status:
+
+| execution | judgment validation | workspace during review | route | exit |
+| --- | --- | --- | --- | --- |
+| completed | valid APPROVED | clean at candidate | APPROVED | 0 |
+| completed | valid LOOP | clean at candidate | LOOP | 20 |
+| completed | valid ESCALATE | clean at candidate | ESCALATE | 22 |
+| completed | invalid or missing | clean at candidate | BLOCKED | 21 |
+| failed | any | clean at candidate | BLOCKED | 21 |
+| any | any | changed | BLOCKED | 21 |
+| any | any | unobservable | BLOCKED | 21 |
+
+Versions 1.0 through 1.2 keep their historical route interpretation. They
+do not contain enough workspace facts for the schema-1.3 observation rule;
+in particular, a 1.2 receipt whose status observation could not complete
+still re-derives under its own era rules.
+
+The receipt is assembled as one authority with many views: the subject
+(repo, commits, mission, criteria), the evidence identity (packet hash
+and byte count), the reviewer boundary (provenance, isolation evidence,
+usage), the judgment itself, the validation result, the route with its
+reason, and the mutation check. Its `receiptId` is derived from the
+packet hash, runtime, timestamp, and a random nonce, so every receipt is
+unique even for identical packets. It is written write-once beside the
+packet. The cycle then reports `receiptPersistence` as either `persisted`
+with that durable path or `unpersisted` with bounded storage failure detail.
+If persistence fails, the exact completed receipt is returned without changing
+its route or invoking another critic, while the command exits 21. An outer
+coordinator may persist that same value and run ordinary verification; the
+kernel adds no retry or recovery lifecycle.
+
+**Out:** normally one receipt on disk, the JSON outcome on stdout, and a
+process exit code equal to the route. An unpersisted outcome includes the full
+receipt but is not actionable and exits 21 even when the receipt route is
+`APPROVED`. The caller verifies a persisted receipt before acting.
+
+**Why this shape:** "one authority, many views" — anything anyone wants
+to know about the decision must be a projection of the receipt, never a
+side channel. The receipt deliberately over-includes (flags, versions,
+bounded output, isolation gaps) because a promise is only as good as its
+provenance: a later reader must be able to see *which critic, which
+evidence, which rules* produced the verdict. `LOOP` here means exactly
+"return to Worker" — the kernel hands back a repairable finding list and
+exits; whether to repair and re-review is the calling harness's decision,
+never the kernel's.
+
+## Stage 12 — The BLOCKED family: every way a cycle refuses to guess
+
+**Source:** `writeBlockedReceipt` and the guard sites in `src/run.ts`
+listed below
+
+Every pre-invocation refusal after the packet exists produces the same
+shape when it persists: a receipt with a null reviewer boundary carrying an
+explicit `skipReason`, a null judgment, `validation.valid: false` with named
+violations, and `mutationCheck` marked `checked: false` with reason
+`review-not-launched`. Refusals *before* the packet exists (invalid
+intent, invalid range, kernel-version loss, and the prepared-workspace
+entry refusals) produce a plain BLOCKED outcome with nothing on disk; a
+persistence failure reports `unpersisted` instead, and an unexpected
+exception can still escape without a stored receipt. The
+family members and their guard sites:
+
+| routeReason | guarded at | meaning |
+| --- | --- | --- |
+| `workspace-not-clean` | entry gate in `src/run.ts` | the review workspace carries Git-visible changes — refused before evidence, packet, or spend |
+| `workspace-candidate-mismatch` | entry gate in `src/run.ts` | workspace `HEAD` is not the declared candidate |
+| `workspace-observation-unavailable` | entry and exit observation in `src/run.ts` | the workspace could not be observed; at exit this blocks approval and outranks reviewer failure |
+| `artifact-dir-inside-review-workspace` | run-dir containment check in `src/run.ts` | the artifact directory lies inside the review repository (Git-ignored ones included) |
+| `no-admitted-reviewer` | reviewer resolution | no runtime passed probe; no kernel critic was invoked |
+| `invalid-reviewer-timeout` | env validation | timeout env is not a positive integer |
+| `schema-unavailable` | contract guards | judgment schema missing, empty, or unparseable |
+| `prompt-unavailable` | contract guards | critic prompt unreadable |
+| `invalid-judgment` | deterministic validation | the critic answered, but the answer failed validation |
+| `critic-time-source-mutation` | exit observation | the workspace changed during the review window (dirty tree or changed `HEAD`) |
+| `reviewer-nonzero-exit` | reviewer execution | the process returned a nonzero status |
+| `reviewer-signalled` | reviewer execution | a signal ended the process |
+| `reviewer-timed-out` | reviewer execution | the bounded invocation timed out |
+| `reviewer-spawn-failed` | reviewer execution | the reviewer process could not start |
+| `reviewer-adapter-error` | reviewer boundary | a reviewer-port method failed unexpectedly |
+
+**Why this shape:** a skip is not a failure to review — it is a recorded
+decision with a reason, which is precisely what downstream consumers need
+to distinguish "the kernel decided no" from "the kernel never ran." A
+`BLOCKED` receipt is never a guess and never an approval; it is the
+system's way of saying *undecided*, out loud, with evidence.
+
+## After the cycle — verify the result
+
+The artifact store grows an append-only corpus under `torture-runs/`:
+one directory per cycle, named by creation time and packet-hash prefix,
+holding `packet.json` and, for reviewed cycles, one `receipt-<id>.json`.
+Two tracked zero-model checks cover the release path:
+
+1. **The behavioral oracle** — `check.ts` runs 43 deterministic checks
+   from `fixtures/` (judgment validation, canonical hashing, packet
+   binding, budget, invocation contracts, cycle scenarios with a stub
+   critic — including the workspace entry, exit, and artifact-location
+   gates — plus source invariants). `npm run check` adds typechecking and
+   an installed-package consumer scenario.
+2. **Consumer re-derivation** — `torture verify --receipt <path>` re-checks
+   one receipt against its packet: packet identity, hash binding, judgment
+   validity under the supported receipt-version rules, and the route.
+
+**Why this matters:** the kernel's promise is deliberately bounded. APPROVED
+means *this critic, this slice, this evidence, this time*, not "the code is
+correct." The producer path and each stored result can be checked without
+paying for another model call. Broader live and adversarial test programs
+stay outside this repository.

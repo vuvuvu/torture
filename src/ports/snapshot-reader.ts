@@ -1,7 +1,7 @@
 import type { CheckEvidence, DeclaredCheck, EvidenceSet, SupportingContent, SupportingFileSelector } from "../core/types.ts";
 
-// Port: reads the subject's evidence. Git is one adapter; CI artifacts or
-// in-memory evidence are conceivable others (restruct §1B).
+// Port: reads the subject's evidence. Git is one adapter; other evidence
+// sources can be added as additional adapters.
 export interface RangeProblem {
   label: string;
   problem: string;
