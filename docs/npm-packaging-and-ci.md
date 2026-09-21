@@ -1,0 +1,247 @@
+# npm packaging and CI protocol
+
+Status: active release-engineering protocol.
+
+This protocol governs how TORTURE is built, validated, packaged, and published
+through npm and CI. It does not define or modify kernel behavior, product
+guarantees, schemas, review semantics, or the commitments in
+[Recovered governance](governance.md).
+
+The npm package must faithfully package a verified source revision. Packaging
+must not add product behavior.
+
+## Principles
+
+### Source is authoritative
+
+The Git repository is the development source. Generated build output is not
+source and should not normally be committed. `dist/` remains generated and
+gitignored unless a concrete requirement later justifies changing that.
+
+### The tarball is the release artifact
+
+Tests and publication act on the package produced by `npm pack`, not the
+development working tree. A source build alone is not release evidence.
+
+### Keep the build small
+
+Use the standard TypeScript and npm toolchain:
+
+```text
+TypeScript source
+    -> tsc
+    -> dist/
+    -> npm pack
+    -> npm tarball
+```
+
+Do not add a bundler, release framework, monorepo tool, or build dependency
+without a demonstrated requirement.
+
+### Package contents are explicit
+
+`package.json#files` is the package allow-list. It should contain only emitted
+JavaScript, runtime schemas and prompts, and public package material needed by
+users. Repository presence is not a reason to ship a file.
+
+Development tests, fixtures, source, local artifacts, receipts, agent files,
+and internal or historical records stay out of the package. Public user
+documentation may ship when it helps package consumers.
+
+### Test what users receive
+
+The packed/offline consumer scenario is a permanent release-quality check
+unless stronger equivalent coverage deliberately replaces it. A package that
+builds but fails that scenario is not releasable.
+
+## Build protocol
+
+The normal package build is:
+
+```text
+remove generated dist/
+    -> compile with tsconfig.publish.json
+    -> produce dist/
+    -> package with npm
+```
+
+The current `prepack` script owns artifact preparation and delegates to
+`build:publish`. Installation must not compile the package or depend on an
+install-time hook.
+
+Generated `dist/` and `*.tgz` files remain ignored.
+
+## Package contents
+
+The current package allow-list admits:
+
+- `dist/`
+- `prompts/`
+- `schemas/`
+- `LICENSE`
+
+npm also includes required package metadata and standard public files such as
+`package.json` and `README.md`. The installed-consumer check asserts the
+effective tarball contains the executable, runtime prompt, judgment schema,
+package metadata, README, and license. It also rejects development-only paths.
+
+Before release, run `npm pack --dry-run` and inspect the effective file list.
+Confirm that:
+
+- `dist/cli.js` exists and the `torture` bin resolves to it;
+- the prompt and runtime schemas are present;
+- private and development-only files are absent; and
+- no unexpected generated files are included.
+
+The exact list follows runtime requirements. Do not ship files merely because
+they already exist in the repository.
+
+## Verification protocol
+
+A releasable revision must pass:
+
+```sh
+npm ci
+npm run check
+npm run check:concurrency
+npm pack --dry-run
+```
+
+`npm run check` covers type checking, the deterministic fixture oracle, and
+the packed/offline installed-consumer scenario. The consumer scenario runs
+`npm pack`, installs the resulting tarball into a fresh temporary package with
+install scripts disabled, and exercises the installed CLI and runtime assets.
+
+`npm run check:concurrency` is the separately maintained
+write-once persistence stress check. Keeping it as a named gate makes its
+release role visible without changing the ordinary project check contract.
+
+At the adoption baseline, these checks reported 43/43 deterministic checks, a
+passing installed-package scenario, and 20/20 artifact-store concurrency
+rounds. These results identify the baseline; they do not authorize weaker
+future checks.
+
+## CI protocol
+
+CI determines whether an exact Git revision can produce a valid npm package:
+
+```text
+checkout triggering revision
+    -> npm ci
+    -> npm run check
+    -> npm run check:concurrency
+```
+
+The installed-consumer stage inside `npm run check` builds through `prepack`,
+packs the package, installs the tarball offline, and runs the installed binary.
+The workflow runs on every push and pull request across the supported Node 24
+and Node 26 lines.
+
+Publishing must use the same source revision that passed the release gates. Do
+not publish from an unverified working tree or silently rebuild from a
+different source state after verification.
+
+## Release-state requirements
+
+Before producing a formal release artifact:
+
+1. Commit the intended source changes.
+2. Remove unrelated working-tree changes.
+3. Record the release revision.
+4. Verify that revision.
+5. Inspect the effective package contents.
+6. Pass the packed-consumer scenario.
+7. Check package metadata and version.
+
+A dirty working tree blocks a formal release unless the release process proves
+that dirty files cannot affect the artifact. These state checks are release
+operator responsibilities until a publishing workflow implements them
+explicitly.
+
+## Publishing protocol
+
+Prefer CI-based npm publishing over publication from a developer workstation:
+
+```text
+verified Git revision
+    -> release workflow
+    -> pack and validate
+    -> npm publish
+    -> registry artifact tied to the revision
+```
+
+Where supported, use npm Trusted Publishing or workload identity instead of a
+long-lived npm token. Preserve npm provenance for public releases when the
+registry and workflow support it.
+
+Provenance establishes artifact origin. It does not establish TORTURE's
+semantic correctness or security.
+
+This protocol does not itself authorize publishing, choose a release trigger,
+or supply registry credentials. Those actions require a separately configured
+release workflow and release authority.
+
+## Versioning
+
+Package versions describe npm releases. Changing a package version does not by
+itself change kernel governance. Versions should reflect the actual release
+contents and the project's chosen versioning policy.
+
+Do not infer new compatibility promises from the existence of an older npm
+version. Receipt and schema compatibility remain governed separately.
+
+## Boundary with kernel governance
+
+Packaging work may improve compilation, package layout, CI, publication,
+provenance, and release automation without reopening kernel governance.
+
+Stop and treat the work as a separate product or governance change if it would
+alter:
+
+- schemas or receipt semantics;
+- deterministic validation or reviewer behavior;
+- evidence capture, binding, or routing;
+- persistence semantics; or
+- kernel boundaries.
+
+TypeScript and zero-runtime-dependency packaging choices remain engineering
+decisions, not behavioral kernel commitments.
+
+## Release failure conditions
+
+Stop a release when:
+
+- project verification or compilation fails;
+- the tarball lacks a required runtime file;
+- the tarball contains an unexpected or private file;
+- package metadata points to an incorrect entry point;
+- the packed-consumer scenario fails;
+- the release revision cannot be identified; or
+- publication would use source different from the verified revision.
+
+Do not bypass a failing release gate merely to publish. Fix the cause, or
+change the relevant protocol or governance in a separate decision.
+
+## Non-goals
+
+This protocol does not require committed `dist/`, a bundler, Changesets, a
+release framework, automatic semantic-version calculation, monorepo tooling,
+generated release manifests, or complex deployment infrastructure.
+
+Add such machinery only when a concrete requirement makes the current path
+inadequate.
+
+## Default release sequence
+
+```text
+clean committed source
+    -> npm ci
+    -> npm run check
+    -> npm run check:concurrency
+    -> npm pack --dry-run and inspect contents
+    -> npm pack
+    -> publish that exact revision through CI
+```
+
+Build from known source, test the artifact users will receive, and publish that
+exact artifact from a reproducible release path.

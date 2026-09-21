@@ -164,6 +164,7 @@ npx torture verify \
 
 - [Calling TORTURE from an agent](docs/calling-torture.md) — the public invocation contract for agents and orchestration harnesses
 - [Walkthrough](docs/walkthrough.md) — the single review cycle, stage by stage, with the rationale for each behavior
+- [npm packaging and CI](docs/npm-packaging-and-ci.md) — the release-engineering protocol for building, packing, validating, and publishing
 - [Architecture](docs/architecture.md) — the single-cycle design and component boundaries
 - [Trust model](docs/trust-model.md) — what a review establishes and where its trust boundaries are
 - [Routes](docs/routes.md) — route derivation, exit codes, and result semantics

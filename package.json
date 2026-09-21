@@ -33,6 +33,7 @@
   ],
   "scripts": {
     "check": "npm run typecheck && node check.ts && node scripts/installed-package-check.ts",
+    "check:concurrency": "node tests/artifact-store-concurrency.ts",
     "typecheck": "tsc --noEmit",
     "build:publish": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.publish.json",
     "prepack": "npm run build:publish",
