@@ -32,6 +32,25 @@ function runCommand(command: string, args: string[], options: { cwd: string; env
   return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
 }
 
+function suppliedTarball(args: string[]): string | undefined {
+  if (args.length === 0) return undefined;
+  assert.equal(args.length, 2, "usage: installed-package-check.ts [--tarball /absolute/or/relative/package.tgz]");
+  assert.equal(args[0], "--tarball", "only --tarball is supported");
+  const tarball = args[1];
+  assert.ok(tarball, "--tarball requires a path");
+  return path.resolve(tarball);
+}
+
+function tarballEntries(tarballPath: string): string[] {
+  const listing = runCommand("tar", ["-tzf", tarballPath], { cwd: root });
+  assert.equal(listing.status, 0, `could not inspect ${tarballPath}: ${listing.stderr}`);
+  return listing.stdout
+    .split("\n")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+    .map((entry) => entry.replace(/^\.\//, "").replace(/^package\//, "").replace(/\/$/, ""));
+}
+
 function buildCommittedRepo(dir: string): { base: string; candidate: string } {
   const git = (args: string[]): string => {
     const result = runCommand("git", args, { cwd: dir });
@@ -64,22 +83,33 @@ try {
   // configuration. The local tarball installs offline into this private cache.
   const npmEnv = { ...process.env, npm_config_cache: path.join(work, "npm-cache") };
 
-  // 1. Pack through the real packaging path: prepack emits dist/ from
-  // tsconfig.publish.json, and the tarball is what npm would publish.
-  const pack = runCommand("npm", ["pack", "--json", "--pack-destination", work], { cwd: root, env: npmEnv });
-  assert.equal(pack.status, 0, `npm pack failed: ${pack.stderr}`);
-  const packReport = JSON.parse(pack.stdout) as { filename: string; files: { path: string }[] }[];
-  const packed = packReport[0];
-  assert.ok(packed, "npm pack must report one tarball");
-  assert.ok(packed.filename.startsWith("torture-"), `tarball filename must carry the package name: ${packed.filename}`);
-  const tarballPath = path.join(work, packed.filename);
+  // 1. By default, pack through the real packaging path. A release workflow
+  // can instead supply the exact retained tarball that it intends to publish.
+  const supplied = suppliedTarball(process.argv.slice(2));
+  let tarballPath: string;
+  let entries: string[];
+  if (supplied) {
+    assert.ok(existsSync(supplied), `supplied tarball does not exist: ${supplied}`);
+    assert.ok(path.basename(supplied).startsWith("torture-"), `tarball filename must carry the package name: ${supplied}`);
+    assert.ok(supplied.endsWith(".tgz"), `supplied package must be a .tgz: ${supplied}`);
+    tarballPath = supplied;
+    entries = tarballEntries(supplied);
+  } else {
+    const pack = runCommand("npm", ["pack", "--json", "--pack-destination", work], { cwd: root, env: npmEnv });
+    assert.equal(pack.status, 0, `npm pack failed: ${pack.stderr}`);
+    const packReport = JSON.parse(pack.stdout) as { filename: string; files: { path: string }[] }[];
+    const packed = packReport[0];
+    assert.ok(packed, "npm pack must report one tarball");
+    assert.ok(packed.filename.startsWith("torture-"), `tarball filename must carry the package name: ${packed.filename}`);
+    tarballPath = path.join(work, packed.filename);
+    entries = packed.files.map((file) => file.path);
+  }
 
   // 2. The tarball must carry the bin target, the runtime assets that
   // dist/run.ts resolves relative to itself (../package.json, ../prompts,
   // ../schemas), and the public metadata files. package/package.json is
   // always included by npm; README.md and LICENSE are asserted so a future
   // files-array regression cannot silently drop them.
-  const entries = packed.files.map((file) => file.path);
   for (const required of ["dist/cli.js", "prompts/critic.md", "schemas/judgment.schema.json", "package.json", "README.md", "LICENSE"]) {
     assert.ok(entries.includes(required), `tarball must include ${required}`);
   }

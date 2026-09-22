@@ -111,6 +111,8 @@ npm pack --dry-run
 the packed/offline installed-consumer scenario. The consumer scenario runs
 `npm pack`, installs the resulting tarball into a fresh temporary package with
 install scripts disabled, and exercises the installed CLI and runtime assets.
+It also accepts `--tarball <path>` so the release workflow can exercise the
+exact retained artifact that it will publish without packing it again.
 
 `npm run check:concurrency` is the separately maintained
 write-once persistence stress check. Keeping it as a named gate makes its
@@ -181,6 +183,36 @@ This protocol does not itself authorize publishing, choose a release trigger,
 or supply registry credentials. Those actions require a separately configured
 release workflow and release authority.
 
+### Automated publishing workflow
+
+`.github/workflows/publish.yml` is the approved release path. A pushed tag is
+the publication instruction, but the workflow accepts only stable SemVer tags
+of the form `vX.Y.Z`. The tag must match both `package.json` and the root
+package versions recorded in `package-lock.json`. Prerelease publication is not
+part of this workflow. Successful releases explicitly update npm's `latest`
+dist-tag.
+
+The workflow runs the permanent verification gates from the tagged revision,
+checks the dry-run package report, and then creates one retained tarball. It
+passes that tarball to the installed-consumer check before publishing the same
+file by path. `npm publish` must not rebuild a second release artifact.
+
+Publishing uses npm Trusted Publishing from a GitHub-hosted runner. The npm
+package configuration must register:
+
+- GitHub owner `vuvuvu`;
+- repository `torture`; and
+- workflow filename `publish.yml`.
+
+The workflow grants `contents: read` and `id-token: write`. It does not use an
+`NPM_TOKEN`. npm attaches provenance when Trusted Publishing succeeds. No
+GitHub deployment environment is required by the current protocol.
+
+Publication runs are serialized per tag and are never cancelled in progress.
+The workflow refuses a package version that npm already lists. A failed
+release must be corrected in a new commit and version rather than by moving an
+existing release tag or bypassing a gate.
+
 ## Versioning
 
 Package versions describe npm releases. Changing a package version does not by
@@ -239,8 +271,9 @@ clean committed source
     -> npm run check
     -> npm run check:concurrency
     -> npm pack --dry-run and inspect contents
-    -> npm pack
-    -> publish that exact revision through CI
+    -> npm pack once
+    -> verify the retained tarball as an installed consumer
+    -> publish that exact tarball through CI
 ```
 
 Build from known source, test the artifact users will receive, and publish that

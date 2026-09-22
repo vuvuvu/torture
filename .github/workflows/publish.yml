@@ -1,0 +1,83 @@
+name: publish
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Validate release tag and package versions
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          node --input-type=module -e '
+            import assert from "node:assert/strict";
+            import fs from "node:fs";
+            const packageJson = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const packageLock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+            assert.match(process.env.RELEASE_TAG, /^v\d+\.\d+\.\d+$/, "release tag must be stable SemVer: vX.Y.Z");
+            assert.equal(packageJson.name, "torture", "package name must be torture");
+            assert.equal(process.env.RELEASE_TAG, `v${packageJson.version}`, "release tag must match package.json version");
+            assert.equal(packageLock.version, packageJson.version, "package-lock.json version must match package.json");
+            assert.equal(packageLock.packages[""].version, packageJson.version, "lockfile root version must match package.json");
+          '
+
+      - name: Refuse an existing npm version
+        env:
+          RELEASE_VERSION: ${{ github.ref_name }}
+        run: |
+          npm view torture versions --json > "$RUNNER_TEMP/npm-versions.json"
+          node --input-type=module -e '
+            import assert from "node:assert/strict";
+            import fs from "node:fs";
+            const result = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            const published = Array.isArray(result) ? result : [result];
+            const version = process.env.RELEASE_VERSION.slice(1);
+            assert.ok(!published.includes(version), `torture@${version} already exists on npm`);
+          ' "$RUNNER_TEMP/npm-versions.json"
+
+      - run: npm ci
+      - run: npm run check
+      - run: npm run check:concurrency
+      - run: npm pack --dry-run --json
+
+      - name: Pack the release artifact
+        id: pack
+        run: |
+          mkdir -p "$RUNNER_TEMP/torture-release"
+          npm pack --json --pack-destination "$RUNNER_TEMP/torture-release" > "$RUNNER_TEMP/npm-pack.json"
+          TARBALL_NAME="$(node --input-type=module -e '
+            import fs from "node:fs";
+            const report = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (report.length !== 1 || typeof report[0]?.filename !== "string") process.exit(1);
+            process.stdout.write(report[0].filename);
+          ' "$RUNNER_TEMP/npm-pack.json")"
+          TARBALL_PATH="$RUNNER_TEMP/torture-release/$TARBALL_NAME"
+          test -f "$TARBALL_PATH"
+          echo "tarball=$TARBALL_PATH" >> "$GITHUB_OUTPUT"
+          sha256sum "$TARBALL_PATH"
+
+      - name: Verify the exact release artifact
+        run: node scripts/installed-package-check.ts --tarball "${{ steps.pack.outputs.tarball }}"
+
+      - name: Publish the verified artifact
+        run: npm publish "${{ steps.pack.outputs.tarball }}" --access public --tag latest
