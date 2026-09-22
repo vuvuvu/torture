@@ -25,6 +25,9 @@ jobs:
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
 
+      - name: Use the verified npm release CLI
+        run: npm install --global npm@12.0.2
+
       - name: Validate release tag and package versions
         env:
           RELEASE_TAG: ${{ github.ref_name }}
@@ -68,8 +71,9 @@ jobs:
           TARBALL_NAME="$(node --input-type=module -e '
             import fs from "node:fs";
             const report = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-            if (report.length !== 1 || typeof report[0]?.filename !== "string") process.exit(1);
-            process.stdout.write(report[0].filename);
+            const entries = Array.isArray(report) ? report : Object.values(report);
+            if (entries.length !== 1 || typeof entries[0]?.filename !== "string") process.exit(1);
+            process.stdout.write(entries[0].filename);
           ' "$RUNNER_TEMP/npm-pack.json")"
           TARBALL_PATH="$RUNNER_TEMP/torture-release/$TARBALL_NAME"
           test -f "$TARBALL_PATH"

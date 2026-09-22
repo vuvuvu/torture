@@ -21,6 +21,17 @@ interface CommandResult {
   stderr: string;
 }
 
+interface PackReportEntry {
+  filename: string;
+  files: { path: string }[];
+}
+
+function packReportEntries(report: unknown): PackReportEntry[] {
+  if (Array.isArray(report)) return report as PackReportEntry[];
+  if (report !== null && typeof report === "object") return Object.values(report) as PackReportEntry[];
+  return [];
+}
+
 function runCommand(command: string, args: string[], options: { cwd: string; env?: NodeJS.ProcessEnv }): CommandResult {
   const result = spawnSync(command, args, {
     cwd: options.cwd,
@@ -97,7 +108,8 @@ try {
   } else {
     const pack = runCommand("npm", ["pack", "--json", "--pack-destination", work], { cwd: root, env: npmEnv });
     assert.equal(pack.status, 0, `npm pack failed: ${pack.stderr}`);
-    const packReport = JSON.parse(pack.stdout) as { filename: string; files: { path: string }[] }[];
+    const packReport = packReportEntries(JSON.parse(pack.stdout));
+    assert.equal(packReport.length, 1, "npm pack must report one tarball");
     const packed = packReport[0];
     assert.ok(packed, "npm pack must report one tarball");
     assert.ok(packed.filename.startsWith("torture-"), `tarball filename must carry the package name: ${packed.filename}`);
