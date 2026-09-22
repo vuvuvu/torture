@@ -37,7 +37,7 @@ jobs:
             import fs from "node:fs";
             const packageJson = JSON.parse(fs.readFileSync("package.json", "utf8"));
             const packageLock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
-            assert.match(process.env.RELEASE_TAG, /^v\d+\.\d+\.\d+$/, "release tag must be stable SemVer: vX.Y.Z");
+            assert.match(process.env.RELEASE_TAG, /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/, "release tag must be stable SemVer (no leading zeros, no prerelease or build suffix): vX.Y.Z");
             assert.equal(packageJson.name, "torture", "package name must be torture");
             assert.equal(process.env.RELEASE_TAG, `v${packageJson.version}`, "release tag must match package.json version");
             assert.equal(packageLock.version, packageJson.version, "package-lock.json version must match package.json");
