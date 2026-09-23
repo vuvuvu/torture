@@ -2,184 +2,217 @@
 
 **Torture the claim.**
 
-TORTURE gives coding agents a separate, evidence-bound review step before work is treated as ready.
+TORTURE is a bounded review primitive for coding agents.
 
-It is designed to be called by an agent or orchestration harness after a candidate change has been committed.
-
-The caller describes what the change is supposed to do. TORTURE captures the exact Git evidence, runs the declared checks, gives the resulting packet to a fresh non-editing critic, validates the critic's judgment with deterministic rules, and returns a route plus a receipt.
-
-```text
-worker / coding agent
-        │
-        │ candidate commit + review intent
-        ▼
-     TORTURE
-        │
-        ├─ capture evidence
-        ├─ run declared checks
-        ├─ invoke separate critic
-        ├─ validate judgment
-        └─ record receipt
-        │
-        ▼
-APPROVED / LOOP / BLOCKED / ESCALATE
-        │
-        ▼
-calling agent or harness decides what happens next
-```
+It challenges claims about a committed change against evidence captured from an exact Git state. A fresh, non-editing critic reviews that evidence, deterministic rules validate the judgment, and TORTURE records the result in a receipt.
 
 The useful question is:
 
 > Does the evidence support what is being claimed about this change?
 
-The critic can also surface material problems visible in the packet when the worker's account leaves them unstated.
+TORTURE does not replace the coding agent or control the surrounding workflow. It provides one independent review boundary inside that workflow.
+
+## Where TORTURE fits
+
+TORTURE separates three responsibilities:
+
+```text
+┌─────────────────────────────────────────────┐
+│ Outer workflow / coding harness             │
+│                                             │
+│ Codex, Claude, HERDR, CI, human operator    │
+│                                             │
+│ decides WHEN review happens                 │
+│ decides WHAT happens afterward              │
+└───────────────────┬─────────────────────────┘
+                    │ invokes
+                    ▼
+┌─────────────────────────────────────────────┐
+│ TORTURE skill                               │
+│                                             │
+│ defines correct caller behaviour            │
+│ prepares intent and evidence boundaries     │
+│ preserves workflow authority                │
+└───────────────────┬─────────────────────────┘
+                    │ operates
+                    ▼
+┌─────────────────────────────────────────────┐
+│ TORTURE CLI / kernel                        │
+│                                             │
+│ packet → critic → judgment → validation     │
+│ → route → receipt                           │
+└─────────────────────────────────────────────┘
+```
+
+The **outer workflow** decides when TORTURE should run and what to do with its result.
+
+The **TORTURE skill** defines how an agent should use TORTURE correctly: what is being challenged, which candidate is under review, what evidence belongs in the review, and where the authority boundaries are.
+
+The **CLI and kernel** perform the mechanical review cycle: capture evidence, run declared checks, invoke the critic, validate its judgment, derive a route, and persist the result.
+
+This separation is deliberate. TORTURE owns the review. It does not own the workflow around the review.
+
+## How a review works
+
+A normal review looks like this:
+
+```text
+worker produces change
+        │
+        ▼
+committed candidate
+        │
+        ▼
+caller establishes review intent
+        │
+        ▼
+TORTURE captures exact evidence
+        │
+        ├─ reads committed Git state
+        ├─ runs declared checks
+        └─ builds evidence packet
+        │
+        ▼
+fresh non-editing critic
+        │
+        ▼
+deterministic validation
+        │
+        ▼
+route + receipt
+        │
+        ▼
+caller decides what happens next
+```
+
+The worker's summary is not treated as proof of its own work.
+
+TORTURE captures the evidence that will actually be judged and binds the review to that evidence.
+
+The critic can challenge the stated claims and surface material problems visible in the packet, including problems the worker did not mention.
+
+The critic does not approve its own protocol compliance. Deterministic kernel rules decide whether its judgment is admissible.
+
+## Results
+
+A review resolves to one of four routes:
+
+| Route      | Meaning                                                                                                |
+| ---------- | ------------------------------------------------------------------------------------------------------ |
+| `APPROVED` | No material issue was found for the stated mission against the supplied evidence.                      |
+| `LOOP`     | Concrete findings were found that may be repairable in another workflow step.                          |
+| `BLOCKED`  | TORTURE could not reach an admissible review decision under the available evidence or execution state. |
+| `ESCALATE` | The next decision belongs to a human or other explicitly authorized decision-maker.                    |
+
+A route is **review information**, not workflow authority.
+
+For example, `LOOP` does not automatically authorize repair or another model call, and `APPROVED` does not automatically authorize merge or deployment.
+
+Those decisions belong to the surrounding workflow.
+
+See [Review routes](docs/routes.md) for the complete route contract.
+
+## Exact evidence, exact candidate
+
+The current evidence adapter uses Git.
+
+Each review is bound to an exact base and candidate commit pair. Declared checks are run against a clean extraction of that candidate, and supporting evidence included in the packet becomes part of the exact review input.
+
+If the candidate changes, the previous review does not transfer to the new candidate.
+
+This is intentional: a receipt records one bounded review of one exact evidence set.
+
+## Packet and receipt
+
+TORTURE produces two important artifacts.
+
+### Packet
+
+`packet.json` records the evidence presented to the critic.
+
+It includes the review intent together with evidence captured from the candidate, declared check results, and requested supporting material.
+
+The packet is what was judged.
+
+### Receipt
+
+A completed review produces a `receipt-<id>.json`.
+
+The receipt records:
+
+* the packet identity;
+* reviewer provenance;
+* the critic judgment;
+* deterministic validation;
+* the resulting route; and
+* relevant execution facts.
+
+The receipt is the durable record of that bounded review.
+
+Receipt verification confirms supported structural and binding invariants. It does **not** prove that the implementation is correct or that a claim is universally true.
+
+## What TORTURE does not do
+
+TORTURE is deliberately bounded.
+
+It does not:
+
+* prove software correctness;
+* treat model reasoning as ground truth;
+* automatically repair findings;
+* repeat until it gets an approval;
+* grant permission to merge or deploy;
+* carry approval across changed candidates;
+* provide stronger operating-system isolation than the selected reviewer runtime actually supports.
+
+Its job is narrower:
+
+> challenge explicit claims against recorded evidence, then leave a durable account of the review.
 
 ## Install
 
-TORTURE requires:
+Requirements:
 
-- Node.js 24 or 26
-- Git
-- for live review, an installed and authenticated supported reviewer CLI:
-  - Codex
-  - Claude
+* Node.js 24 or 26;
+* Git;
+* an installed and authenticated supported reviewer CLI for live reviews.
 
-Install it in the environment used by your coding agent or orchestration harness:
+Current reviewer adapters support Codex and Claude.
+
+Install TORTURE in the environment used by your coding agent or orchestration harness:
 
 ```sh
 npm install --save-dev torture
 ```
 
-Check the installed CLI:
-
-```sh
-npx torture --help
-```
+TORTURE is intended primarily to be operated by an agent or harness rather than manually assembled for every review.
 
 ## Use it from an agent workflow
 
-The normal caller is an agent or harness, not a human manually operating every review cycle.
+The recommended entry point is the bundled [TORTURE skill](skills/torture/SKILL.md), used in a coding-agent environment with repository and shell access.
 
-After a worker has produced and committed a candidate change, the caller:
+After installing the package, copy the complete `node_modules/torture/skills/torture` directory into your agent's supported skill directory. Installing the package alone does not register the skill with your agent. When working from this repository, use `skills/torture` instead.
 
-1. identifies the base and candidate commits;
-2. states the mission and acceptance criteria;
-3. declares the checks TORTURE should run;
-4. discloses known risks and deliberately omitted evidence;
-5. invokes one TORTURE review cycle;
-6. consumes the returned route and receipt.
+Then ask your agent to use the TORTURE skill to review a committed change, stating whether findings may be repaired and how many live reviews are authorized.
 
-The reviewed repository must be Git-clean and checked out at the exact candidate commit, and review artifacts are written outside it. TORTURE returns `BLOCKED` when these conditions do not hold instead of cleaning up or checking out on its own. See [docs/trust-model.md](docs/trust-model.md) for the exact prepared-workspace rules.
+The skill carries a `skillVersion` in its frontmatter that matches the package version that shipped it, so an agent can report exactly which skill revision it used.
 
-The underlying command is:
-
-```sh
-npx torture run \
-  --intent /absolute/path/to/intent.json \
-  --out /absolute/path/outside/the/reviewed/repository
-```
-
-A review intent looks like:
-
-```json
-{
-  "intentVersion": "1",
-  "repo": "/absolute/path/to/repository",
-  "base": "1111111111111111111111111111111111111111",
-  "candidate": "2222222222222222222222222222222222222222",
-  "mission": "Add retries for HTTP 503 responses without changing other response behavior.",
-  "acceptanceCriteria": [
-    "503 responses are retried at most twice",
-    "successful responses are not retried",
-    "other error responses retain their existing behavior"
-  ],
-  "checks": [
-    {
-      "command": "npm test"
-    }
-  ],
-  "supportingFiles": [],
-  "knownRisks": [],
-  "omittedEvidence": []
-}
-```
-
-For the complete caller contract, including what the invoking agent should do before and after each route, see [Calling TORTURE from an agent](docs/calling-torture.md).
-
-## Results
-
-TORTURE returns one of four review routes:
-
-| Route | Meaning |
-| --- | --- |
-| `APPROVED` | No material issue was found for the stated mission against the supplied evidence. |
-| `LOOP` | Concrete findings were found that can be repaired and reviewed in a new cycle. |
-| `BLOCKED` | The review could not reach an admissible decision under the current evidence or execution state. |
-| `ESCALATE` | A human-owned decision is required before the work should continue. |
-
-The route does not itself authorize another repair, model call, retry, merge, or deployment. Those decisions belong to the calling workflow.
-
-See [docs/routes.md](docs/routes.md) for the exact route semantics and exit codes.
-
-## Review artifacts
-
-A prepared review creates `packet.json`, the exact evidence presented to the critic.
-
-A completed review also produces `receipt-<id>.json`, which records the reviewer provenance, critic judgment, deterministic validation, and final route.
-
-The packet is what was judged. The receipt is the record of that bounded review.
-
-## Inspect before a critic call
-
-A caller can prepare the packet without invoking a critic:
-
-```sh
-npx torture run \
-  --intent /absolute/path/to/intent.json \
-  --out /absolute/path/outside/the/reviewed/repository \
-  --prepare-only
-```
-
-Preparation still runs the declared checks and requires the same clean, exact-candidate workspace.
-
-## Verify a receipt
-
-Stored artifacts can be re-verified without another model call:
-
-```sh
-npx torture verify --receipt ./torture-runs/<run>/receipt-<id>.json
-```
-
-By default, TORTURE looks for `packet.json` beside the receipt.
-
-You can also provide the packet explicitly:
-
-```sh
-npx torture verify \
-  --receipt ./receipt.json \
-  --packet ./packet.json
-```
+For the complete integration contract, including intent fields, workspace requirements, CLI invocation, packet inspection, receipt verification, and route handling, see [Calling TORTURE from an agent](docs/calling-torture.md).
 
 ## Documentation
 
-- [Calling TORTURE from an agent](docs/calling-torture.md) — the public invocation contract for agents and orchestration harnesses
-- [Walkthrough](docs/walkthrough.md) — the single review cycle, stage by stage, with the rationale for each behavior
-- [npm packaging and CI](docs/npm-packaging-and-ci.md) — the release-engineering protocol for building, packing, validating, and publishing
-- [Architecture](docs/architecture.md) — the single-cycle design and component boundaries
-- [Trust model](docs/trust-model.md) — what a review establishes and where its trust boundaries are
-- [Routes](docs/routes.md) — route derivation, exit codes, and result semantics
+* [Calling TORTURE from an agent](docs/calling-torture.md) — integration contract for coding agents and orchestration harnesses
+* [Walkthrough](docs/walkthrough.md) — one review cycle from beginning to end
+* [Architecture](docs/architecture.md) — kernel, adapters, critic, and component boundaries
+* [Trust model](docs/trust-model.md) — what a review establishes and where its boundaries are
+* [Review routes](docs/routes.md) — route derivation, meanings, and exit codes
+* [npm packaging and CI](docs/npm-packaging-and-ci.md) — maintainer release and publication protocol
 
 ## Development
 
 ```sh
 npm ci
 npm run check
-```
-
-Focused artifact-store concurrency check:
-
-```sh
-node tests/artifact-store-concurrency.ts
 ```
 
 ## License

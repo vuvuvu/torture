@@ -6,6 +6,8 @@ It is consumer integration documentation, not an instruction set for developing 
 
 TORTURE owns one review cycle. The caller owns the workflow around that cycle.
 
+For a guided human-facing workflow, use the bundled [TORTURE skill](../skills/torture/SKILL.md). It prepares this contract on the user's behalf and distinguishes review-only requests from authorized repair loops.
+
 ## When to call it
 
 Call TORTURE after a worker has produced a candidate change that is ready to be reviewed.

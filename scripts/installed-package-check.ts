@@ -122,7 +122,7 @@ try {
   // ../schemas), and the public metadata files. package/package.json is
   // always included by npm; README.md and LICENSE are asserted so a future
   // files-array regression cannot silently drop them.
-  for (const required of ["dist/cli.js", "prompts/critic.md", "schemas/judgment.schema.json", "package.json", "README.md", "LICENSE"]) {
+  for (const required of ["dist/cli.js", "prompts/critic.md", "schemas/judgment.schema.json", "skills/torture/SKILL.md", "skills/torture/references/intent-preparation.md", "skills/torture/references/results-and-follow-up.md", "package.json", "README.md", "LICENSE"]) {
     assert.ok(entries.includes(required), `tarball must include ${required}`);
   }
 

@@ -29,6 +29,7 @@
     "dist",
     "prompts",
     "schemas",
+    "skills/torture",
     "LICENSE"
   ],
   "scripts": {
