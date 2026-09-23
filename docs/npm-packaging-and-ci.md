@@ -5,7 +5,7 @@ Status: active release-engineering protocol.
 This protocol governs how TORTURE is built, validated, packaged, and published
 through npm and CI. It does not define or modify kernel behavior, product
 guarantees, schemas, review semantics, or the commitments in
-[Recovered governance](governance.md).
+[Governance](governance.md).
 
 The npm package must faithfully package a verified source revision. Packaging
 must not add product behavior.
