@@ -26,6 +26,11 @@ The historical references below use these pinned checkouts:
 - `torture@3fc1c15`, the current committed `0.1.0` baseline inspected for this
   recovery.
 
+These predecessor checkouts are local archives and are not published with this
+repository. The citations are preserved as provenance for the recovery audit; a
+reader without access to those archives should treat the summarized decisions
+below and the enforced commitments in the current tree as the public record.
+
 ## Established commitments
 
 ### GOV-01: one bounded cycle, no workflow authority

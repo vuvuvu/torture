@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>TORTURE — Technical Explainer · Blueprint</title>
+<meta name="description" content="TORTURE gives AI-assisted code changes a separate review and a bounded decision receipt." />
+<style>
+:root {
+  --bp1: #16375f;
+  --bp2: #0e2a4c;
+  --panel: rgba(11, 33, 60, .45);
+  --panel-solid: #12315420;
+  --ink: #e9f2fd;
+  --ink-line: rgba(233, 242, 253, .8);
+  --line: rgba(233, 242, 253, .5);
+  --hair: rgba(233, 242, 253, .2);
+  --grid: rgba(233, 242, 253, .045);
+  --grid-major: rgba(233, 242, 253, .09);
+  --muted: #aec8e6;
+  --amber: #f2c46d;
+  --green: #7fe0a8;
+  --red: #ff9d8f;
+  --violet: #cbb4ff;
+  --sans: "Avenir Next", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --max: 1120px;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  font-family: var(--sans);
+  line-height: 1.6;
+  color: var(--ink);
+  background:
+    repeating-linear-gradient(0deg, transparent 0 139px, var(--grid-major) 139px 140px),
+    repeating-linear-gradient(90deg, transparent 0 139px, var(--grid-major) 139px 140px),
+    repeating-linear-gradient(0deg, transparent 0 27px, var(--grid) 27px 28px),
+    repeating-linear-gradient(90deg, transparent 0 27px, var(--grid) 27px 28px),
+    linear-gradient(180deg, var(--bp1), var(--bp2));
+}
+a { color: inherit; text-decoration: none; }
+.wrap { width: min(var(--max), calc(100% - 40px)); margin: 0 auto; }
+
+.plate-head {
+  position: sticky; top: 0; z-index: 20;
+  background: rgba(14, 42, 76, .92);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+.plate-head .wrap { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 58px; }
+.brand { font-weight: 700; letter-spacing: .12em; text-transform: uppercase; font-size: .95rem; }
+.brand small { display: block; font-family: var(--mono); font-weight: 400; font-size: .62rem; letter-spacing: .2em; color: var(--muted); margin-top: 2px; }
+.plate-nav { display: flex; gap: 24px; font-family: var(--mono); font-size: .7rem; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); }
+.plate-nav a:hover { color: var(--amber); }
+.plate-no { font-family: var(--mono); font-size: .66rem; letter-spacing: .16em; color: var(--muted); text-transform: uppercase; }
+
+.hero { padding: 84px 0 72px; }
+.hero-grid { display: grid; grid-template-columns: 1.02fr .98fr; gap: 52px; align-items: center; }
+.fig-ref { font-family: var(--mono); font-size: .72rem; letter-spacing: .22em; text-transform: uppercase; color: var(--amber); }
+h1 {
+  font-size: clamp(1.85rem, 4vw, 3.15rem);
+  line-height: 1.1; font-weight: 700; text-transform: uppercase; letter-spacing: .015em;
+  margin: 18px 0 20px;
+}
+.lead { font-size: 1.14rem; color: var(--muted); max-width: 560px; margin: 0; }
+.core-note {
+  margin: 26px 0 0; max-width: 560px;
+  border: 1px solid var(--line); border-left: 3px solid var(--amber);
+  background: var(--panel); padding: 14px 18px; font-size: .98rem;
+}
+.core-note .tag { font-family: var(--mono); font-size: .64rem; letter-spacing: .2em; text-transform: uppercase; color: var(--amber); display: block; margin-bottom: 6px; border: none; padding: 0; }
+
+.frame { position: relative; border: 1px solid var(--line); background: var(--panel); }
+.frame::before {
+  content: ""; position: absolute; inset: -6px; pointer-events: none;
+  background-image:
+    linear-gradient(var(--ink-line), var(--ink-line)), linear-gradient(var(--ink-line), var(--ink-line)),
+    linear-gradient(var(--ink-line), var(--ink-line)), linear-gradient(var(--ink-line), var(--ink-line)),
+    linear-gradient(var(--ink-line), var(--ink-line)), linear-gradient(var(--ink-line), var(--ink-line)),
+    linear-gradient(var(--ink-line), var(--ink-line)), linear-gradient(var(--ink-line), var(--ink-line));
+  background-repeat: no-repeat;
+  background-size: 13px 1px, 1px 13px, 13px 1px, 1px 13px, 13px 1px, 1px 13px, 13px 1px, 1px 13px;
+  background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;
+}
+.keyplan { padding: 20px 22px 22px; }
+.keyplan-head {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+  border-bottom: 1px solid var(--hair); padding-bottom: 10px; margin-bottom: 16px;
+}
+.keyplan-head h3 { margin: 0; font-family: var(--mono); font-size: .72rem; letter-spacing: .18em; text-transform: uppercase; }
+.keyplan-head span { font-family: var(--mono); font-size: .64rem; color: var(--muted); letter-spacing: .12em; text-transform: uppercase; }
+.keycomp { border: 1px solid var(--hair); padding: 14px 16px; }
+.keycomp + .keycomp { margin-top: 12px; }
+.keycomp h4 { margin: 0 0 4px; font-family: var(--mono); font-size: .72rem; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.keycomp p { margin: 0; font-size: .9rem; color: var(--muted); }
+.keycomp p b { color: var(--ink); font-weight: 600; }
+.keycomp.void { background-image: repeating-linear-gradient(45deg, transparent 0 5px, rgba(233, 242, 253, .1) 5px 6px); }
+.keycomp.void h4 { text-decoration: line-through; text-decoration-thickness: 1px; }
+.keycomp.bound { border-color: rgba(127, 224, 168, .55); }
+.keycomp.bound h4 { color: var(--green); }
+.keycomp .flow { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-family: var(--mono); font-size: .72rem; }
+.keycomp .flow span { border: 1px solid var(--hair); padding: 5px 8px; color: var(--ink); }
+.keycomp .flow i { font-style: normal; color: var(--amber); }
+
+.plate-section { padding: 64px 0 70px; border-top: 1px solid var(--hair); }
+.fig-label { font-family: var(--mono); font-size: .72rem; letter-spacing: .22em; text-transform: uppercase; color: var(--amber); margin-bottom: 12px; }
+.fig-label b { font-weight: 700; }
+h2 {
+  font-size: clamp(1.5rem, 3.2vw, 2.3rem); line-height: 1.14; font-weight: 700;
+  text-transform: uppercase; letter-spacing: .015em; margin: 0 0 14px; max-width: 800px;
+}
+.sec-intro { color: var(--muted); font-size: 1.04rem; max-width: 760px; margin: 0 0 36px; }
+
+.balloon {
+  display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+  border: 1px solid var(--ink-line); font-family: var(--mono); font-size: .72rem; flex: none;
+}
+
+.four-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.detail { padding: 20px 22px; display: grid; grid-template-columns: auto 1fr; gap: 14px 16px; align-items: start; }
+.detail h3 { margin: 2px 0 6px; font-size: 1.05rem; }
+.detail p { grid-column: 2; margin: 0; color: var(--muted); font-size: .93rem; }
+.detail .ref { font-family: var(--mono); font-size: .66rem; letter-spacing: .14em; color: var(--muted); text-transform: uppercase; display: block; margin-top: 2px; }
+
+.five-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
+.clause { padding: 20px 18px 22px; }
+.clause h3 { margin: 12px 0 8px; font-size: 1rem; }
+.clause p { margin: 0; color: var(--muted); font-size: .87rem; }
+.clause .why {
+  display: block; margin-top: 14px; padding-top: 10px; border-top: 1px dashed var(--hair);
+  font-family: var(--mono); font-size: .68rem; letter-spacing: .04em; color: var(--ink);
+}
+.clause .why::before { content: "WHY · "; color: var(--amber); }
+
+.flow { display: grid; grid-template-columns: 1fr 48px 1fr 48px 1fr; align-items: stretch; }
+.unit { padding: 22px; }
+.unit h3 { margin: 12px 0 8px; font-size: 1.06rem; }
+.unit p { margin: 0 0 14px; color: var(--muted); font-size: .9rem; }
+.unit .role { font-family: var(--mono); font-size: .64rem; letter-spacing: .18em; text-transform: uppercase; color: var(--amber); }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag { font-family: var(--mono); font-size: .66rem; letter-spacing: .06em; color: var(--muted); border: 1px solid var(--hair); padding: 3px 8px; }
+.conduit { display: grid; place-items: center; color: var(--amber); font-size: 1.3rem; }
+.conduit small { font-family: var(--mono); font-size: .56rem; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-top: 2px; }
+
+.quote-grid { display: grid; grid-template-columns: 1.05fr .95fr; gap: 44px; align-items: start; }
+.pull { margin: 0; font-size: clamp(1.4rem, 2.9vw, 2rem); line-height: 1.3; font-weight: 600; }
+.pull::before { content: "“"; color: var(--amber); }
+.pull::after { content: "”"; color: var(--amber); }
+.quote-attr { margin-top: 14px; font-family: var(--mono); font-size: .68rem; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); }
+.note-card { padding: 24px 26px; }
+.note-card h3 { margin: 0 0 10px; font-size: 1.08rem; }
+.note-card p { margin: 0 0 10px; color: var(--muted); font-size: .95rem; }
+.note-card ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: .93rem; }
+.note-card li { margin-bottom: 6px; }
+.note-card li::marker { color: var(--amber); }
+
+.verdict-grid { display: grid; grid-template-columns: 1.02fr .98fr; gap: 44px; align-items: start; }
+.routes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.route { padding: 18px 18px 16px; }
+.route .head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.route .head b { font-family: var(--mono); letter-spacing: .12em; font-size: .9rem; }
+.route p { margin: 0; color: var(--muted); font-size: .84rem; }
+.route.appr .head b { color: var(--green); } .route.loop .head b { color: var(--amber); }
+.route.block .head b { color: var(--red); } .route.esc .head b { color: var(--violet); }
+.route .head .exit { margin-left: auto; font-family: var(--mono); font-size: .64rem; color: var(--muted); border: 1px solid var(--hair); padding: 2px 6px; }
+
+.datarecord { padding: 22px 24px; font-family: var(--mono); font-size: .8rem; line-height: 1.75; }
+.dr-head {
+  display: flex; justify-content: space-between; gap: 12px; align-items: baseline;
+  border-bottom: 1px solid var(--hair); padding-bottom: 10px; margin-bottom: 16px;
+  font-size: .68rem; letter-spacing: .18em; text-transform: uppercase;
+}
+.dr-head b { color: var(--amber); }
+.dr-head span { color: var(--muted); }
+.datarecord pre { margin: 0; overflow-x: auto; }
+.datarecord .k { color: var(--cyan, #7ecbe8); color: #7ecbe8; }
+.datarecord .s { color: var(--green); }
+.datarecord .c { color: var(--muted); }
+
+.record-table { border: 1px solid var(--line); background: var(--panel); overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; min-width: 760px; }
+th, td { text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--hair); vertical-align: top; }
+tr:last-child td { border-bottom: none; }
+th { font-family: var(--mono); font-size: .66rem; letter-spacing: .18em; text-transform: uppercase; color: var(--amber); background: rgba(11, 33, 60, .7); border-bottom: 1px solid var(--line); }
+td { font-size: .9rem; color: var(--muted); }
+td:first-child { font-weight: 600; color: var(--ink); }
+td:last-child { color: var(--ink); }
+
+.boundary-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.scope { padding: 24px 26px; }
+.scope h3 { margin: 0 0 14px; font-size: 1.05rem; display: flex; align-items: center; gap: 10px; }
+.scope ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: .93rem; }
+.scope li { margin-bottom: 7px; }
+.scope.in h3 .balloon { color: var(--green); border-color: var(--green); }
+.scope.out h3 .balloon { color: var(--red); border-color: var(--red); }
+.scope.in li::marker { color: var(--green); }
+.scope.out li::marker { color: var(--red); }
+
+.titleblock { border: 1px solid var(--line); background: rgba(11, 33, 60, .7); display: grid; grid-template-columns: 1.35fr 1.15fr .5fr .5fr .5fr 1.8fr; }
+.tb-cell { padding: 12px 16px 13px; border-left: 1px solid var(--hair); display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.tb-cell:first-child { border-left: none; }
+.tb-lbl { font-family: var(--mono); font-size: .6rem; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
+.tb-val { font-family: var(--mono); font-size: .76rem; letter-spacing: .06em; color: var(--ink); text-transform: uppercase; }
+.tb-tag .tb-val { color: var(--amber); }
+
+.colophon { padding: 40px 0 60px; }
+.colophon .wrap { display: grid; gap: 18px; }
+.colophon .stopnote { text-align: center; color: var(--muted); font-size: .95rem; max-width: 700px; margin: 0 auto; }
+.colophon .stopnote b { color: var(--ink); }
+
+a:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
+@media (max-width: 980px) {
+  .hero-grid, .quote-grid, .verdict-grid, .boundary-grid { grid-template-columns: 1fr; }
+  .five-grid { grid-template-columns: repeat(3, 1fr); }
+  .flow { grid-template-columns: 1fr; }
+  .conduit { min-height: 44px; }
+  .conduit small { display: none; }
+  .plate-nav { display: none; }
+  .titleblock { grid-template-columns: 1fr 1fr 1fr; }
+  .tb-cell { border-top: 1px solid var(--hair); }
+  .tb-cell:nth-child(-n+3) { border-top: none; }
+  .tb-cell:nth-child(3n+1) { border-left: none; }
+}
+@media (max-width: 680px) {
+  .wrap { width: calc(100% - 26px); }
+  .plate-no { display: none; }
+  .four-grid, .five-grid, .routes { grid-template-columns: 1fr; }
+  .detail { grid-template-columns: auto 1fr; }
+  .hero { padding-top: 56px; }
+  .titleblock { grid-template-columns: 1fr 1fr; }
+  .tb-cell:nth-child(3n+1) { border-left: 1px solid var(--hair); }
+  .tb-cell:nth-child(2n+1) { border-left: none; }
+  .tb-cell:nth-child(-n+2) { border-top: none; }
+}
+</style>
+</head>
+<body>
+<header class="plate-head">
+  <div class="wrap">
+    <div class="brand">TORTURE<small>Trust kernel</small></div>
+    <nav class="plate-nav" aria-label="Sections">
+      <a href="#problem">Fig 1 · Why</a>
+      <a href="#constraints">Fig 2 · Design</a>
+      <a href="#architecture">Fig 3 · Architecture</a>
+      <a href="#approval">Fig 5 · Approval</a>
+      <a href="#difference">Fig 6 · Difference</a>
+    </nav>
+    <div class="plate-no">DWG TC-1 · Rev 0.3.0</div>
+  </div>
+</header>
+
+<main>
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <div class="fig-ref">DWG TC-1 · General arrangement · Single-cycle trust kernel</div>
+      <h1>Another AI reviewer is easy. Knowing what its approval means is harder.</h1>
+      <p class="lead">TORTURE does not try to make an AI critic infallible. It constrains the review so the judgment is tied to an exact change, a stated mission, captured evidence, and fixed validation rules.</p>
+      <div class="core-note">
+        <span class="tag">Core idea</span>
+        Make the reviewer's judgment bounded, inspectable, and accountable to the evidence it was given.
+      </div>
+    </div>
+    <aside class="frame keyplan" aria-label="Ordinary AI review compared with TORTURE">
+      <div class="keyplan-head">
+        <h3>Key plan — same intelligence</h3>
+        <span>Stronger protocol</span>
+      </div>
+      <div class="keycomp void">
+        <h4>Ordinary AI review</h4>
+        <p>A second opinion, attached to nothing in particular.</p>
+        <div class="flow"><span>Worker story</span><i>→</i><span>“looks good”</span></div>
+      </div>
+      <div class="keycomp bound">
+        <h4>TORTURE</h4>
+        <p>Judgment bound to the change it examined.</p>
+        <div class="flow"><span>Bounded packet</span><i>→</i><span>Validated decision receipt</span></div>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<section id="problem" class="plate-section">
+  <div class="wrap">
+    <div class="fig-label"><b>Fig. 1</b> — The actual problem</div>
+    <h2>AI review is useful, but the surrounding protocol is usually vague.</h2>
+    <p class="sec-intro">A second model may catch bugs. That is not the same as having a trustworthy review process. The weakness is often not the critic's intelligence; it is everything left implicit around the critic.</p>
+    <div class="four-grid">
+      <article class="frame detail">
+        <span class="balloon">Q1</span>
+        <div><h3>What exactly was reviewed?</h3><span class="ref">Ref · subject</span></div>
+        <p>Conversation-level review can blur which change, branch, or revision the judgment refers to.</p>
+      </article>
+      <article class="frame detail">
+        <span class="balloon">Q2</span>
+        <div><h3>What was the reviewer supposed to establish?</h3><span class="ref">Ref · mission</span></div>
+        <p>Without an explicit mission and criteria, an LLM can silently reinterpret an underspecified task.</p>
+      </article>
+      <article class="frame detail">
+        <span class="balloon">Q3</span>
+        <div><h3>Did the critic inspect evidence, or trust the worker's story?</h3><span class="ref">Ref · evidence</span></div>
+        <p>“Tests passed” is a claim. The test execution and captured result are evidence.</p>
+      </article>
+      <article class="frame detail">
+        <span class="balloon">Q4</span>
+        <div><h3>What does “looks good” authorize?</h3><span class="ref">Ref · route</span></div>
+        <p>A prose answer leaves orchestration software and humans to infer whether to repair, block, escalate, or land.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section id="constraints" class="plate-section">
+  <div class="wrap">
+    <div class="fig-label"><b>Fig. 2</b> — Why the architecture looks this way</div>
+    <h2>Each constraint removes one source of ambiguity.</h2>
+    <p class="sec-intro">TORTURE is intentionally narrow. Its job is not to automate the whole development workflow; it is to make one review cycle precise enough that other systems can safely reason about its result.</p>
+    <div class="five-grid">
+      <article class="frame clause"><span class="balloon">1</span><h3>Freeze the subject</h3><p>The review identifies the exact base and candidate code being examined.</p><span class="why">approval must belong to a specific change.</span></article>
+      <article class="frame clause"><span class="balloon">2</span><h3>State the mission</h3><p>The caller supplies the goal, acceptance criteria, and declared checks.</p><span class="why">the critic should not invent the question.</span></article>
+      <article class="frame clause"><span class="balloon">3</span><h3>Capture evidence</h3><p>The kernel assembles the diff, check observations, selected files, disclosures, and identity.</p><span class="why">review should be grounded in material, not narration.</span></article>
+      <article class="frame clause"><span class="balloon">4</span><h3>Separate judgment from validation</h3><p>The AI critic reasons about the change. Deterministic code checks whether the judgment is admissible.</p><span class="why">intelligence and protocol should not grade themselves.</span></article>
+      <article class="frame clause"><span class="balloon">5</span><h3>Bind the result</h3><p>The final receipt records the reviewed subject, evidence identity, judgment, validation, route, and next actor.</p><span class="why">the outcome becomes an artifact, not chat state.</span></article>
+    </div>
+  </div>
+</section>
+
+<section id="architecture" class="plate-section">
+  <div class="wrap">
+    <div class="fig-label"><b>Fig. 3</b> — Division of responsibility</div>
+    <h2>AI handles semantics. Code handles admissibility.</h2>
+    <p class="sec-intro">TORTURE deliberately does not ask deterministic code to understand software intent, and it does not let the critic decide whether its own response satisfies the protocol.</p>
+    <div class="flow">
+      <article class="frame unit">
+        <span class="role">Component A · Evidence</span>
+        <h3>Evidence packet</h3>
+        <p>The captured material the review is intended to be grounded in.</p>
+        <div class="tags"><span class="tag">diff</span><span class="tag">mission</span><span class="tag">criteria</span><span class="tag">checks</span><span class="tag">support files</span></div>
+      </article>
+      <div class="conduit" aria-hidden="true">→<small>sealed</small></div>
+      <article class="frame unit">
+        <span class="role">Component B · Judgment</span>
+        <h3>Fresh AI critic</h3>
+        <p>Performs the substantive engineering review from a fresh, non-editing context and returns a structured judgment.</p>
+        <div class="tags"><span class="tag">semantic reasoning</span><span class="tag">findings</span><span class="tag">claims</span></div>
+      </article>
+      <div class="conduit" aria-hidden="true">→<small>checked</small></div>
+      <article class="frame unit">
+        <span class="role">Component C · Validation</span>
+        <h3>Deterministic validator</h3>
+        <p>Checks structure, evidence binding, contradictions, routing consistency, and runtime observations before a route becomes admissible.</p>
+        <div class="tags"><span class="tag">fixed rules</span><span class="tag">no LLM judgment</span><span class="tag">receipt</span></div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="plate-section">
+  <div class="wrap quote-grid">
+    <div>
+      <div class="fig-label"><b>Fig. 4</b> — Evidence, not self-report</div>
+      <p class="pull">Tests passed is a claim about evidence. The captured test result is evidence.</p>
+      <div class="quote-attr">The worker's explanation is not the authority.</div>
+    </div>
+    <article class="frame note-card">
+      <h3>That distinction changes the review question</h3>
+      <p>An ordinary review often asks whether the reviewer believes the worker's account. TORTURE instead asks whether the captured material supports the conclusion being drawn.</p>
+      <ul>
+        <li>Diffs are examined directly.</li>
+        <li>Declared checks are run against a clean extraction of the candidate commit.</li>
+        <li>Selected files become explicit supporting material.</li>
+        <li>Claims stronger than the evidence can be marked unsupported, overstated, or requiring qualification.</li>
+      </ul>
+    </article>
+  </div>
+</section>
+
+<section id="approval" class="plate-section">
+  <div class="wrap verdict-grid">
+    <div>
+      <div class="fig-label"><b>Fig. 5</b> — Bounded approval</div>
+      <h2>APPROVED is deliberately weaker than “correct.”</h2>
+      <p class="sec-intro" style="margin-bottom:26px">A valid approval means a separate critic found no material issue in this change, for this mission, against this evidence, and the approval conditions passed.</p>
+      <div class="routes">
+        <article class="frame route appr"><div class="head"><b>APPROVED</b><span class="exit">exit 0</span></div><p>No material issue found within scope; landing or human action is next.</p></article>
+        <article class="frame route loop"><div class="head"><b>LOOP</b><span class="exit">exit 20</span></div><p>Concrete repairable problems were found; work returns to the worker.</p></article>
+        <article class="frame route block"><div class="head"><b>BLOCKED</b><span class="exit">exit 21</span></div><p>A required review condition failed; the kernel cannot return an admissible substantive decision.</p></article>
+        <article class="frame route esc"><div class="head"><b>ESCALATE</b><span class="exit">exit 22</span></div><p>A human-owned architecture, policy, or safety decision is needed.</p></article>
+      </div>
+    </div>
+    <aside class="frame datarecord" aria-label="Example TORTURE decision receipt">
+      <div class="dr-head"><b>Data record</b><span>simplified illustration</span></div>
+      <pre>{
+  <span class="k">"subject"</span>: <span class="s">"base..candidate"</span>,
+  <span class="k">"mission"</span>: <span class="s">"retry 503 twice"</span>,
+  <span class="k">"packetHash"</span>: <span class="s">"sha256:..."</span>,
+  <span class="k">"critic"</span>: { <span class="k">"findings"</span>: [] },
+  <span class="k">"validation"</span>: <span class="s">"passed"</span>,
+  <span class="k">"route"</span>: <span class="s">"APPROVED"</span>,
+  <span class="k">"nextActor"</span>: <span class="s">"Landing"</span>
+}</pre>
+    </aside>
+  </div>
+</section>
+
+<section id="difference" class="plate-section">
+  <div class="wrap">
+    <div class="fig-label"><b>Fig. 6</b> — What makes it different</div>
+    <h2>Not a smarter reviewer. A more accountable review contract.</h2>
+    <p class="sec-intro">The critic may still make mistakes. TORTURE's contribution is to constrain the question, ground the review, validate the protocol, and make the outcome inspectable.</p>
+    <div class="record-table">
+      <table>
+        <thead><tr><th>Dimension</th><th>Ask another AI to review</th><th>TORTURE</th></tr></thead>
+        <tbody>
+          <tr><td>Review target</td><td>Often conversational or implicit</td><td>Exact code change identified by base and candidate</td></tr>
+          <tr><td>Goal</td><td>Prompt-defined and potentially ambiguous</td><td>Explicit mission and acceptance criteria</td></tr>
+          <tr><td>Evidence</td><td>Whatever the reviewer happens to inspect</td><td>Captured packet with defined supporting material</td></tr>
+          <tr><td>Worker claims</td><td>May arrive as trusted context</td><td>Distinguished from captured evidence</td></tr>
+          <tr><td>Reviewer context</td><td>May inherit prior reasoning or framing</td><td>Fresh critic by design</td></tr>
+          <tr><td>Judgment</td><td>Free-form answer</td><td>Structured judgment</td></tr>
+          <tr><td>Protocol checks</td><td>Usually more prompting</td><td>Deterministic validation rules</td></tr>
+          <tr><td>Outcome</td><td>Human or orchestrator interprets prose</td><td>APPROVED / LOOP / BLOCKED / ESCALATE</td></tr>
+          <tr><td>Identity</td><td>Conversation state</td><td>Receipt bound to packet identity</td></tr>
+          <tr><td>Meaning of approval</td><td>Usually underspecified</td><td>No material issue found for this mission against this evidence</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="plate-section">
+  <div class="wrap">
+    <div class="fig-label"><b>Fig. 7</b> — Trust boundaries</div>
+    <h2>The limits are part of the design.</h2>
+    <p class="sec-intro">TORTURE does not turn AI review into proof. It reports what its review can support and keeps the unsupported guarantees out of the claim.</p>
+    <div class="boundary-grid">
+      <article class="frame scope in">
+        <h3><span class="balloon">+</span>What the kernel can establish</h3>
+        <ul>
+          <li>The review concerned a specific captured subject and packet.</li>
+          <li>A fresh critic produced a structured judgment.</li>
+          <li>Fixed validation rules accepted or rejected that judgment.</li>
+          <li>The resulting route and next actor were recorded in a receipt.</li>
+        </ul>
+      </article>
+      <article class="frame scope out">
+        <h3><span class="balloon">−</span>What it does not establish</h3>
+        <ul>
+          <li>That the software is completely correct or safe.</li>
+          <li>That the caller supplied a complete or honest mission.</li>
+          <li>That the packet hash proves the truth of the packet's contents.</li>
+          <li>That “fresh” and “non-editing” amount to a strong OS sandbox; the critic may still read other accessible files.</li>
+        </ul>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="plate-section" id="boundary-note">
+  <div class="wrap quote-grid">
+    <div>
+      <div class="fig-label"><b>Fig. 8</b> — Where TORTURE stops</div>
+      <p class="pull">One review cycle. Nothing more.</p>
+      <div class="quote-attr">The outer coordinator owns what happens next.</div>
+    </div>
+    <article class="frame note-card">
+      <h3>Why that boundary matters</h3>
+      <p>The surrounding workflow prepares workspaces, asks workers to repair findings, starts new review attempts, and decides whether to land approved work. Keeping repair loops and landing outside the kernel prevents the review primitive from becoming an entire orchestration framework. A changed candidate creates a new subject and therefore requires fresh review.</p>
+      <p><strong>TORTURE owns the review decision. The outer coordinator owns what happens next.</strong></p>
+    </article>
+  </div>
+</section>
+</main>
+
+<footer class="colophon">
+  <div class="wrap">
+    <div class="titleblock">
+      <div class="tb-cell"><span class="tb-lbl">Project</span><span class="tb-val">TORTURE · Trust kernel</span></div>
+      <div class="tb-cell"><span class="tb-lbl">Drawing</span><span class="tb-val">Technical explainer</span></div>
+      <div class="tb-cell"><span class="tb-lbl">Sheet</span><span class="tb-val">1 / 1</span></div>
+      <div class="tb-cell"><span class="tb-lbl">Rev</span><span class="tb-val">0.3.0</span></div>
+      <div class="tb-cell"><span class="tb-lbl">Scale</span><span class="tb-val">1 : 1</span></div>
+      <div class="tb-cell tb-tag"><span class="tb-lbl">Note</span><span class="tb-val">AI says it is done; you need receipts.</span></div>
+    </div>
+    <p class="stopnote">TORTURE owns the review decision — one cycle per candidate, no repair loop. The outer coordinator owns what happens next.</p>
+  </div>
+</footer>
+</body>
+</html>
