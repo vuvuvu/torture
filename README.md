@@ -207,7 +207,7 @@ For the complete integration contract, including intent fields, workspace requir
 * [Trust model](docs/trust-model.md) — what a review establishes and where its boundaries are
 * [Review routes](docs/routes.md) — route derivation, meanings, and exit codes
 * Visual explainers — self-contained pages: [audit ledger](docs/visualizations/01-audit-ledger.html), [operator console](docs/visualizations/02-operator-console.html), [blueprint](docs/visualizations/03-blueprint.html)
-* [Governance](docs/governance.md) — recovered decision record and permanent enforcement map
+* [Governance](docs/governance.md) — product guarantees, their enforcement, and deliberate boundaries
 * [npm packaging and CI](docs/npm-packaging-and-ci.md) — maintainer release and publication protocol
 
 ## Development
