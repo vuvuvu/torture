@@ -1,5 +1,6 @@
 ---
 name: torture
+skillVersion: "0.1.2"
 description: Challenge claims about a committed repository state with TORTURE. Prepare explicit review intent, invoke one evidence-bound critic cycle, verify the resulting artifacts, and report the judgment. Use when the user requests a TORTURE review or a workflow explicitly calls for one.
 ---
 

@@ -1,6 +1,6 @@
 {
   "name": "torture",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Evidence-bound review for AI-assisted code changes.",
   "type": "module",
   "license": "Apache-2.0",
