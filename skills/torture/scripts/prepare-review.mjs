@@ -77,7 +77,7 @@ try {
     ]);
     // Stage the patch as well as applying it. This preserves explicitly
     // tracked additions even when their paths match an ignore rule.
-    if (patch.length) git(repo, ['apply', '--index', '--binary', '-'], patch);
+    if (patch.length) git(repo, ['apply', '--index', '--binary', '--whitespace=nowarn', '-'], patch);
     const untracked = git(source, ['ls-files', '--others', '--exclude-standard', '-z']).toString().split('\0').filter(Boolean);
     for (const relative of untracked) {
       const from = path.join(source, relative);

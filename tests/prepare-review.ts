@@ -204,6 +204,35 @@ try {
   assert.equal(readFileSync(path.join(source, "tracked.txt"), "utf8"), "staged and unstaged\n");
   assert.equal(readFileSync(path.join(source, "middle.txt"), "utf8"), "line1\nline2\nchanged\nline4\nline5\n");
 
+  // Global apply.whitespace=fix must not rewrite source bytes while the
+  // temporary candidate is assembled.
+  const whitespaceSource = path.join(work, "whitespace-source");
+  mkdirSync(whitespaceSource);
+  git(whitespaceSource, "init", "-q");
+  writeFileSync(path.join(whitespaceSource, "content.txt"), "before\n");
+  git(whitespaceSource, "add", "content.txt");
+  git(whitespaceSource, "-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "base");
+  const whitespaceBase = git(whitespaceSource, "rev-parse", "HEAD");
+  const whitespaceEdit = "before\ntrailing spaces   \n";
+  writeFileSync(path.join(whitespaceSource, "content.txt"), whitespaceEdit);
+  const whitespaceStatus = git(whitespaceSource, "status", "--porcelain", "--untracked-files=all");
+  const whitespaceIndex = readFileSync(path.join(whitespaceSource, ".git", "index"));
+  const whitespaceHome = path.join(work, "whitespace-home");
+  mkdirSync(whitespaceHome);
+  writeFileSync(path.join(whitespaceHome, ".gitconfig"), "[apply]\n\twhitespace = fix\n");
+  const whitespaceRun = spawnSync("node", [script, "--source", whitespaceSource, "--base", whitespaceBase, "--current"], {
+    cwd: work, encoding: "utf8", env: { ...process.env, HOME: whitespaceHome }
+  });
+  assert.equal(whitespaceRun.status, 0, whitespaceRun.stderr);
+  const whitespaceCandidate = JSON.parse(whitespaceRun.stdout) as { repo: string; candidate: string };
+  assert.equal(readFileSync(path.join(whitespaceCandidate.repo, "content.txt"), "utf8"), whitespaceEdit);
+  assert.equal(git(whitespaceCandidate.repo, "show", `${whitespaceCandidate.candidate}:content.txt`), whitespaceEdit.trimEnd());
+  assert.equal(git(whitespaceCandidate.repo, "status", "--porcelain", "--untracked-files=all"), "");
+  assert.equal(git(whitespaceSource, "rev-parse", "HEAD"), whitespaceBase);
+  assert.equal(git(whitespaceSource, "status", "--porcelain", "--untracked-files=all"), whitespaceStatus);
+  assert.deepEqual(readFileSync(path.join(whitespaceSource, ".git", "index")), whitespaceIndex);
+  assert.equal(readFileSync(path.join(whitespaceSource, "content.txt"), "utf8"), whitespaceEdit);
+
   const subOrigin = path.join(work, "sub-origin");
   mkdirSync(subOrigin);
   git(subOrigin, "init", "-q");
