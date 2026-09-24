@@ -13,9 +13,10 @@ and — most importantly — *why* the behavior is shaped this way. It
 describes behavior only; the source and the behavioral oracle in
 `fixtures/` (43 checks, zero model calls) remain the normative reference.
 
-For the operational sequence a calling agent uses to run one review of a
-user's change, see
-[Calling TORTURE from an agent](calling-torture.md).
+For normal agent use, see the bundled [TORTURE skill](../skills/torture/SKILL.md).
+The [CLI integration contract](calling-torture.md) is for harness authors.
+The source worktree may be dirty; the skill prepares the separate review
+repository observed in the cycle below.
 
 Orientation facts that shape everything below:
 
@@ -38,7 +39,7 @@ flowchart TD
     IV -- "no" --> B1["BLOCKED outcome, exit 21<br/>(no artifacts yet)"]
     IV -- "yes" --> RV{"Commit range valid?"}
     RV -- "no" --> B1
-    RV -- "yes" --> WS{"Workspace clean at the<br/>declared candidate?<br/>(prepared workspace rule)"}
+    RV -- "yes" --> WS{"Review workspace clean at the<br/>declared candidate?<br/>(prepared workspace rule)"}
     WS -- "no" --> B1
     WS -- "yes" --> EV["Evidence capture:<br/>diff, declared checks, supporting files"]
     EV -- "failure" --> B1
@@ -431,6 +432,9 @@ observation type in `src/ports/snapshot-reader.ts`, and the Git adapter's
 
 **In:** the prepared review workspace: a Git repository the caller has
 checked out at the exact candidate commit.
+
+In normal skill use this is a temporary repository representing the selected
+source state. The user's active source worktree is separate and may be dirty.
 
 **Computed:** one closed observation — resolved repository root, exact
 `HEAD`, and a `git status --porcelain` cleanliness fact, or a bounded

@@ -61,6 +61,8 @@ A review subject is bound to an exact `(base, candidate)` commit pair.
 
 The candidate must be the exact commit under review. Working-tree state is not substituted for the selected commit evidence.
 
+For current uncommitted work, the skill reproduces the requested source state in a temporary review repository and makes an ephemeral candidate commit there. The source worktree itself need not be clean or committed.
+
 ## Evidence identity
 
 The packet is canonically represented and bound by `packetSha256`.
@@ -76,6 +78,8 @@ Evidence not present in the packet is not silently treated as if the critic saw 
 ## Prepared workspace
 
 Before evidence collection and reviewer spend, TORTURE observes the Git review workspace.
+
+This is the caller-prepared temporary review repository, not the user's source workspace. The skill leaves the source branch, index, HEAD, and working files alone.
 
 For the current review contract, the workspace must be:
 

@@ -1,0 +1,78 @@
+#!/usr/bin/env node
+// Prepare one disposable Git review repository. Never run Git mutations in source.
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+function git(cwd, args, input) {
+  const result = spawnSync('git', args, {
+    cwd, input, encoding: null, maxBuffer: 128 * 1024 * 1024,
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }
+  });
+  if (result.error || result.status !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr?.toString() || result.error}`);
+  return result.stdout;
+}
+
+function argsOf(argv) {
+  const args = {};
+  for (let i = 0; i < argv.length; i += 2) {
+    const key = argv[i];
+    if (!['--source', '--base', '--candidate', '--temp-parent', '--current'].includes(key) || (key === '--current' ? false : !argv[i + 1])) {
+      throw new Error('usage: prepare-review.mjs --source PATH --base COMMIT [--candidate COMMIT | --current] [--temp-parent PATH]');
+    }
+    if (key === '--current') { args.current = true; i--; continue; }
+    args[key.slice(2)] = argv[i + 1];
+  }
+  if (!args.source || !args.base || Boolean(args.current) === Boolean(args.candidate)) throw new Error('supply source, base, and exactly one of --candidate or --current');
+  return args;
+}
+
+const args = argsOf(process.argv.slice(2));
+const source = realpathSync(path.resolve(args.source));
+const sourceRoot = realpathSync(git(source, ['rev-parse', '--show-toplevel']).toString().trim());
+if (source !== sourceRoot) throw new Error('source must be the Git repository root');
+const base = git(source, ['rev-parse', '--verify', `${args.base}^{commit}`]).toString().trim();
+const sourceHead = git(source, ['rev-parse', 'HEAD']).toString().trim();
+const originalCandidate = args.current ? sourceHead : git(source, ['rev-parse', '--verify', `${args.candidate}^{commit}`]).toString().trim();
+git(source, ['merge-base', '--is-ancestor', base, originalCandidate]);
+const parent = path.resolve(args['temp-parent'] || tmpdir());
+mkdirSync(parent, { recursive: true });
+const realParent = realpathSync(parent);
+if (realParent === source || realParent.startsWith(`${source}${path.sep}`)) throw new Error('temporary parent must be outside the source repository');
+const temp = mkdtempSync(path.join(parent, 'torture-review-'));
+const repo = path.join(temp, 'repo');
+try {
+  git(parent, ['clone', '--quiet', '--no-hardlinks', '--', source, repo]);
+  git(repo, ['checkout', '--quiet', '--detach', originalCandidate]);
+  let candidate = originalCandidate;
+  let includedUntracked = [];
+  if (args.current) {
+    // HEAD-to-worktree captures the final tracked state across both index and worktree.
+    const patch = git(source, ['diff', '--binary', '--full-index', 'HEAD', '--']);
+    if (patch.length) git(repo, ['apply', '--binary', '-'], patch);
+    const untracked = git(source, ['ls-files', '--others', '--exclude-standard', '-z']).toString().split('\0').filter(Boolean);
+    for (const relative of untracked) {
+      const from = path.join(source, relative);
+      const to = path.join(repo, relative);
+      mkdirSync(path.dirname(to), { recursive: true });
+      cpSync(from, to, { recursive: true, dereference: false });
+    }
+    includedUntracked = untracked;
+    git(repo, ['add', '--all', '--']);
+    const staged = spawnSync('git', ['diff', '--cached', '--quiet'], { cwd: repo });
+    if (staged.status === 0) throw new Error('current source state has no reviewable change from HEAD; select a committed candidate');
+    if (staged.status !== 1) throw new Error('could not inspect temporary candidate diff');
+    git(repo, ['-c', 'user.name=TORTURE review', '-c', 'user.email=review@localhost', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Temporary TORTURE review candidate']);
+    candidate = git(repo, ['rev-parse', 'HEAD']).toString().trim();
+  }
+  const status = git(repo, ['status', '--porcelain', '--untracked-files=all']).toString();
+  if (status) throw new Error(`temporary review repository is not clean: ${status}`);
+  if (git(repo, ['rev-parse', 'HEAD']).toString().trim() !== candidate) throw new Error('temporary review HEAD differs from candidate');
+  const result = { source, repo, temp, base, candidate, originalCandidate, temporaryCommit: Boolean(args.current), includedUntracked };
+  writeFileSync(path.join(temp, 'preparation.json'), `${JSON.stringify(result, null, 2)}\n`);
+  process.stdout.write(`${JSON.stringify(result)}\n`);
+} catch (error) {
+  rmSync(temp, { recursive: true, force: true });
+  throw error;
+}

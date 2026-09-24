@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const script = path.join(root, "skills/torture/scripts/prepare-review.mjs");
+const work = mkdtempSync(path.join(tmpdir(), "torture-preparation-test-"));
+const source = path.join(work, "source");
+mkdirSync(source);
+
+function command(cwd: string, executable: string, args: string[]): string {
+  const r = spawnSync(executable, args, { cwd, encoding: "utf8" });
+  assert.equal(r.error, undefined);
+  assert.equal(r.status, 0, `${executable} ${args.join(" ")}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+function git(cwd: string, ...args: string[]): string { return command(cwd, "git", args); }
+function file(relative: string, value: string): void { writeFileSync(path.join(source, relative), value); }
+function prepare(base: string, mode: string, value?: string): { repo: string; candidate: string; temporaryCommit: boolean; includedUntracked: string[] } {
+  const args = [script, "--source", source, "--base", base, mode];
+  if (value) args.push(value);
+  return JSON.parse(command(work, "node", args)) as { repo: string; candidate: string; temporaryCommit: boolean; includedUntracked: string[] };
+}
+
+try {
+  git(source, "init", "-q");
+  file(".gitignore", "ignored.txt\n");
+  file("tracked.txt", "base\n");
+  file("delete.txt", "delete me\n");
+  file("rename-old.txt", "rename me\n");
+  git(source, "add", ".gitignore", "tracked.txt", "delete.txt", "rename-old.txt");
+  git(source, "-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "base");
+  const base = git(source, "rev-parse", "HEAD");
+  file("committed.txt", "committed state\n");
+  git(source, "add", "committed.txt");
+  git(source, "-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "committed candidate");
+  const committed = git(source, "rev-parse", "HEAD");
+  const cleanSourceStatus = git(source, "status", "--porcelain", "--untracked-files=all");
+  assert.equal(cleanSourceStatus, "");
+  const cleanCommitted = prepare(base, "--candidate", committed);
+  assert.equal(cleanCommitted.candidate, committed);
+  assert.equal(git(cleanCommitted.repo, "status", "--porcelain", "--untracked-files=all"), "");
+
+  // Historical committed candidate while the source contains unrelated dirty work.
+  file("tracked.txt", "unrelated dirty state\n");
+  const unstaged = prepare(committed, "--current");
+  assert.equal(readFileSync(path.join(unstaged.repo, "tracked.txt"), "utf8"), "unrelated dirty state\n");
+  assert.equal(git(unstaged.repo, "status", "--porcelain", "--untracked-files=all"), "");
+  git(source, "add", "tracked.txt");
+  const stagedOnly = prepare(committed, "--current");
+  assert.equal(readFileSync(path.join(stagedOnly.repo, "tracked.txt"), "utf8"), "unrelated dirty state\n");
+  assert.equal(git(stagedOnly.repo, "status", "--porcelain", "--untracked-files=all"), "");
+  const beforeHistorical = git(source, "status", "--porcelain", "--untracked-files=all");
+  const historical = prepare(base, "--candidate", committed);
+  assert.equal(historical.candidate, committed);
+  assert.equal(historical.temporaryCommit, false);
+  assert.equal(git(historical.repo, "status", "--porcelain", "--untracked-files=all"), "");
+  assert.equal(readFileSync(path.join(historical.repo, "tracked.txt"), "utf8"), "base\n");
+  assert.equal(git(source, "status", "--porcelain", "--untracked-files=all"), beforeHistorical);
+
+  // Final working-file state includes both index and worktree, deletion,
+  // rename, and non-ignored untracked content. Ignored content stays out.
+  file("tracked.txt", "staged\n");
+  git(source, "add", "tracked.txt");
+  file("tracked.txt", "staged and unstaged\n");
+  git(source, "rm", "-q", "delete.txt");
+  git(source, "mv", "rename-old.txt", "rename-new.txt");
+  file("new.txt", "untracked\n");
+  file("ignored.txt", "ignored\n");
+  const beforeStatus = git(source, "status", "--porcelain", "--untracked-files=all");
+  const beforeHead = git(source, "rev-parse", "HEAD");
+  const beforeIndex = git(source, "ls-files", "--stage");
+  const beforeIndexBytes = readFileSync(path.join(source, ".git", "index"));
+  const beforeFiles = ["tracked.txt", "rename-new.txt", "new.txt", "ignored.txt"].map(name => readFileSync(path.join(source, name), "utf8"));
+  const current = prepare(committed, "--current");
+  assert.equal(current.temporaryCommit, true);
+  assert.notEqual(current.candidate, committed);
+  assert.deepEqual(current.includedUntracked, ["new.txt"]);
+  assert.equal(git(current.repo, "rev-parse", "HEAD"), current.candidate);
+  assert.equal(git(current.repo, "status", "--porcelain", "--untracked-files=all"), "");
+  assert.equal(readFileSync(path.join(current.repo, "tracked.txt"), "utf8"), "staged and unstaged\n");
+  assert.equal(readFileSync(path.join(current.repo, "rename-new.txt"), "utf8"), "rename me\n");
+  assert.equal(readFileSync(path.join(current.repo, "new.txt"), "utf8"), "untracked\n");
+  assert.equal(git(current.repo, "ls-files", "delete.txt", "rename-old.txt", "ignored.txt"), "");
+  const intentPath = path.join(work, "intent.json");
+  writeFileSync(intentPath, JSON.stringify({
+    intentVersion: "1", repo: current.repo, base: committed, candidate: current.candidate,
+    mission: "Represent the current source files in a temporary review candidate.",
+    acceptanceCriteria: ["Tracked edits, deletion, rename, and untracked file are present"],
+    checks: [{ command: "test -f new.txt && test ! -e delete.txt" }],
+    supportingFiles: [], knownRisks: [], omittedEvidence: []
+  }));
+  const prepared = JSON.parse(command(work, "node", [path.join(root, "src/cli.ts"), "run", "--intent", intentPath, "--out", path.join(work, "runs"), "--prepare-only"])) as { prepared?: boolean };
+  assert.equal(prepared.prepared, true, "kernel must accept the clean temporary candidate");
+  assert.equal(git(source, "status", "--porcelain", "--untracked-files=all"), beforeStatus);
+  assert.equal(git(source, "rev-parse", "HEAD"), beforeHead);
+  assert.equal(git(source, "ls-files", "--stage"), beforeIndex);
+  assert.deepEqual(readFileSync(path.join(source, ".git", "index")), beforeIndexBytes);
+  assert.deepEqual(["tracked.txt", "rename-new.txt", "new.txt", "ignored.txt"].map(name => readFileSync(path.join(source, name), "utf8")), beforeFiles);
+  console.log("review preparation: PASS (committed and dirty source, temporary clean candidate, source unchanged)");
+} finally {
+  rmSync(work, { recursive: true, force: true });
+}

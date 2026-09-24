@@ -1,17 +1,39 @@
 # Intent preparation
 
-The skill writes `intent.json`; the human supplies the goal and resolves consequential ambiguities. The critic should understand the intent without the calling agent's conversation.
+The human states the goal. The caller turns it into standalone review intent so the critic needs no worker conversation.
 
-Resolve full base and candidate commit IDs. The base must be an ancestor of the candidate. Inspect the actual diff and relevant requirements before selecting the mission and criteria. Do not assume `HEAD~1` covers the requested change.
+## Select and prepare the subject
 
-The reviewed checkout must be at the candidate and have empty output from `git status --porcelain --untracked-files=all`. An isolated checkout of a committed candidate can preserve unrelated work in the original repository. Report its location and do not imply that uncommitted changes in the original were reviewed.
+Inspect the requested source state and actual diff. Choose a full base commit that is an ancestor of the candidate and makes the requested change visible. For current uncommitted work, the source `HEAD` is the base for the working-file delta; an earlier ancestor may be appropriate if the mission also covers earlier commits. Do not default to `HEAD~1`.
 
-Write the intent outside the reviewed checkout:
+Use the bundled script with a temporary parent outside the source repository:
+
+```sh
+node /path/to/skills/torture/scripts/prepare-review.mjs --source /absolute/source/repo --base BASE_COMMIT --current
+```
+
+For a specified committed candidate:
+
+```sh
+node /path/to/skills/torture/scripts/prepare-review.mjs --source /absolute/source/repo --base BASE_COMMIT --candidate CANDIDATE_COMMIT
+```
+
+If the user asks about current work and the source has no uncommitted change, use committed-candidate mode with the current `HEAD` and a base that exposes the requested implementation. Current-state mode requires an actual working-file delta from `HEAD`.
+
+The script returns JSON with `repo`, `base`, `candidate`, `originalCandidate`, `temporaryCommit`, and `includedUntracked`. It clones to a temporary directory outside source. Current-state mode applies the final tracked worktree diff across both staged and unstaged changes, copies all non-ignored untracked files, and makes an ephemeral commit in the clone. Committed-candidate mode ignores the source worktree and checks out the requested commit. Neither mode mutates the source repository. The caller must inspect whether included files match the requested scope; a full current-state commit may contain unrelated changes.
+
+Ignored files are excluded by default. Check whether any ignored file materially affects the requested review; if so, explicitly incorporate it into a review candidate with a disclosed method, or list it as omitted evidence and narrow or block the claim. Do not call a candidate complete when material files are absent. If preparation fails, report what could not be represented.
+
+The review repository must have `HEAD` at `candidate` and empty `git status --porcelain --untracked-files=all` output. This rule applies to the temporary review repository, not the user's source workspace. Keep the review repository available until the review and receipt verification finish. The ephemeral commit is not a source commit and must not be pushed.
+
+## Construct intent
+
+Write `intent.json` outside the review repository:
 
 ```json
 {
   "intentVersion": "1",
-  "repo": "/absolute/path/to/clean-review-checkout",
+  "repo": "/absolute/path/to/temporary/review-repo",
   "base": "1111111111111111111111111111111111111111",
   "candidate": "2222222222222222222222222222222222222222",
   "mission": "Retry HTTP 503 responses without changing other response behavior.",
@@ -20,23 +42,13 @@ Write the intent outside the reviewed checkout:
     "Successful responses are not retried",
     "Other error responses retain their existing behavior"
   ],
-  "checks": [
-    { "command": "npm ci && npm test" }
-  ],
-  "supportingFiles": [
-    { "path": "src/retry-policy.ts" }
-  ],
+  "checks": [{ "command": "npm ci && npm test" }],
+  "supportingFiles": [{ "path": "src/retry-policy.ts" }],
   "knownRisks": [],
   "omittedEvidence": []
 }
 ```
 
-Replace every example value with observed repository facts. Choose checks that test the claimed behavior; at least one check is required. Never substitute a trivial successful command to make a review admissible.
+Replace example values with observed facts. At least one meaningful check is required. Checks run in a clean extraction of committed candidate files without `.git` or preinstalled `node_modules`; declare dependency setup when needed. Select relevant supporting files from the candidate, including unchanged context when necessary. Record consequential omissions in `omittedEvidence` and known limitations in `knownRisks`.
 
-Checks run in an extraction of tracked candidate files with no `.git` directory or preinstalled `node_modules`. Arrange required dependencies in the declared command when appropriate. Do not assume earlier tests in the development checkout supply TORTURE's evidence. Disclose unavailable checks and preserve actual failures.
-
-Select supporting files from the candidate using repository-relative paths. Include unchanged context when it matters to judging the diff. Current intent supports whole files, not the older skill's range selectors or untracked-file admission fields. Keep context relevant to the mission and disclose consequential omissions in `omittedEvidence`; use `knownRisks` for known limitations and uncertainties.
-
-Choose an explicit output directory outside the reviewed repository. The default `torture-runs` is relative to the invocation directory and can be rejected if it lands inside the checkout. Keep the intent outside as well, so creating it does not dirty or change the candidate.
-
-If the packet exceeds its budget, inspect what contributes to it. Reduce unnecessary supporting context, or propose an honestly narrower review boundary. Do not hide material evidence or present a partial review as coverage of the original request.
+Use an explicit output directory outside the review repository. The default `torture-runs` is relative to the invocation directory and may land inside the review repository. A packet over budget calls for less irrelevant context or an honestly narrower mission, never silent omission of material evidence.

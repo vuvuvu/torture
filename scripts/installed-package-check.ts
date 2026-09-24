@@ -122,13 +122,12 @@ try {
   // ../schemas), and the public metadata files. package/package.json is
   // always included by npm; README.md and LICENSE are asserted so a future
   // files-array regression cannot silently drop them.
-  for (const required of ["dist/cli.js", "prompts/critic.md", "schemas/judgment.schema.json", "skills/torture/SKILL.md", "skills/torture/references/intent-preparation.md", "skills/torture/references/results-and-follow-up.md", "package.json", "README.md", "LICENSE"]) {
+  for (const required of ["dist/cli.js", "prompts/critic.md", "schemas/judgment.schema.json", "skills/torture/SKILL.md", "skills/torture/scripts/prepare-review.mjs", "skills/torture/references/intent-preparation.md", "skills/torture/references/results-and-follow-up.md", "package.json", "README.md", "LICENSE"]) {
     assert.ok(entries.includes(required), `tarball must include ${required}`);
   }
 
-  // The npm package ships runtime assets only. Development-only paths —
-  // source, fixtures, tests, scripts, and governance documents — must stay
-  // out of the tarball; most do not belong in the public repository at all.
+  // The npm package ships the consumer skill and runtime assets. Maintainer
+  // files, source, fixtures, tests, and governance documents stay out.
   const forbiddenFiles = new Set(["check.ts", "AGENTS.md"]);
   const forbiddenPrefixes = ["src/", "fixtures/", "tests/", "scripts/", "docs/adr/", "docs/proposals/", "docs/maintainer/"];
   for (const entry of entries) {
@@ -166,6 +165,9 @@ try {
   assert.ok(help.stderr.includes("torture run"), "installed --help must use the torture command name");
 
   const expectedVersion = (JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version: string }).version;
+  const skillText = readFileSync(path.join(installedPackage, "skills", "torture", "SKILL.md"), "utf8");
+  const skillVersion = /^skillVersion:\s*["']?([^"'\s]+)["']?\s*$/m.exec(skillText)?.[1];
+  assert.equal(skillVersion, expectedVersion, "installed skillVersion must match package version");
   const version = runCommand(installedBin, ["--version"], { cwd: consumerDir });
   assert.equal(version.status, 0, `installed --version failed: ${version.stderr}`);
   assert.equal(version.stdout.trim(), expectedVersion, "installed --version must print the package version");

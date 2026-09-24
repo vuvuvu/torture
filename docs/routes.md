@@ -66,7 +66,7 @@ Examples include:
 - invalid packet;
 - invalid or contradictory judgment;
 - missing evidence required to make the decision;
-- unacceptable prepared-workspace state;
+- unacceptable state of the isolated review workspace named in `intent.repo`, not a dirty source workspace;
 - required workspace observation unavailable;
 - source mutation observed across the critic boundary.
 

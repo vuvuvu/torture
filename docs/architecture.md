@@ -2,7 +2,9 @@
 
 TORTURE implements one bounded review cycle for one Git change, one mission, and one evidence set.
 
-The design separates three different jobs:
+The public product includes the bundled `skills/torture` directory. In normal use a coding agent follows that skill to prepare an isolated temporary review repository, then invokes the CLI. The source workspace may contain uncommitted work. The kernel observes the clean review repository, not the user's active source worktree.
+
+The kernel design separates three different jobs:
 
 - a **caller** defines what is being reviewed;
 - a **critic** makes the substantive review judgment;

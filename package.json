@@ -1,7 +1,7 @@
 {
   "name": "torture",
-  "version": "0.1.2",
-  "description": "Evidence-bound review for AI-assisted code changes.",
+  "version": "0.1.3",
+  "description": "Agent-facing evidence-bound code review skill backed by a deterministic CLI.",
   "type": "module",
   "license": "Apache-2.0",
   "repository": {
@@ -33,7 +33,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "check": "npm run typecheck && node check.ts && node scripts/installed-package-check.ts",
+    "check": "npm run typecheck && node check.ts && node tests/prepare-review.ts && node scripts/installed-package-check.ts",
     "check:concurrency": "node tests/artifact-store-concurrency.ts",
     "typecheck": "tsc --noEmit",
     "build:publish": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.publish.json",

@@ -134,6 +134,11 @@ or deletes the workspace. Packets and receipts stay outside the reviewed
 repository. The observation covers Git-visible cleanliness and candidate
 identity at two points only.
 
+Normal skill use prepares that review workspace as a temporary repository.
+The user's source workspace may be dirty; the skill may commit its reproduced
+state only in the temporary repository. The kernel's clean-workspace gate
+does not impose a clean-source precondition.
+
 The design protects the review subject without turning workspace selection and
 lifecycle into kernel responsibilities.
 

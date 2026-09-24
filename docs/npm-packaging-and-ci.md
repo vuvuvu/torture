@@ -40,13 +40,13 @@ without a demonstrated requirement.
 
 ### Package contents are explicit
 
-`package.json#files` is the package allow-list. It should contain only emitted
-JavaScript, runtime schemas and prompts, and public package material needed by
-users. Repository presence is not a reason to ship a file.
+`package.json#files` is the package allow-list. It contains emitted
+JavaScript, runtime schemas and prompts, and the consumer-facing TORTURE skill.
+Repository presence alone is not a reason to ship a file.
 
-Development tests, fixtures, source, local artifacts, receipts, agent files,
-and internal or historical records stay out of the package. Public user
-documentation may ship when it helps package consumers.
+Development tests, fixtures, source, local artifacts, receipts, maintainer
+agent files, and internal or historical records stay out of the package. The
+consumer skill is agent-facing product material and ships in full.
 
 ### Test what users receive
 
@@ -78,12 +78,15 @@ The current package allow-list admits:
 - `dist/`
 - `prompts/`
 - `schemas/`
+- `skills/torture/`
 - `LICENSE`
 
 npm also includes required package metadata and standard public files such as
 `package.json` and `README.md`. The installed-consumer check asserts the
 effective tarball contains the executable, runtime prompt, judgment schema,
-package metadata, README, and license. It also rejects development-only paths.
+the complete consumer skill, package metadata, README, and license. It also
+rejects development-only paths and checks that `skillVersion` matches the
+package version.
 
 Before release, run `npm pack --dry-run` and inspect the effective file list.
 Confirm that:
