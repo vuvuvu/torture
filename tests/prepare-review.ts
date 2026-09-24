@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -100,6 +100,25 @@ try {
   assert.equal(git(source, "ls-files", "--stage"), beforeIndex);
   assert.deepEqual(readFileSync(path.join(source, ".git", "index")), beforeIndexBytes);
   assert.deepEqual(["tracked.txt", "rename-new.txt", "new.txt", "ignored.txt"].map(name => readFileSync(path.join(source, name), "utf8")), beforeFiles);
+
+  // A force-staged ignored path is tracked source, while an untracked
+  // relative symlink must keep its target text in the review candidate.
+  git(source, "add", "-f", "ignored.txt");
+  symlinkSync("new.txt", path.join(source, "new-link.txt"));
+  const beforeSpecialStatus = git(source, "status", "--porcelain", "--untracked-files=all");
+  const beforeSpecialIndex = readFileSync(path.join(source, ".git", "index"));
+  const special = prepare(committed, "--current");
+  assert.equal(git(special.repo, "status", "--porcelain", "--untracked-files=all"), "");
+  assert.equal(readFileSync(path.join(special.repo, "ignored.txt"), "utf8"), "ignored\n");
+  assert.equal(git(special.repo, "ls-files", "ignored.txt"), "ignored.txt");
+  assert.ok(special.includedUntracked.includes("new-link.txt"));
+  assert.equal(readlinkSync(path.join(source, "new-link.txt")), "new.txt");
+  assert.equal(readlinkSync(path.join(special.repo, "new-link.txt")), "new.txt");
+  assert.equal(git(special.repo, "show", `${special.candidate}:new-link.txt`), "new.txt");
+  assert.equal(readFileSync(path.join(special.repo, "new-link.txt"), "utf8"), "untracked\n");
+  assert.equal(git(source, "status", "--porcelain", "--untracked-files=all"), beforeSpecialStatus);
+  assert.equal(git(source, "rev-parse", "HEAD"), beforeHead);
+  assert.deepEqual(readFileSync(path.join(source, ".git", "index")), beforeSpecialIndex);
   console.log("review preparation: PASS (committed and dirty source, temporary clean candidate, source unchanged)");
 } finally {
   rmSync(work, { recursive: true, force: true });

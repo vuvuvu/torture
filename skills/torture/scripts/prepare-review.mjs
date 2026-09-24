@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Prepare one disposable Git review repository. Never run Git mutations in source.
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -50,13 +50,19 @@ try {
   if (args.current) {
     // HEAD-to-worktree captures the final tracked state across both index and worktree.
     const patch = git(source, ['diff', '--binary', '--full-index', 'HEAD', '--']);
-    if (patch.length) git(repo, ['apply', '--binary', '-'], patch);
+    // Stage the patch as well as applying it. This preserves explicitly
+    // tracked additions even when their paths match an ignore rule.
+    if (patch.length) git(repo, ['apply', '--index', '--binary', '-'], patch);
     const untracked = git(source, ['ls-files', '--others', '--exclude-standard', '-z']).toString().split('\0').filter(Boolean);
     for (const relative of untracked) {
       const from = path.join(source, relative);
       const to = path.join(repo, relative);
       mkdirSync(path.dirname(to), { recursive: true });
-      cpSync(from, to, { recursive: true, dereference: false });
+      if (lstatSync(from).isSymbolicLink()) {
+        symlinkSync(readlinkSync(from), to);
+      } else {
+        cpSync(from, to, { recursive: true, dereference: false });
+      }
     }
     includedUntracked = untracked;
     git(repo, ['add', '--all', '--']);
