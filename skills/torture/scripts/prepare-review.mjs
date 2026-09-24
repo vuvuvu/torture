@@ -51,7 +51,7 @@ try {
   if (args.current) {
     // HEAD-to-worktree captures the final tracked state across both index and worktree.
     const patch = git(source, [
-      '-c', 'diff.noprefix=false', 'diff', '--no-ext-diff', '--no-textconv',
+      '-c', 'diff.noprefix=false', 'diff', '--no-ext-diff', '--no-textconv', '--no-color',
       '--src-prefix=a/', '--dst-prefix=b/', '--binary', '--full-index', 'HEAD', '--'
     ]);
     // Stage the patch as well as applying it. This preserves explicitly

@@ -122,6 +122,8 @@ try {
   git(source, "config", "diff.noprefix", "true");
   git(source, "config", "diff.external", "false");
   git(source, "config", "diff.fixture.textconv", "false");
+  git(source, "config", "color.ui", "always");
+  git(source, "config", "color.diff", "always");
   writeFileSync(path.join(source, ".git", "info", "attributes"), "tracked.txt diff=fixture\n");
   const beforeSpecialStatus = git(source, "status", "--porcelain", "--untracked-files=all");
   const beforeSpecialIndex = readFileSync(path.join(source, ".git", "index"));
