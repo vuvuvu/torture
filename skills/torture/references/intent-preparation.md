@@ -6,7 +6,7 @@ The human states the goal. The caller turns it into standalone review intent so 
 
 Inspect the requested source state and actual diff. Choose a full base commit that is an ancestor of the candidate and makes the requested change visible. For current uncommitted work, the source `HEAD` is the base for the working-file delta; an earlier ancestor may be appropriate if the mission also covers earlier commits. Do not default to `HEAD~1`.
 
-Use the bundled script with a temporary parent outside the source repository:
+Use the bundled script with an existing temporary parent outside the source repository:
 
 ```sh
 node /path/to/skills/torture/scripts/prepare-review.mjs --source /absolute/source/repo --base BASE_COMMIT --current

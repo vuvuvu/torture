@@ -37,7 +37,8 @@ const sourceHead = git(source, ['rev-parse', 'HEAD']).toString().trim();
 const originalCandidate = args.current ? sourceHead : git(source, ['rev-parse', '--verify', `${args.candidate}^{commit}`]).toString().trim();
 git(source, ['merge-base', '--is-ancestor', base, originalCandidate]);
 const parent = path.resolve(args['temp-parent'] || tmpdir());
-mkdirSync(parent, { recursive: true });
+// Require an existing parent so a rejected path can never create directories
+// in the source. realpath also resolves symlinked ancestors before the check.
 const realParent = realpathSync(parent);
 if (realParent === source || realParent.startsWith(`${source}${path.sep}`)) throw new Error('temporary parent must be outside the source repository');
 const temp = mkdtempSync(path.join(parent, 'torture-review-'));
@@ -49,7 +50,10 @@ try {
   let includedUntracked = [];
   if (args.current) {
     // HEAD-to-worktree captures the final tracked state across both index and worktree.
-    const patch = git(source, ['diff', '--binary', '--full-index', 'HEAD', '--']);
+    const patch = git(source, [
+      '-c', 'diff.noprefix=false', 'diff', '--no-ext-diff', '--no-textconv',
+      '--src-prefix=a/', '--dst-prefix=b/', '--binary', '--full-index', 'HEAD', '--'
+    ]);
     // Stage the patch as well as applying it. This preserves explicitly
     // tracked additions even when their paths match an ignore rule.
     if (patch.length) git(repo, ['apply', '--index', '--binary', '-'], patch);

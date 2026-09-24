@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,6 +43,20 @@ try {
   const cleanCommitted = prepare(base, "--candidate", committed);
   assert.equal(cleanCommitted.candidate, committed);
   assert.equal(git(cleanCommitted.repo, "status", "--porcelain", "--untracked-files=all"), "");
+
+  // Reject parents inside source before creating any directory, including
+  // an existing parent reached through a symlink outside source.
+  const cleanIndexBytes = readFileSync(path.join(source, ".git", "index"));
+  const forbiddenParent = path.join(source, "must-not-create", "nested");
+  const rejected = spawnSync("node", [script, "--source", source, "--base", base, "--candidate", committed, "--temp-parent", forbiddenParent], { encoding: "utf8" });
+  assert.notEqual(rejected.status, 0);
+  assert.equal(existsSync(path.join(source, "must-not-create")), false);
+  const sourceLink = path.join(work, "source-parent-link");
+  symlinkSync(source, sourceLink);
+  const linkedRejected = spawnSync("node", [script, "--source", source, "--base", base, "--candidate", committed, "--temp-parent", sourceLink], { encoding: "utf8" });
+  assert.notEqual(linkedRejected.status, 0);
+  assert.equal(git(source, "status", "--porcelain", "--untracked-files=all"), "");
+  assert.deepEqual(readFileSync(path.join(source, ".git", "index")), cleanIndexBytes);
 
   // Historical committed candidate while the source contains unrelated dirty work.
   file("tracked.txt", "unrelated dirty state\n");
@@ -105,11 +119,16 @@ try {
   // relative symlink must keep its target text in the review candidate.
   git(source, "add", "-f", "ignored.txt");
   symlinkSync("new.txt", path.join(source, "new-link.txt"));
+  git(source, "config", "diff.noprefix", "true");
+  git(source, "config", "diff.external", "false");
+  git(source, "config", "diff.fixture.textconv", "false");
+  writeFileSync(path.join(source, ".git", "info", "attributes"), "tracked.txt diff=fixture\n");
   const beforeSpecialStatus = git(source, "status", "--porcelain", "--untracked-files=all");
   const beforeSpecialIndex = readFileSync(path.join(source, ".git", "index"));
   const special = prepare(committed, "--current");
   assert.equal(git(special.repo, "status", "--porcelain", "--untracked-files=all"), "");
   assert.equal(readFileSync(path.join(special.repo, "ignored.txt"), "utf8"), "ignored\n");
+  assert.equal(readFileSync(path.join(special.repo, "tracked.txt"), "utf8"), "staged and unstaged\n");
   assert.equal(git(special.repo, "ls-files", "ignored.txt"), "ignored.txt");
   assert.ok(special.includedUntracked.includes("new-link.txt"));
   assert.equal(readlinkSync(path.join(source, "new-link.txt")), "new.txt");
