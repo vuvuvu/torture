@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, readlinkSync, rmSync,
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createGitSnapshotReader } from "../src/adapters/git-snapshot-reader.ts";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const script = path.join(root, "skills/torture/scripts/prepare-review.mjs");
@@ -19,10 +20,10 @@ function command(cwd: string, executable: string, args: string[]): string {
 }
 function git(cwd: string, ...args: string[]): string { return command(cwd, "git", args); }
 function file(relative: string, value: string): void { writeFileSync(path.join(source, relative), value); }
-function prepare(base: string, mode: string, value?: string): { repo: string; candidate: string; temporaryCommit: boolean; includedUntracked: string[] } {
+function prepare(base: string, mode: string, value?: string): { repo: string; candidate: string; prepared: boolean; temporaryCommit: boolean; includedUntracked: string[]; omittedEvidence: string[] } {
   const args = [script, "--source", source, "--base", base, mode];
   if (value) args.push(value);
-  return JSON.parse(command(work, "node", args)) as { repo: string; candidate: string; temporaryCommit: boolean; includedUntracked: string[] };
+  return JSON.parse(command(work, "node", args)) as { repo: string; candidate: string; prepared: boolean; temporaryCommit: boolean; includedUntracked: string[]; omittedEvidence: string[] };
 }
 
 try {
@@ -42,6 +43,8 @@ try {
   const cleanSourceStatus = git(source, "status", "--porcelain", "--untracked-files=all");
   assert.equal(cleanSourceStatus, "");
   const cleanCommitted = prepare(base, "--candidate", committed);
+  assert.equal(cleanCommitted.prepared, true);
+  assert.deepEqual(cleanCommitted.omittedEvidence, []);
   assert.equal(cleanCommitted.candidate, committed);
   assert.equal(git(cleanCommitted.repo, "status", "--porcelain", "--untracked-files=all"), "");
 
@@ -92,6 +95,8 @@ try {
   const beforeIndexBytes = readFileSync(path.join(source, ".git", "index"));
   const beforeFiles = ["tracked.txt", "rename-new.txt", "new.txt", "ignored.txt"].map(name => readFileSync(path.join(source, name), "utf8"));
   const current = prepare(committed, "--current");
+  assert.equal(current.prepared, true);
+  assert.deepEqual(current.omittedEvidence, []);
   assert.equal(current.temporaryCommit, true);
   assert.notEqual(current.candidate, committed);
   assert.deepEqual(current.includedUntracked, ["new.txt"]);
@@ -255,25 +260,111 @@ try {
   git(superRepo, "add", ".gitmodules", "sub");
   git(superRepo, "-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "submodule base");
   const subBase = git(superRepo, "rev-parse", "HEAD");
+  writeFileSync(path.join(superRepo, "sub", "nested-untracked.txt"), "excluded nested content\n");
+  const beforeDirtyOnlyStatus = git(superRepo, "status", "--porcelain", "--untracked-files=all");
+  const beforeDirtyOnlyIndex = readFileSync(path.join(superRepo, ".git", "index"));
+  const dirtyOnlyRun = spawnSync("node", [script, "--source", superRepo, "--base", subBase, "--current"], {
+    cwd: work, encoding: "utf8"
+  });
+  assert.equal(dirtyOnlyRun.status, 0, dirtyOnlyRun.stderr);
+  const dirtyOnly = JSON.parse(dirtyOnlyRun.stdout) as { prepared: boolean; problem: string; candidate?: string; repo?: string; omittedEvidence: string[] };
+  assert.equal(dirtyOnly.prepared, false);
+  assert.equal(dirtyOnly.problem, "no-reviewable-superproject-change");
+  assert.equal(dirtyOnly.candidate, undefined);
+  assert.equal(dirtyOnly.repo, undefined);
+  assert.deepEqual(dirtyOnly.omittedEvidence, ['dirty working state in submodule "sub" is excluded from the superproject candidate']);
+  assert.equal(git(superRepo, "status", "--porcelain", "--untracked-files=all"), beforeDirtyOnlyStatus);
+  assert.deepEqual(readFileSync(path.join(superRepo, ".git", "index")), beforeDirtyOnlyIndex);
+  assert.equal(readFileSync(path.join(superRepo, "sub", "nested-untracked.txt"), "utf8"), "excluded nested content\n");
+  rmSync(path.join(superRepo, "sub", "nested-untracked.txt"));
   git(path.join(superRepo, "sub"), "checkout", "-q", subTwo);
-  writeFileSync(path.join(superRepo, "ordinary.txt"), "after\n");
-  git(superRepo, "config", "diff.ignoreSubmodules", "all");
   git(superRepo, "config", "diff.submodule", "log");
+  const subHome = path.join(work, "sub-home");
+  mkdirSync(subHome);
+  writeFileSync(path.join(subHome, ".gitconfig"), "[diff]\n\tignoreSubmodules = all\n");
+  const subBranch = git(superRepo, "symbolic-ref", "--short", "HEAD");
   const beforeSubStatus = git(superRepo, "status", "--porcelain", "--untracked-files=all");
   const beforeSubIndex = readFileSync(path.join(superRepo, ".git", "index"));
+  const subOnlyRun = spawnSync("node", [script, "--source", superRepo, "--base", subBase, "--current"], {
+    cwd: work, encoding: "utf8", env: { ...process.env, HOME: subHome }
+  });
+  assert.equal(subOnlyRun.status, 0, subOnlyRun.stderr);
+  const subOnly = JSON.parse(subOnlyRun.stdout) as { repo: string; candidate: string };
+  assert.ok(git(subOnly.repo, "ls-tree", subOnly.candidate, "sub").includes(subTwo));
+  assert.equal(readFileSync(path.join(subOnly.repo, "ordinary.txt"), "utf8"), "before\n");
+  assert.equal(git(subOnly.repo, "diff", "--name-only", subBase, subOnly.candidate), "sub");
+  assert.equal(git(subOnly.repo, "rev-list", "--parents", "-n", "1", subOnly.candidate), `${subOnly.candidate} ${subBase}`);
+  assert.equal(git(subOnly.repo, "status", "--porcelain", "--untracked-files=all"), "");
+  git(subOnly.repo, "config", "diff.ignoreSubmodules", "all");
+  git(subOnly.repo, "config", "diff.submodule", "log");
+  const subEvidence = createGitSnapshotReader().readEvidence({
+    repo: subOnly.repo, base: subBase, candidate: subOnly.candidate,
+    checks: [{ command: "test -f ordinary.txt" }], supportingFiles: []
+  });
+  assert.equal(subEvidence.ok, true, JSON.stringify(subEvidence));
+  if (subEvidence.ok) {
+    assert.deepEqual(subEvidence.evidence.changedFiles, ["sub"]);
+    assert.match(subEvidence.evidence.diff, /Subproject commit/);
+    assert.match(subEvidence.evidence.diffStat, /sub/);
+    assert.doesNotMatch(subEvidence.evidence.diff, /Submodule sub [0-9a-f]+\.\.[0-9a-f]+:/);
+  }
+  assert.equal(git(superRepo, "symbolic-ref", "--short", "HEAD"), subBranch);
+  assert.equal(git(superRepo, "status", "--porcelain", "--untracked-files=all"), beforeSubStatus);
+  assert.equal(git(superRepo, "rev-parse", "HEAD"), subBase);
+  assert.deepEqual(readFileSync(path.join(superRepo, ".git", "index")), beforeSubIndex);
+  writeFileSync(path.join(superRepo, "ordinary.txt"), "after\n");
   const subResult = JSON.parse(command(work, "node", [script, "--source", superRepo, "--base", subBase, "--current"])) as { repo: string; candidate: string };
   assert.equal(readFileSync(path.join(subResult.repo, "ordinary.txt"), "utf8"), "after\n");
   assert.ok(git(subResult.repo, "ls-tree", subResult.candidate, "sub").includes(subTwo));
   assert.equal(git(subResult.repo, "status", "--porcelain", "--untracked-files=all"), "");
-  assert.equal(git(superRepo, "status", "--porcelain", "--untracked-files=all"), beforeSubStatus);
   assert.equal(git(superRepo, "rev-parse", "HEAD"), subBase);
   assert.deepEqual(readFileSync(path.join(superRepo, ".git", "index")), beforeSubIndex);
   writeFileSync(path.join(superRepo, "sub", "sub.txt"), "dirty nested content\n");
-  const dirtySub = spawnSync("node", [script, "--source", superRepo, "--base", subBase, "--current"], { cwd: work, encoding: "utf8" });
-  assert.notEqual(dirtySub.status, 0);
-  assert.match(dirtySub.stderr, /submodule has uncommitted work/);
+  const beforeDirtySubStatus = git(superRepo, "status", "--porcelain", "--untracked-files=all");
+  const dirtySub = spawnSync("node", [script, "--source", superRepo, "--base", subBase, "--current"], {
+    cwd: work, encoding: "utf8", env: { ...process.env, HOME: subHome }
+  });
+  assert.equal(dirtySub.status, 0, dirtySub.stderr);
+  const dirtySubResult = JSON.parse(dirtySub.stdout) as { repo: string; candidate: string; omittedEvidence: string[] };
+  assert.deepEqual(dirtySubResult.omittedEvidence, ['dirty working state in submodule "sub" is excluded from the superproject candidate']);
+  assert.ok(git(dirtySubResult.repo, "ls-tree", dirtySubResult.candidate, "sub").includes(subTwo));
+  assert.equal(git(dirtySubResult.repo, "status", "--porcelain", "--untracked-files=all"), "");
   assert.equal(git(superRepo, "rev-parse", "HEAD"), subBase);
+  assert.equal(git(superRepo, "status", "--porcelain", "--untracked-files=all"), beforeDirtySubStatus);
   assert.deepEqual(readFileSync(path.join(superRepo, ".git", "index")), beforeSubIndex);
+  assert.equal(readFileSync(path.join(superRepo, "sub", "sub.txt"), "utf8"), "dirty nested content\n");
+
+  const replacementSource = path.join(work, "gitlink-replacement");
+  mkdirSync(replacementSource);
+  git(replacementSource, "init", "-q");
+  writeFileSync(path.join(replacementSource, "base.txt"), "base\n");
+  git(replacementSource, "add", "base.txt");
+  git(replacementSource, "-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "seed");
+  const seed = git(replacementSource, "rev-parse", "HEAD");
+  git(replacementSource, "update-index", "--add", "--cacheinfo", `160000,${seed},sub`);
+  git(replacementSource, "-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "gitlink base");
+  const replacementBase = git(replacementSource, "rev-parse", "HEAD");
+  const replacementBranch = git(replacementSource, "symbolic-ref", "--short", "HEAD");
+  const replacementIndex = readFileSync(path.join(replacementSource, ".git", "index"));
+  const replacementContent = "ordinary file\n";
+  writeFileSync(path.join(replacementSource, "sub"), replacementContent);
+  const replacementStatus = git(replacementSource, "status", "--porcelain", "--untracked-files=all");
+  assert.match(replacementStatus, /T sub/);
+  const replacement = JSON.parse(command(work, "node", [script, "--source", replacementSource, "--base", replacementBase, "--current"])) as { repo: string; candidate: string; prepared: boolean; omittedEvidence: string[] };
+  const fileBlob = git(replacementSource, "hash-object", "sub");
+  assert.equal(replacement.prepared, true);
+  assert.deepEqual(replacement.omittedEvidence, []);
+  assert.equal(readFileSync(path.join(replacement.repo, "sub"), "utf8"), replacementContent);
+  assert.equal(git(replacement.repo, "ls-tree", replacement.candidate, "sub"), `100644 blob ${fileBlob}\tsub`);
+  assert.equal(git(replacement.repo, "ls-tree", replacement.candidate), `${git(replacementSource, "ls-tree", replacementBase, "base.txt")}\n100644 blob ${fileBlob}\tsub`);
+  assert.equal(git(replacement.repo, "rev-parse", `${replacement.candidate}^{tree}`), git(replacement.repo, "write-tree"));
+  assert.notEqual(git(replacement.repo, "rev-parse", `${replacement.candidate}^{tree}`), git(replacement.repo, "rev-parse", `${replacementBase}^{tree}`));
+  assert.equal(git(replacement.repo, "status", "--porcelain", "--untracked-files=all"), "");
+  assert.equal(git(replacementSource, "rev-parse", "HEAD"), replacementBase);
+  assert.equal(git(replacementSource, "symbolic-ref", "--short", "HEAD"), replacementBranch);
+  assert.deepEqual(readFileSync(path.join(replacementSource, ".git", "index")), replacementIndex);
+  assert.equal(git(replacementSource, "status", "--porcelain", "--untracked-files=all"), replacementStatus);
+  assert.equal(readFileSync(path.join(replacementSource, "sub"), "utf8"), replacementContent);
   console.log("review preparation: PASS (committed and dirty source, temporary clean candidate, source unchanged)");
 } finally {
   rmSync(work, { recursive: true, force: true });

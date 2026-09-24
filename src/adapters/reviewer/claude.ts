@@ -85,10 +85,10 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
       const authJson = tryParseJson(auth.stdout);
       if (authJson.ok && isPlainObject(authJson.value) && typeof authJson.value.loggedIn === "boolean") {
         authenticated = authJson.value.loggedIn;
-      } else if (/logged in/i.test(authText)) {
-        authenticated = true;
       } else if (/not logged in/i.test(authText)) {
         authenticated = false;
+      } else if (/logged in/i.test(authText)) {
+        authenticated = true;
       }
       const warnings: string[] = [];
       const errors: string[] = [];

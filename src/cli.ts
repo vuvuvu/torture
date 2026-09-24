@@ -72,7 +72,9 @@ function parseFlags(args: string[]): RunFlags | null {
         break;
       }
       case "--reviewer-timeout-ms": {
-        const value = Number.parseInt(args[index + 1] ?? "", 10);
+        const raw = args[index + 1] ?? "";
+        if (!/^\d+$/.test(raw)) return null;
+        const value = Number(raw);
         if (!Number.isSafeInteger(value) || value <= 0) return null;
         flags.reviewerTimeoutMs = value;
         index += 1;

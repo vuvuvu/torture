@@ -53,25 +53,30 @@ try {
   git(repo, ['checkout', '--quiet', '--detach', originalCandidate]);
   let candidate = originalCandidate;
   let includedUntracked = [];
+  const omittedEvidence = [];
+  let noReviewableSuperprojectChange = false;
   if (args.current) {
-    const expectedSubmodules = new Map();
+    const expectedFinalGitlinks = new Map();
     for (const entry of git(source, ['ls-files', '--stage', '-z']).toString().split('\0').filter(Boolean)) {
       const match = /^160000 ([0-9a-f]{40,64}) 0\t([\s\S]+)$/.exec(entry);
       if (!match) continue;
       const [, indexCommit, relative] = match;
       const subRepo = path.join(source, relative);
+      // The index identifies possible gitlinks, but the working path may now
+      // be a file, symlink, or deletion. The patch supplies that final entry.
+      if (!lstatSync(subRepo, { throwIfNoEntry: false })?.isDirectory()) continue;
       let expected = indexCommit;
       if (existsSync(path.join(subRepo, '.git'))) {
-        const nestedStatus = git(subRepo, ['status', '--porcelain', '--untracked-files=all']).toString();
-        if (nestedStatus) throw new Error(`submodule has uncommitted work that cannot be represented: ${relative}`);
         expected = git(subRepo, ['rev-parse', 'HEAD']).toString().trim();
+        const nestedStatus = git(subRepo, ['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none']).toString();
+        if (nestedStatus) omittedEvidence.push(`dirty working state in submodule ${JSON.stringify(relative)} is excluded from the superproject candidate`);
       }
-      expectedSubmodules.set(relative, expected);
+      expectedFinalGitlinks.set(relative, expected);
     }
     // HEAD-to-worktree captures the final tracked state across both index and worktree.
     const patch = git(source, [
       '-c', 'diff.noprefix=false', 'diff', '--no-ext-diff', '--no-textconv', '--no-color',
-      '--src-prefix=a/', '--dst-prefix=b/', '--ignore-submodules=none', '--submodule=short',
+      '--src-prefix=a/', '--dst-prefix=b/', '--ignore-submodules=dirty', '--submodule=short',
       '--unified=3', '--output-indicator-new=+', '--output-indicator-old=-', '--output-indicator-context= ',
       '--binary', '--full-index', 'HEAD', '--'
     ]);
@@ -96,26 +101,37 @@ try {
       git(repo, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'],
         Buffer.from(`${untracked.join('\0')}\0`));
     }
-    const staged = spawnSync('git', ['diff', '--cached', '--quiet'], { cwd: repo, env: gitEnv });
-    if (staged.status === 0) throw new Error('current source state has no reviewable change from HEAD; select a committed candidate');
-    if (staged.status !== 1) throw new Error('could not inspect temporary candidate diff');
-    git(repo, ['-c', 'user.name=TORTURE review', '-c', 'user.email=review@localhost', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Temporary TORTURE review candidate']);
-    candidate = git(repo, ['rev-parse', 'HEAD']).toString().trim();
-    const candidatePaths = new Set(git(repo, ['ls-tree', '-r', '--name-only', '-z', candidate]).toString().split('\0').filter(Boolean));
-    for (const relative of untracked) {
-      if (!candidatePaths.has(relative)) throw new Error(`source-selected untracked path missing from candidate: ${relative}`);
-    }
-    for (const [relative, expected] of expectedSubmodules) {
-      const treeLine = git(repo, ['ls-tree', candidate, '--', relative]).toString().trim();
-      const actual = /^160000 commit ([0-9a-f]{40,64})\t/.exec(treeLine)?.[1];
-      if (actual !== expected) throw new Error(`submodule state cannot be represented in candidate: ${relative}`);
+    const tree = git(repo, ['write-tree']).toString().trim();
+    const originalTree = git(repo, ['rev-parse', `${originalCandidate}^{tree}`]).toString().trim();
+    if (tree === originalTree) {
+      if (!omittedEvidence.length) throw new Error('current source state has no reviewable change from HEAD; select a committed candidate');
+      noReviewableSuperprojectChange = true;
+    } else {
+      candidate = git(repo, [
+        '-c', 'user.name=TORTURE review', '-c', 'user.email=review@localhost', '-c', 'commit.gpgsign=false',
+        'commit-tree', tree, '-p', originalCandidate, '-m', 'Temporary TORTURE review candidate'
+      ]).toString().trim();
+      git(repo, ['update-ref', 'HEAD', candidate, originalCandidate]);
+      if (git(repo, ['rev-parse', `${candidate}^{tree}`]).toString().trim() !== tree) throw new Error('temporary candidate tree differs from prepared index');
+      const candidatePaths = new Set(git(repo, ['ls-tree', '-r', '--name-only', '-z', candidate]).toString().split('\0').filter(Boolean));
+      for (const relative of untracked) {
+        if (!candidatePaths.has(relative)) throw new Error(`source-selected untracked path missing from candidate: ${relative}`);
+      }
+      for (const [relative, expected] of expectedFinalGitlinks) {
+        const treeLine = git(repo, ['ls-tree', candidate, '--', relative]).toString().trim();
+        const actual = /^160000 commit ([0-9a-f]{40,64})\t/.exec(treeLine)?.[1];
+        if (actual !== expected) throw new Error(`submodule state cannot be represented in candidate: ${relative}`);
+      }
     }
   }
   const status = git(repo, ['status', '--porcelain', '--untracked-files=all']).toString();
   if (status) throw new Error(`temporary review repository is not clean: ${status}`);
   if (git(repo, ['rev-parse', 'HEAD']).toString().trim() !== candidate) throw new Error('temporary review HEAD differs from candidate');
-  const result = { source, repo, temp, base, candidate, originalCandidate, temporaryCommit: Boolean(args.current), includedUntracked };
-  writeFileSync(path.join(temp, 'preparation.json'), `${JSON.stringify(result, null, 2)}\n`);
+  const result = noReviewableSuperprojectChange
+    ? { source, base, originalCandidate, prepared: false, problem: 'no-reviewable-superproject-change', omittedEvidence }
+    : { source, repo, temp, base, candidate, originalCandidate, prepared: true, temporaryCommit: Boolean(args.current), includedUntracked, omittedEvidence };
+  if (noReviewableSuperprojectChange) rmSync(temp, { recursive: true, force: true });
+  else writeFileSync(path.join(temp, 'preparation.json'), `${JSON.stringify(result, null, 2)}\n`);
   process.stdout.write(`${JSON.stringify(result)}\n`);
 } catch (error) {
   rmSync(temp, { recursive: true, force: true });

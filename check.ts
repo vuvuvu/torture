@@ -20,7 +20,7 @@ import { createFsArtifactStore, readJsonFile } from "./src/adapters/fs-artifact-
 import { createRuntimeFactory, resolveReviewer } from "./src/adapters/reviewer/resolve.ts";
 import { spawnDetached } from "./src/adapters/reviewer/shared.ts";
 import { buildRunCommandOutput } from "./src/cli-output.ts";
-import { runCycle } from "./src/run.ts";
+import { resolveReviewerTimeoutMs, runCycle } from "./src/run.ts";
 import { verifyReceipt } from "./src/verify.ts";
 import type { CriticRequest, ReviewerRuntimePort, RuntimeInvocationResult } from "./src/ports/reviewer-runtime.ts";
 import type { ArtifactStorePort } from "./src/ports/artifact-store.ts";
@@ -48,7 +48,8 @@ const KNOWN_KINDS = new Set([
   "review-cycle-scenario",
   "memory-store-cycle-scenario",
   "verify-scenario",
-  "resolver-scenario"
+  "resolver-scenario",
+  "reviewer-timeout-input"
 ]);
 
 for (const check of plan.checks) {
@@ -1581,8 +1582,40 @@ function runResolverScenario(): void {
     } finally {
       rmSync(unauthDir, { recursive: true, force: true });
     }
+
+    const unauthClaudeDir = mkdtempSync(path.join(tmpdir(), "torture-bins4-"));
+    try {
+      const unauthClaude = [
+        "#!/bin/sh",
+        'case "$1" in',
+        "  --version) echo '1.0.0 (Claude Code)' ;;",
+        "  auth) shift; if [ \"$1\" = \"status\" ]; then echo 'Not logged in' >&2; exit 1; fi ;;",
+        "esac"
+      ].join("\n");
+      writeFileSync(path.join(unauthClaudeDir, "claude"), `${unauthClaude}\n`);
+      chmodSync(path.join(unauthClaudeDir, "claude"), 0o755);
+      const unauthenticated = resolveReviewer({ preference: "claude", pathEnv: unauthClaudeDir });
+      assert.ok(!unauthenticated.ok, "Claude text saying Not logged in must not be admitted");
+      assert.equal(unauthenticated.probes[0]?.authenticated, false);
+      assert.equal(unauthenticated.probes[0]?.admitted, false);
+    } finally {
+      rmSync(unauthClaudeDir, { recursive: true, force: true });
+    }
   } finally {
     rmSync(binDir, { recursive: true, force: true });
+  }
+}
+
+function runReviewerTimeoutInputScenario(): void {
+  assert.equal(resolveReviewerTimeoutMs({}), 1800000);
+  assert.equal(resolveReviewerTimeoutMs({ TORTURE_REVIEWER_TIMEOUT_MS: "1500" }), 1500);
+  for (const raw of ["0", "-1", "1ms", "1.5", "1e3", " 1", "9007199254740992"]) {
+    assert.equal(resolveReviewerTimeoutMs({ TORTURE_REVIEWER_TIMEOUT_MS: raw }), null, `env timeout ${raw}`);
+    const cli = spawnSync(process.execPath, [path.join(root, "src", "cli.ts"), "run", "--intent", "unused.json", "--reviewer-timeout-ms", raw], {
+      cwd: root,
+      encoding: "utf8"
+    });
+    assert.equal(cli.status, 64, `CLI timeout ${raw}: ${cli.stderr}`);
   }
 }
 
@@ -1832,7 +1865,8 @@ const handlers: Record<string, (fixture?: any) => void> = {
   "review-cycle-scenario": () => runReviewCycleScenario(),
   "memory-store-cycle-scenario": () => runMemoryStoreCycleScenario(),
   "verify-scenario": () => runVerifyScenario(),
-  "resolver-scenario": () => runResolverScenario()
+  "resolver-scenario": () => runResolverScenario(),
+  "reviewer-timeout-input": () => runReviewerTimeoutInputScenario()
 };
 
 let passed = 0;

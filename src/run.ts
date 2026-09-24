@@ -43,7 +43,10 @@ export function resolveReviewerTimeoutMs(env: NodeJS.ProcessEnv = process.env): 
   if (raw === undefined || raw === "") {
     return DEFAULT_REVIEWER_TIMEOUT_MS;
   }
-  const parsed = Number.parseInt(raw, 10);
+  if (!/^\d+$/.test(raw)) {
+    return null;
+  }
+  const parsed = Number(raw);
   if (!Number.isSafeInteger(parsed) || parsed <= 0) {
     return null;
   }

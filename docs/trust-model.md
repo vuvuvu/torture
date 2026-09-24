@@ -33,9 +33,9 @@ The worker's summary or private reasoning is not itself review evidence.
 
 ### Critic
 
-The critic receives the prepared packet and makes the substantive review judgment.
+The critic receives the prepared packet and tries to find a material reason in the admitted evidence why the stated claims should fail. It tests claims against contradictions, defects, unsafe assumptions, omissions, overstatements, and material evidence gaps. A claim that survives this attempt is not proved correct.
 
-The critic is not limited to checking literal worker assertions one by one. It can surface a material problem visible in the supplied evidence when that problem affects the stated mission or makes the worker's account materially incomplete.
+The critic is not limited to checking literal worker assertions one by one. It can surface a material problem visible in the supplied evidence when that problem affects the stated mission or makes the worker's account materially incomplete. Unsupported means the packet does not establish a claim; it does not mean the claim is false. The critic reports observed defects separately and cannot fill gaps with outside context.
 
 The critic is invoked fresh and configured as non-editing by the selected reviewer adapter.
 

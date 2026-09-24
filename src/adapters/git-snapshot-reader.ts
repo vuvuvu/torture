@@ -67,9 +67,12 @@ export function createGitSnapshotReader(): SnapshotReaderPort {
       if (!range.ok) {
         return { ok: false, problem: "invalid-range", detail: JSON.stringify(range.problems) };
       }
-      const changed = runGit(["diff", "--name-only", request.base, request.candidate], repoPath);
-      const diff = runGit(["diff", request.base, request.candidate], repoPath);
-      const diffStat = runGit(["diff", "--stat", request.base, request.candidate], repoPath);
+      // Read the superproject gitlink transition regardless of ambient
+      // diff.ignoreSubmodules or diff.submodule configuration.
+      const submoduleDiff = ["--ignore-submodules=none", "--submodule=short"];
+      const changed = runGit(["diff", ...submoduleDiff, "--name-only", request.base, request.candidate], repoPath);
+      const diff = runGit(["diff", ...submoduleDiff, request.base, request.candidate], repoPath);
+      const diffStat = runGit(["diff", ...submoduleDiff, "--stat", request.base, request.candidate], repoPath);
       if (changed.exitStatus !== 0 || diff.exitStatus !== 0 || diffStat.exitStatus !== 0) {
         return { ok: false, problem: "diff-capture-failed" };
       }
