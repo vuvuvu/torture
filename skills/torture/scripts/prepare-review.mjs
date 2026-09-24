@@ -74,12 +74,21 @@ try {
       }
     }
     includedUntracked = untracked;
-    git(repo, ['add', '--all', '--']);
+    if (untracked.length) {
+      // Source decides which paths are untracked and admissible. Clone-side
+      // ignore rules may differ, so force-stage exactly those selected paths.
+      git(repo, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'],
+        Buffer.from(`${untracked.join('\0')}\0`));
+    }
     const staged = spawnSync('git', ['diff', '--cached', '--quiet'], { cwd: repo, env: gitEnv });
     if (staged.status === 0) throw new Error('current source state has no reviewable change from HEAD; select a committed candidate');
     if (staged.status !== 1) throw new Error('could not inspect temporary candidate diff');
     git(repo, ['-c', 'user.name=TORTURE review', '-c', 'user.email=review@localhost', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Temporary TORTURE review candidate']);
     candidate = git(repo, ['rev-parse', 'HEAD']).toString().trim();
+    const candidatePaths = new Set(git(repo, ['ls-tree', '-r', '--name-only', '-z', candidate]).toString().split('\0').filter(Boolean));
+    for (const relative of untracked) {
+      if (!candidatePaths.has(relative)) throw new Error(`source-selected untracked path missing from candidate: ${relative}`);
+    }
   }
   const status = git(repo, ['status', '--porcelain', '--untracked-files=all']).toString();
   if (status) throw new Error(`temporary review repository is not clean: ${status}`);

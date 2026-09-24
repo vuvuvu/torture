@@ -141,6 +141,38 @@ try {
   assert.equal(git(source, "rev-parse", "HEAD"), beforeHead);
   assert.deepEqual(readFileSync(path.join(source, ".git", "index")), beforeSpecialIndex);
 
+  // Source-local ignore configuration admits new.txt, while the clone falls
+  // back to a global rule that ignores it. Source selection must win.
+  const fakeHome = path.join(work, "fake-home");
+  mkdirSync(fakeHome);
+  const globalIgnore = path.join(fakeHome, "global-ignore");
+  writeFileSync(globalIgnore, "new.txt\n");
+  writeFileSync(path.join(fakeHome, ".gitconfig"), `[core]\n\texcludesfile = ${globalIgnore}\n`);
+  git(source, "config", "core.excludesFile", "/dev/null");
+  const sourceSelection = spawnSync("git", ["ls-files", "--others", "--exclude-standard"], {
+    cwd: source, encoding: "utf8", env: { ...process.env, HOME: fakeHome }
+  });
+  assert.equal(sourceSelection.status, 0, sourceSelection.stderr);
+  assert.ok(sourceSelection.stdout.split("\n").includes("new.txt"));
+  const beforeIgnoreStatus = git(source, "status", "--porcelain", "--untracked-files=all");
+  const beforeIgnoreIndex = readFileSync(path.join(source, ".git", "index"));
+  const differingIgnore = spawnSync("node", [script, "--source", source, "--base", committed, "--current"], {
+    cwd: work, encoding: "utf8", env: { ...process.env, HOME: fakeHome }
+  });
+  assert.equal(differingIgnore.status, 0, differingIgnore.stderr);
+  const ignoreCandidate = JSON.parse(differingIgnore.stdout) as { repo: string; includedUntracked: string[] };
+  const cloneIgnore = spawnSync("git", ["check-ignore", "--no-index", "new.txt"], {
+    cwd: ignoreCandidate.repo, encoding: "utf8", env: { ...process.env, HOME: fakeHome }
+  });
+  assert.equal(cloneIgnore.status, 0, cloneIgnore.stderr);
+  assert.ok(ignoreCandidate.includedUntracked.includes("new.txt"));
+  assert.equal(readFileSync(path.join(ignoreCandidate.repo, "new.txt"), "utf8"), "untracked\n");
+  assert.equal(git(ignoreCandidate.repo, "ls-files", "new.txt"), "new.txt");
+  assert.equal(git(ignoreCandidate.repo, "status", "--porcelain", "--untracked-files=all"), "");
+  assert.equal(git(source, "status", "--porcelain", "--untracked-files=all"), beforeIgnoreStatus);
+  assert.deepEqual(readFileSync(path.join(source, ".git", "index")), beforeIgnoreIndex);
+  assert.equal(git(source, "rev-parse", "HEAD"), beforeHead);
+
   const sourceBranch = git(source, "symbolic-ref", "--short", "HEAD");
   const hostile = spawnSync("node", [script, "--source", source, "--base", committed, "--current"], {
     cwd: work, encoding: "utf8",
