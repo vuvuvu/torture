@@ -72,6 +72,7 @@ try {
     const patch = git(source, [
       '-c', 'diff.noprefix=false', 'diff', '--no-ext-diff', '--no-textconv', '--no-color',
       '--src-prefix=a/', '--dst-prefix=b/', '--ignore-submodules=none', '--submodule=short',
+      '--unified=3', '--output-indicator-new=+', '--output-indicator-old=-', '--output-indicator-context= ',
       '--binary', '--full-index', 'HEAD', '--'
     ]);
     // Stage the patch as well as applying it. This preserves explicitly

@@ -29,9 +29,10 @@ try {
   git(source, "init", "-q");
   file(".gitignore", "ignored.txt\n");
   file("tracked.txt", "base\n");
+  file("middle.txt", "line1\nline2\nline3\nline4\nline5\n");
   file("delete.txt", "delete me\n");
   file("rename-old.txt", "rename me\n");
-  git(source, "add", ".gitignore", "tracked.txt", "delete.txt", "rename-old.txt");
+  git(source, "add", ".gitignore", "tracked.txt", "middle.txt", "delete.txt", "rename-old.txt");
   git(source, "-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "base");
   const base = git(source, "rev-parse", "HEAD");
   file("committed.txt", "committed state\n");
@@ -80,6 +81,7 @@ try {
   file("tracked.txt", "staged\n");
   git(source, "add", "tracked.txt");
   file("tracked.txt", "staged and unstaged\n");
+  file("middle.txt", "line1\nline2\nchanged\nline4\nline5\n");
   git(source, "rm", "-q", "delete.txt");
   git(source, "mv", "rename-old.txt", "rename-new.txt");
   file("new.txt", "untracked\n");
@@ -124,6 +126,10 @@ try {
   git(source, "config", "diff.fixture.textconv", "false");
   git(source, "config", "color.ui", "always");
   git(source, "config", "color.diff", "always");
+  git(source, "config", "diff.context", "0");
+  git(source, "config", "diff.outputIndicatorNew", ">");
+  git(source, "config", "diff.outputIndicatorOld", "<");
+  git(source, "config", "diff.outputIndicatorContext", "_");
   writeFileSync(path.join(source, ".git", "info", "attributes"), "tracked.txt diff=fixture\n");
   const beforeSpecialStatus = git(source, "status", "--porcelain", "--untracked-files=all");
   const beforeSpecialIndex = readFileSync(path.join(source, ".git", "index"));
@@ -131,6 +137,7 @@ try {
   assert.equal(git(special.repo, "status", "--porcelain", "--untracked-files=all"), "");
   assert.equal(readFileSync(path.join(special.repo, "ignored.txt"), "utf8"), "ignored\n");
   assert.equal(readFileSync(path.join(special.repo, "tracked.txt"), "utf8"), "staged and unstaged\n");
+  assert.equal(readFileSync(path.join(special.repo, "middle.txt"), "utf8"), "line1\nline2\nchanged\nline4\nline5\n");
   assert.equal(git(special.repo, "ls-files", "ignored.txt"), "ignored.txt");
   assert.ok(special.includedUntracked.includes("new-link.txt"));
   assert.equal(readlinkSync(path.join(source, "new-link.txt")), "new.txt");
@@ -195,6 +202,7 @@ try {
   assert.equal(git(source, "status", "--porcelain", "--untracked-files=all"), beforeSpecialStatus);
   assert.deepEqual(readFileSync(path.join(source, ".git", "index")), beforeSpecialIndex);
   assert.equal(readFileSync(path.join(source, "tracked.txt"), "utf8"), "staged and unstaged\n");
+  assert.equal(readFileSync(path.join(source, "middle.txt"), "utf8"), "line1\nline2\nchanged\nline4\nline5\n");
 
   const subOrigin = path.join(work, "sub-origin");
   mkdirSync(subOrigin);
