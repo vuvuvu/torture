@@ -140,6 +140,29 @@ try {
   assert.equal(git(source, "status", "--porcelain", "--untracked-files=all"), beforeSpecialStatus);
   assert.equal(git(source, "rev-parse", "HEAD"), beforeHead);
   assert.deepEqual(readFileSync(path.join(source, ".git", "index")), beforeSpecialIndex);
+
+  const sourceBranch = git(source, "symbolic-ref", "--short", "HEAD");
+  const hostile = spawnSync("node", [script, "--source", source, "--base", committed, "--current"], {
+    cwd: work, encoding: "utf8",
+    env: {
+      ...process.env,
+      GIT_DIR: path.join(source, ".git"),
+      GIT_WORK_TREE: source,
+      GIT_INDEX_FILE: path.join(source, ".git", "index")
+    }
+  });
+  assert.equal(hostile.status, 0, hostile.stderr);
+  const hostileCandidate = JSON.parse(hostile.stdout) as { repo: string; candidate: string };
+  assert.notEqual(hostileCandidate.repo, source);
+  assert.equal(git(hostileCandidate.repo, "status", "--porcelain", "--untracked-files=all"), "");
+  assert.equal(git(hostileCandidate.repo, "rev-parse", "HEAD"), hostileCandidate.candidate);
+  assert.equal(readFileSync(path.join(hostileCandidate.repo, "ignored.txt"), "utf8"), "ignored\n");
+  assert.equal(readlinkSync(path.join(hostileCandidate.repo, "new-link.txt")), "new.txt");
+  assert.equal(git(source, "symbolic-ref", "--short", "HEAD"), sourceBranch);
+  assert.equal(git(source, "rev-parse", "HEAD"), beforeHead);
+  assert.equal(git(source, "status", "--porcelain", "--untracked-files=all"), beforeSpecialStatus);
+  assert.deepEqual(readFileSync(path.join(source, ".git", "index")), beforeSpecialIndex);
+  assert.equal(readFileSync(path.join(source, "tracked.txt"), "utf8"), "staged and unstaged\n");
   console.log("review preparation: PASS (committed and dirty source, temporary clean candidate, source unchanged)");
 } finally {
   rmSync(work, { recursive: true, force: true });

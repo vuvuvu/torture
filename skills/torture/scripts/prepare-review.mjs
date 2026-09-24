@@ -5,10 +5,15 @@ import { cpSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, realpathSync, 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+// Repository and index selectors inherited from the caller must never retarget
+// clone mutations or even the source observations.
+const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+gitEnv.GIT_OPTIONAL_LOCKS = '0';
+
 function git(cwd, args, input) {
   const result = spawnSync('git', args, {
     cwd, input, encoding: null, maxBuffer: 128 * 1024 * 1024,
-    env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }
+    env: gitEnv
   });
   if (result.error || result.status !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr?.toString() || result.error}`);
   return result.stdout;
@@ -70,7 +75,7 @@ try {
     }
     includedUntracked = untracked;
     git(repo, ['add', '--all', '--']);
-    const staged = spawnSync('git', ['diff', '--cached', '--quiet'], { cwd: repo });
+    const staged = spawnSync('git', ['diff', '--cached', '--quiet'], { cwd: repo, env: gitEnv });
     if (staged.status === 0) throw new Error('current source state has no reviewable change from HEAD; select a committed candidate');
     if (staged.status !== 1) throw new Error('could not inspect temporary candidate diff');
     git(repo, ['-c', 'user.name=TORTURE review', '-c', 'user.email=review@localhost', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Temporary TORTURE review candidate']);
