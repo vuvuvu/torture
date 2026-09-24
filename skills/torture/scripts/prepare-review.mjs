@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Prepare one disposable Git review repository. Never run Git mutations in source.
 import { spawnSync } from 'node:child_process';
-import { cpSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -54,10 +54,25 @@ try {
   let candidate = originalCandidate;
   let includedUntracked = [];
   if (args.current) {
+    const expectedSubmodules = new Map();
+    for (const entry of git(source, ['ls-files', '--stage', '-z']).toString().split('\0').filter(Boolean)) {
+      const match = /^160000 ([0-9a-f]{40,64}) 0\t([\s\S]+)$/.exec(entry);
+      if (!match) continue;
+      const [, indexCommit, relative] = match;
+      const subRepo = path.join(source, relative);
+      let expected = indexCommit;
+      if (existsSync(path.join(subRepo, '.git'))) {
+        const nestedStatus = git(subRepo, ['status', '--porcelain', '--untracked-files=all']).toString();
+        if (nestedStatus) throw new Error(`submodule has uncommitted work that cannot be represented: ${relative}`);
+        expected = git(subRepo, ['rev-parse', 'HEAD']).toString().trim();
+      }
+      expectedSubmodules.set(relative, expected);
+    }
     // HEAD-to-worktree captures the final tracked state across both index and worktree.
     const patch = git(source, [
       '-c', 'diff.noprefix=false', 'diff', '--no-ext-diff', '--no-textconv', '--no-color',
-      '--src-prefix=a/', '--dst-prefix=b/', '--binary', '--full-index', 'HEAD', '--'
+      '--src-prefix=a/', '--dst-prefix=b/', '--ignore-submodules=none', '--submodule=short',
+      '--binary', '--full-index', 'HEAD', '--'
     ]);
     // Stage the patch as well as applying it. This preserves explicitly
     // tracked additions even when their paths match an ignore rule.
@@ -88,6 +103,11 @@ try {
     const candidatePaths = new Set(git(repo, ['ls-tree', '-r', '--name-only', '-z', candidate]).toString().split('\0').filter(Boolean));
     for (const relative of untracked) {
       if (!candidatePaths.has(relative)) throw new Error(`source-selected untracked path missing from candidate: ${relative}`);
+    }
+    for (const [relative, expected] of expectedSubmodules) {
+      const treeLine = git(repo, ['ls-tree', candidate, '--', relative]).toString().trim();
+      const actual = /^160000 commit ([0-9a-f]{40,64})\t/.exec(treeLine)?.[1];
+      if (actual !== expected) throw new Error(`submodule state cannot be represented in candidate: ${relative}`);
     }
   }
   const status = git(repo, ['status', '--porcelain', '--untracked-files=all']).toString();
