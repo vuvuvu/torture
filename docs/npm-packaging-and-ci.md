@@ -121,11 +121,6 @@ exact retained artifact that it will publish without packing it again.
 write-once persistence stress check. Keeping it as a named gate makes its
 release role visible without changing the ordinary project check contract.
 
-At the adoption baseline, these checks reported 43/43 deterministic checks, a
-passing installed-package scenario, and 20/20 artifact-store concurrency
-rounds. These results identify the baseline; they do not authorize weaker
-future checks.
-
 ## CI protocol
 
 CI determines whether an exact Git revision can produce a valid npm package:

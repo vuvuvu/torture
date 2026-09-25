@@ -10,8 +10,8 @@ never to a silent default.
 This document is a reader's guide to that cycle. Each stage describes
 what goes in, what gets computed, what comes out, where the code lives,
 and — most importantly — *why* the behavior is shaped this way. It
-describes behavior only; the source and the behavioral oracle in
-`fixtures/` (43 checks, zero model calls) remain the normative reference.
+describes behavior only; the source and the deterministic fixture
+oracle in `fixtures/` (zero model calls) remain the normative reference.
 
 For normal agent use, see the bundled [TORTURE skill](../skills/torture/SKILL.md).
 The [CLI integration contract](calling-torture.md) is for harness authors.
@@ -155,7 +155,7 @@ working tree:
 supporting contents with content hashes) — or a problem label that ends
 the cycle with a `BLOCKED` outcome.
 
-**Why this shape:** everything the critic will ever see is captured from
+**Why this shape:** everything the critic is given is captured from
 **pinned commits**, never from the working tree. This is what makes the
 review reproducible and auditable: the receipt's claims are about two
 immutable ids, and a later reader can re-derive every byte with
@@ -331,8 +331,8 @@ isolation evidence in both adapters, and shared plumbing in
 **In:** the admitted runtime, the packet, the schema, the prompt, and a
 timeout (default 30 minutes).
 
-**Computed:** a fresh scratch directory is created and becomes the
-critic's entire world:
+**Computed:** a fresh scratch directory is created as the critic's
+working directory:
 
 ```mermaid
 flowchart TB
@@ -360,6 +360,17 @@ call, the scratch directory is deleted. The extraction step
 and accepts it only if it is judgment-shaped; token usage is summarized
 when the runtime reports it.
 
+The prompt itself assigns a falsification job, not a plausibility check:
+for each material claim the critic asks what admitted evidence would make
+it fail, and it examines the packet for contradictions, defects, unsafe
+assumptions, omissions, overclaims, and evidence gaps. It also inspects
+the admitted evidence for material review-relevant problems the worker
+never claimed or mentioned — review is not restricted to explicit claims.
+An observed defect is reported as a finding with its packet evidence; a
+claim the packet does not establish is reported separately as unsupported
+or ambiguous, which is not the same as false. Finding no material reason
+to reject is itself a bounded judgment, never proof of correctness.
+
 **Out:** a judgment object or null, a closed execution result, bounded raw
 output and stderr, a usage summary, and the exact invocation flags used. The
 execution result distinguishes completion from nonzero exit, signal, timeout,
@@ -367,14 +378,19 @@ spawn failure, and adapter-boundary error.
 
 **Why this shape:** freshness (no session persistence, ephemeral config)
 means each review is a first impression, not a continuation of a
-conversation that could have been steered. The context boundary (the
-target repo is simply absent) means the critic cannot go read the working
-tree — everything it knows is the evidence packet, by construction. The
-read-only flags are *defense in depth*, not the only line: Stage 10
-independently detects edits. And the isolation evidence recorded on the
-receipt is deliberately humble — `strongIsolationEquivalent: false` with
-named gaps — because a receipt must not overclaim what a CLI flag
-contract proves.
+conversation that could have been steered. The packet is the intended
+review context: the scratch directory deliberately contains only the
+packet, the judgment schema, and the answer file — the reviewed
+repository is not copied in — and the prompt instructs the critic to
+judge only the packet. That context boundary is a contract about what is
+supplied, not a strong operating-system or filesystem isolation
+guarantee: the non-editing flags govern what the runtime is asked to do,
+and depending on the selected runtime a reviewer process may still be
+able to read other accessible paths. The read-only flags are *defense in
+depth* for writes — Stage 10 independently detects edits — and the
+isolation evidence recorded on the receipt is deliberately humble,
+`strongIsolationEquivalent: false` with named gaps, because a receipt
+must not overclaim what a CLI flag contract proves.
 
 ## Stage 9 — Deterministic validation: the kernel's own court
 
@@ -420,7 +436,7 @@ validates its own judgment**. A critic that answers in prose, approves
 while carrying a NOT_RUN evidence entry, or blesses a packet it never
 bound to produces an invalid judgment, and the kernel routes `BLOCKED`
 with the precise violated rules named on the receipt. The validator is
-under test from two directions: the 43-check fixture oracle freezes its
+under test from two directions: the fixture oracle freezes its
 decisions, and `torture verify` re-runs it against any stored receipt
 and packet pair.
 
@@ -575,12 +591,13 @@ one directory per cycle, named by creation time and packet-hash prefix,
 holding `packet.json` and, for reviewed cycles, one `receipt-<id>.json`.
 Two tracked zero-model checks cover the release path:
 
-1. **The behavioral oracle** — `check.ts` runs 43 deterministic checks
-   from `fixtures/` (judgment validation, canonical hashing, packet
-   binding, budget, invocation contracts, cycle scenarios with a stub
-   critic — including the workspace entry, exit, and artifact-location
-   gates — plus source invariants). `npm run check` adds typechecking and
-   an installed-package consumer scenario.
+1. **The behavioral oracle** — `check.ts` runs the maintained
+   deterministic check suite from `fixtures/` (judgment validation,
+   canonical hashing, packet binding, budget, invocation contracts,
+   cycle scenarios with a stub critic — including the workspace entry,
+   exit, and artifact-location gates — plus source invariants).
+   `npm run check` adds typechecking and an installed-package consumer
+   scenario.
 2. **Consumer re-derivation** — `torture verify --receipt <path>` re-checks
    one receipt against its packet: packet identity, hash binding, judgment
    validity under the supported receipt-version rules, and the route.

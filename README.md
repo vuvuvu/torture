@@ -6,7 +6,7 @@ TORTURE is an agent-facing, evidence-bound review skill backed by a deterministi
 
 A coding agent can make a change and confidently explain why its own work is correct. Its summary and confidence are claims, not independent evidence. A reviewer that shares the worker's conversation may inherit the same assumptions.
 
-TORTURE gives your coding agent a separate review step. The agent prepares the requested work in a temporary Git repository. TORTURE captures evidence from that exact candidate, runs declared checks, and gives a bounded packet to a fresh critic that has not seen the worker's conversation. The kernel validates the critic's structured judgment and records a route and receipt.
+TORTURE gives your coding agent a separate review step. The agent prepares the requested work in a temporary Git repository. TORTURE captures evidence from that exact candidate, runs declared checks, and gives a bounded packet to a fresh critic that has not seen the worker's conversation. The critic tries to defeat the stated claims with the admitted evidence and may report material problems the worker did not claim. The kernel validates the critic's structured judgment and records a route and receipt.
 
 ## What happens
 
@@ -61,7 +61,7 @@ Use the TORTURE skill to review my current changes.
 Use TORTURE to check whether this implementation satisfies <requirement>.
 ```
 
-Your source repository may be dirty. Staged and unstaged work, deletions, renames, and relevant untracked files can be represented in a temporary review repository without committing or cleaning your project. The skill may create an ephemeral commit **there** so the kernel can review an exact candidate. It reports anything material that could not be represented, including relevant ignored files. An existing committed candidate can be reviewed separately even while your current worktree is dirty.
+Your source repository may be dirty. Staged and unstaged work, deletions, renames, and untracked files can be represented in a temporary review repository without committing or cleaning your project. The skill may create an ephemeral commit **there** so the kernel can review an exact candidate. For current work, preparation includes every tracked change and all non-ignored untracked files, not only files already known to be relevant; the caller must inspect `includedUntracked` and the candidate scope to ensure unrelated files have not been swept into the review. Ignored untracked files are excluded by default and are not discovered or reported automatically; the calling agent must inspect them separately, and a material ignored file must be explicitly incorporated into the review candidate or disclosed as omitted evidence. An existing committed candidate can be reviewed separately even while your current worktree is dirty.
 
 ## What the result means
 
@@ -76,7 +76,7 @@ The agent reports the route, material findings or blocker, check results, and re
 
 ## How it works underneath
 
-The skill identifies the requested source state and creates a disposable review repository. For current uncommitted work it reproduces the relevant files and makes a temporary candidate commit there. The source branch, index, HEAD, and working files are left alone. The skill chooses an appropriate original base commit; `HEAD~1` is not a universal base.
+The skill identifies the requested source state and creates a disposable review repository. For current uncommitted work it reproduces the tracked changes and all non-ignored untracked files, then makes a temporary candidate commit there. The source branch, index, HEAD, and working files are left alone. The skill chooses an appropriate original base commit; `HEAD~1` is not a universal base.
 
 The kernel requires the repository named by `intent.repo` to be Git-clean and checked out at the exact candidate. That requirement applies to the **review repository**, not your active source worktree. It captures the base-to-candidate Git evidence, runs declared checks on a clean extraction, builds and binds the packet, invokes one fresh non-editing critic, validates the structured judgment, derives the route, and writes a receipt. Receipt verification checks recorded artifact consistency; it does not prove software correctness.
 
