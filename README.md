@@ -82,7 +82,9 @@ The kernel requires the repository named by `intent.repo` to be Git-clean and ch
 
 The `torture` CLI is the low-level integration mechanism for harness authors and programmatic callers. See the [CLI integration contract](docs/calling-torture.md) for `intent.json`, invocation, and artifact details.
 
-## Technical documentation
+## Documentation
+
+The [GitHub wiki](https://github.com/vuvuvu/torture/wiki) is the main documentation surface: start with [Getting Started](https://github.com/vuvuvu/torture/wiki/Getting-Started) and the [worked example](https://github.com/vuvuvu/torture/wiki/Worked-Example), or browse the full [guides and reference pages](https://github.com/vuvuvu/torture/wiki). The same reference documents live in this repository and are the normative source:
 
 - [Trust model](docs/trust-model.md) explains context separation and runtime limits.
 - [Walkthrough](docs/walkthrough.md) follows one kernel cycle.
