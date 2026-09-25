@@ -99,7 +99,7 @@ Reviewer runtimes are adapters around installed coding-agent CLIs.
 
 The current adapters support Codex and Claude.
 
-TORTURE does not pass a model identifier or reasoning-effort override. Reviewer quality therefore depends partly on the user's configured authenticated runtime.
+TORTURE does not pass a model identifier or reasoning-effort override. Reviewer quality therefore depends partly on the user's configured runtime. An explicitly logged-out runtime is not admitted; an unrecognized authentication state may still be admitted and fail at invocation.
 
 The adapters request fresh, non-editing execution and record the runtime facts used for the review.
 

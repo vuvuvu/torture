@@ -64,7 +64,10 @@ not prove that the caller selected every relevant fact.
 The worker does not approve its own change. A fresh critic makes the semantic
 judgment from the packet. Deterministic kernel code validates structure,
 binding, contradictions, execution facts, and route admissibility. The critic
-does not validate its own output and cannot edit reviewed source.
+does not validate its own output. Reviewer adapters request non-editing
+execution, and a Git-visible mutation observed across the critic boundary
+prevents approval; this is not an OS-level guarantee that the process cannot
+write elsewhere.
 
 This separation prevents worker narrative or critic confidence from replacing
 evidence and deterministic admission rules.
@@ -85,8 +88,10 @@ cannot prove that the critic reasoned correctly.
 ### GOV-04: model-agnostic, honestly bounded reviewer isolation
 
 Reviewer CLIs sit behind `ReviewerRuntimePort`. Adapters use the installed
-runtime's authenticated default and must not pass a model identifier or
-reasoning override. They request fresh, non-editing, structured execution and
+runtime's existing configured default and must not pass a model identifier or
+reasoning override. A runtime that explicitly reports it is logged out is not
+admitted; unknown auth status can still be admitted. Adapters request fresh,
+non-editing, structured execution and
 record the boundary they actually used. `strongIsolationEquivalent: false`
 must remain honest unless a stronger boundary is demonstrated.
 
@@ -151,11 +156,12 @@ Enforced by:
 Boundary: the checks are not continuous monitoring and do not cover ignored
 files, transient restored changes, or actor attribution.
 
-### GOV-07: receipt authority, write-once persistence, and persist-or-return
+### GOV-07: receipt authority, create-only persistence, and persist-or-return
 
 The packet records what was presented. The receipt records the bounded
-review. Artifacts are created write-once. After constructing a complete
-receipt, TORTURE must either persist it or return that exact value as
+review. TORTURE uses exclusive create-only writes and refuses to overwrite an
+existing artifact path. After constructing a complete receipt, TORTURE must
+either persist it or return that exact value as
 `unpersisted`. Persistence failure does not rewrite the review route or
 authorize critic replay. An unpersisted receipt is operationally
 non-actionable until the same value is persisted and verifies against its
@@ -167,15 +173,16 @@ review work or inventing a recovery subsystem.
 Enforced by:
 
 - `src/adapters/fs-artifact-store.ts` uses exclusive `wx` creation;
-- `src/ports/artifact-store.ts` makes write-once storage and packet read-back
-  part of the port contract;
+- `src/ports/artifact-store.ts` makes exclusive-create storage and packet
+  read-back part of the port contract;
 - `src/run.ts` preserves receipt identity and distinguishes persisted from
   unpersisted outcomes; and
 - `check.ts` plus `fixtures/check-plan.json` enforce exclusive creation,
   port-owned read-back, persist-or-return, zero replay, and verification.
 
-Boundary: successful writes are not a promise of transactions, `fsync`, crash
-recovery, or permanent retention.
+Boundary: successful writes are not immutable storage and do not promise
+protection from another process modifying or deleting an artifact. TORTURE also
+does not promise transactions, `fsync`, crash recovery, or permanent retention.
 
 ### GOV-08: zero-model verification is consistency checking, not authentication
 
@@ -253,7 +260,7 @@ versions the verifier explicitly accepts.
 | Model-agnostic, non-editing critic | Reviewer adapters | Source invariant and invocation fixture | `trust-model.md` | No strong isolation guarantee |
 | Fail-closed routing | `derive-route.ts`, `validate-judgment.ts` | Judgment and cycle fixtures | `routes.md` | No crash-proof receipt guarantee |
 | Prepared workspace | `run.ts`, Git adapter | Git and cycle scenarios | `calling-torture.md`, `trust-model.md` | Two-point Git observation only |
-| Write-once receipt persistence | Artifact store and `run.ts` | Source invariant, store cycle, concurrency test | `routes.md`, `trust-model.md` | No transaction or crash recovery |
+| Create-only receipt persistence | Artifact store and `run.ts` | Source invariant, store cycle, concurrency test | `routes.md`, `trust-model.md` | Overwrite guard only; no immutable storage, transaction, or crash recovery |
 | Zero-model verification | `verify.ts`, receipt validator | Verify scenario and receipt corpus | CLI help, `trust-model.md` | Consistency, not authentication |
 | Core/ports/adapters boundary | Ports and composition | Recursive core-purity invariant | `architecture.md` | Non-Git state contract remains open |
 | Versioned compatibility | Receipt validator and verifier | Legacy/current receipt cases, installed consumer | Package engines and CLI | No broad v1 compatibility |
@@ -290,8 +297,9 @@ work. Crossing one requires a new decision.
    another evidence source, but the accepted entry and exit contract is
    Git-specific. A new adapter needs an equivalent observable-state decision
    before it can support approval.
-3. **Stronger durability.** Persistence is write-once and verified at the
-   application level. Transactions, `fsync`, crash recovery, and permanent
+3. **Stronger durability.** Persistence uses exclusive create-only writes and
+   is re-verified at the application level. It does not make files immutable.
+   Transactions, `fsync`, crash recovery, and permanent
    retention are explicitly not promised. A concrete consumer requiring one
    of them needs a new decision.
 4. **Separate validation-policy versioning.** Receipt schema versions exist,

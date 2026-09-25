@@ -118,7 +118,7 @@ It also accepts `--tarball <path>` so the release workflow can exercise the
 exact retained artifact that it will publish without packing it again.
 
 `npm run check:concurrency` is the separately maintained
-write-once persistence stress check. Keeping it as a named gate makes its
+exclusive-create persistence stress check. Keeping it as a named gate makes its
 release role visible without changing the ordinary project check contract.
 
 ## CI protocol

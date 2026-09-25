@@ -45,7 +45,7 @@ flowchart TD
     EV -- "failure" --> B1
     EV -- "ok" --> PA["Packet assembly:<br/>canonical self-hash, byte budget,<br/>self-validation"]
     PA -- "over budget / invalid" --> B1
-    PA -- "ok" --> WP["Write-once packet.json,<br/>re-read and re-validated from disk"]
+    PA -- "ok" --> WP["Create-only packet.json,<br/>re-read and re-validated from disk"]
     WP --> PO{"--prepare-only?"}
     PO -- "yes" --> EXIT0["exit 0 — no kernel critic call"]
     PO -- "no" --> ADM{"Admitted reviewer runtime?<br/>probe gate"}
@@ -59,7 +59,7 @@ flowchart TD
     MC -- "unobservable" --> BR5["BLOCKED receipt<br/>workspace-observation-unavailable"]
     MC -- "no" --> RC{"Reviewer process<br/>completed successfully?"}
     RC -- "no" --> BR4["BLOCKED receipt<br/>reviewer failure"]
-    RC -- "yes" --> RR["Route = valid judgment status<br/>or BLOCKED if invalid;<br/>write-once receipt"]
+    RC -- "yes" --> RR["Route = valid judgment status<br/>or BLOCKED if invalid;<br/>create-only receipt"]
 ```
 
 Two failure shapes exist, and the distinction matters. Before a packet
@@ -76,17 +76,18 @@ When storage succeeds, the refusal itself is recorded evidence.
 
 ## Stage 0 — CLI entry and the exit-code contract
 
-**Source:** `src/cli.ts` (usage text, strict flag parsing, and command
-dispatch)
+**Source:** `src/cli.ts` (usage text, flag parsing, and command dispatch)
 
 **In:** `process.argv` — a `run` command, a path to an intent file, and
 optional flags (`--reviewer`, `--prepare-only`, `--out`, byte budget,
 critic timeout).
 
-**Computed:** flag parsing is strict — any unknown flag or malformed
-numeric value prints usage and exits 64 rather than being ignored. The
-intent file is read and parsed as JSON; an unreadable or unparseable
-intent prints a `BLOCKED`-shaped summary and exits 21 immediately.
+**Computed:** unknown flags, missing required flag values, and invalid
+reviewer-timeout values cause usage to be printed and exit 64. Numeric options
+should be supplied as plain positive decimal integers; callers should not rely
+on permissive parsing details. The intent file is read and parsed as JSON; an
+unreadable or unparseable intent prints a `BLOCKED`-shaped summary and exits 21
+immediately.
 
 **Out:** the parsed intent is handed to `runCycle`, and the cycle's outcome is
 printed as JSON. A receipt-bearing result normally uses its route as the
@@ -97,9 +98,9 @@ or receipt; an unpersisted completed receipt exits 21 for storage failure.
 **Why this shape:** the route-shaped exit code is the machine-readable verdict
 for a completed persisted review. An outer coordinator can branch on it, but
 must distinguish `--prepare-only` from approval and inspect
-`receiptPersistence` before acting. Making flags strict keeps the contract
-from silently drifting when a typo would otherwise be treated as a
-default.
+`receiptPersistence` before acting. Keeping flag names explicit and treating
+unrecognized options as usage errors prevents silent fallback to unrelated
+default behavior.
 
 ## Stage 1 — Intent validation
 
@@ -155,13 +156,14 @@ working tree:
 supporting contents with content hashes) — or a problem label that ends
 the cycle with a `BLOCKED` outcome.
 
-**Why this shape:** everything the critic is given is captured from
-**pinned commits**, never from the working tree. This is what makes the
-review reproducible and auditable: the receipt's claims are about two
-immutable ids, and a later reader can re-derive every byte with
-`git show` at the pinned candidate. The per-file content hash
-(`includedContentSha256`) makes each embedded snapshot independently
-tamper-evident.
+**Why this shape:** source-code evidence given to the critic is captured from
+**pinned commits**, never from an unpinned working tree; declared checks are
+executed against the pinned candidate, while mission, criteria, risks, and
+omissions remain explicit caller-supplied review inputs. A later reader can
+re-derive the Git diff and selected committed file content from the pinned
+subject. `includedContentSha256` binds each embedded supporting-content value
+to the packet's internal consistency checks; it does not authenticate the
+historical truth of that content or make the file independently immutable.
 
 ## Stage 3 — Declared checks in a clean extraction
 
@@ -185,8 +187,11 @@ check's `commit`.
 
 **Why this shape:** check evidence must be *about the candidate*, not
 about whatever happens to be lying around in the working directory.
-Running in a clean extraction proves separation from the target repo and
-makes "the checks passed" a claim about the pinned tree. The schema layer
+Running from a clean extraction establishes that the command's working
+directory contains the archived candidate rather than the review repository's
+working tree, and makes "the checks passed" a claim about that pinned tree.
+This is execution-context separation, not an OS/filesystem/network sandbox for
+the check command. The schema layer
 later cross-checks each record's `commit` against the packet's
 `candidate`, so evidence cannot silently attach to the wrong revision.
 Bounded output keeps receipts small and honest — truncation is visible,
@@ -226,16 +231,19 @@ byte count, and every content hash from the assembled object.
 **Out:** a self-validating packet — or `packet-over-budget` /
 `packet-self-validation-failed`, both plain `BLOCKED` outcomes.
 
-**Why this shape:** the packet is the *entire* evidence boundary of the
-review, so it must be self-verifying: anyone, at any later time, can
-recompute the hash from the stored artifact and prove it was never
-edited. The byte budget is a policy lever for reviewability —
+**Why this shape:** the packet is the *entire admitted review input*, so it
+carries an internal consistency binding: anyone can recompute its declared
+hash and detect a mismatch between the stored packet value and that hash. This
+does **not** prove the artifact was never edited or authenticate its history;
+someone able to rewrite both content and hash could create a different
+internally consistent packet. The byte budget is a policy lever for
+reviewability —
 an oversized change cannot be honestly reviewed in one pass, so the
 kernel refuses it and asks for smaller coherent slices instead of
 pretending. Self-validation before persistence means the kernel never
 writes an artifact it has not already proven internally consistent.
 
-## Stage 5 — Write-once persistence and re-verification
+## Stage 5 — Create-only persistence and re-verification
 
 **Source:** `src/adapters/fs-artifact-store.ts` (store), the run-dir
 resolution, containment check, write, and re-read in `src/run.ts`
@@ -251,20 +259,23 @@ resolved (realpath-normalized) paths that the directory does **not** lie
 inside the observed review repository, including inside a Git-ignored
 directory; a violation refuses with `artifact-dir-inside-review-workspace`
 and no packet on disk (kernel writes must neither dirty the workspace nor
-become review evidence). The packet is then written **write-once**: if
+become review evidence). The packet is then written with a **create-only application-level guard**: if
 `packet.json` already exists at that path the write is refused. After
-writing, the kernel re-reads the file from disk and re-validates the
-*persisted bytes*, not the in-memory object.
+writing, the kernel re-reads the JSON from disk and re-validates the
+*persisted artifact value*, not merely the in-memory object it intended to
+write.
 
 **Out:** a stored, re-verified packet. If `--prepare-only` was given, the
 cycle ends here — exit 0, no kernel critic invocation, no receipt. The
 declared checks have already run and may carry their own costs and effects.
 
-**Why this shape:** write-once storage turns the artifact directory into
-append-only history: a decision, once recorded, cannot be quietly
-rewritten (a re-run with the same content refuses to overwrite; a
-re-prepare legitimately produces a new hash because real check durations
-differ, and lands in a new directory). Re-validating from disk closes the
+**Why this shape:** TORTURE refuses to overwrite an artifact path it has
+already created, so normal TORTURE operation adds new run artifacts rather
+than replacing earlier ones. This is **not** immutable or append-only
+filesystem storage: another process with filesystem access can still alter or
+delete files. A re-prepare can legitimately produce a new packet identity —
+for example because recorded check observations such as duration differ — and
+land in a new directory. Re-validating from disk closes the
 gap between "what I meant to write" and "what was written" — the
 persisted binding must be the one that was verified. The prepare-only
 stop exists so evidence assembly can be inspected (or audited) before
@@ -281,8 +292,10 @@ the probes in `src/adapters/reviewer/claude.ts` and
 
 **Computed:** each candidate runtime is *probed*, not assumed: the binary
 must be found on `PATH`, `--version` must succeed, and the CLI's own
-auth-status command must not report "not logged in". Probes are cheap
-local commands with a 15-second timeout — no model calls. The first
+auth-status command must not explicitly report "not logged in". If the auth
+state cannot be recognized, the runtime may still be admitted and can fail
+later at invocation. Probes are cheap local commands with a 15-second timeout
+— no model calls. The first
 admitted runtime wins; every probe result (including failures) is kept.
 
 **Out:** a resolved, admitted runtime — or a **`BLOCKED` receipt** with
@@ -290,15 +303,15 @@ routeReason `no-admitted-reviewer` and every probe summarized in its
 violations. A misconfigured timeout environment likewise produces a
 `BLOCKED` receipt before any invocation.
 
-**Why this shape:** this is the kernel's spend gate. An invocation of an
-unauthenticated or absent reviewer would burn time and money to produce
-an unusable answer, so admission is decided *before* the call, and the
-refusal is recorded with the same seriousness as a review verdict. The
-adapters never pass a model identifier or reasoning-effort flag — the
-reviewer runs on its authenticated defaults, and execution is controlled
-only through read-only, ephemeral, and structured-output flags. The gate
-enforces this at source level: the kernel reviews *an agent's* judgment,
-not a specific model's.
+**Why this shape:** this is the kernel's spend gate. A reviewer that is
+absent or explicitly reports it is logged out is refused before a live call;
+an unknown auth state is not treated as proof of authentication and may still
+fail when invoked. The refusal is recorded with the same seriousness as a
+review verdict. The adapters never pass a model identifier or reasoning-effort
+flag — the reviewer runs with its existing configured defaults, and TORTURE
+requests read-only/non-editing, ephemeral/fresh, and structured-output behavior
+through the selected CLI's supported controls. The gate enforces this at source
+level: the kernel reviews *an agent's* judgment, not a specific model's.
 
 ## Stage 7 — Contract guards before invocation
 
@@ -521,8 +534,9 @@ and byte count), the reviewer boundary (provenance, isolation evidence,
 usage), the judgment itself, the validation result, the route with its
 reason, and the mutation check. Its `receiptId` is derived from the
 packet hash, runtime, timestamp, and a random nonce, so every receipt is
-unique even for identical packets. It is written write-once beside the
-packet. The cycle then reports `receiptPersistence` as either `persisted`
+unique even for identical packets. It is written beside the packet using the
+same exclusive create-only artifact-store rule. The cycle then reports
+`receiptPersistence` as either `persisted`
 with that durable path or `unpersisted` with bounded storage failure detail.
 If persistence fails, the exact completed receipt is returned without changing
 its route or invoking another critic, while the command exits 21. An outer
@@ -586,9 +600,12 @@ system's way of saying *undecided*, out loud, with evidence.
 
 ## After the cycle — verify the result
 
-The artifact store grows an append-only corpus under `torture-runs/`:
-one directory per cycle, named by creation time and packet-hash prefix,
-holding `packet.json` and, for reviewed cycles, one `receipt-<id>.json`.
+Under normal TORTURE operation, the artifact store grows by adding run
+directories under `torture-runs/`: one directory per cycle, named by creation
+time and packet-hash prefix, holding `packet.json` and, for reviewed cycles,
+one `receipt-<id>.json`. TORTURE refuses to overwrite an existing artifact
+path, but it does not make the surrounding filesystem append-only or
+immutable.
 Two tracked zero-model checks cover the release path:
 
 1. **The behavioral oracle** — `check.ts` runs the maintained

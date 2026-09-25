@@ -98,13 +98,13 @@ Checks from the intent are executed against a clean extraction of the candidate 
 
 Reviewer adapters currently support installed Codex and Claude CLIs.
 
-TORTURE does not hard-code a model identifier. The selected CLI uses its authenticated environment and records runtime provenance in the receipt.
+TORTURE does not hard-code a model identifier. The selected CLI uses its existing configured environment and TORTURE records runtime provenance in the receipt. An explicitly logged-out runtime is not admitted; an unrecognized auth state may still be admitted and fail at invocation.
 
 Reviewer invocations are fresh and configured as non-editing. The exact trust boundary is documented in [trust-model.md](trust-model.md).
 
 ### Artifact store
 
-The filesystem artifact store persists packets and receipts as write-once run artifacts.
+The filesystem artifact store uses exclusive create-only writes for packets and receipts, refusing to overwrite an existing artifact path. This is an application-level persistence rule, not immutable filesystem storage.
 
 ## Composition
 
@@ -193,11 +193,12 @@ The receipt records:
 - reviewer provenance and execution;
 - critic judgment;
 - deterministic validation;
-- workspace observations where applicable;
-- final route and route reason;
-- persistence state.
+- workspace observations where applicable; and
+- final route and route reason.
 
-The receipt is the durable record of the bounded review operation.
+Receipt persistence is reported separately by the cycle/CLI result as
+`receiptPersistence`; it is not a field inside the receipt itself. A persisted
+receipt is the durable record of the bounded review operation.
 
 ## Repository layout
 
