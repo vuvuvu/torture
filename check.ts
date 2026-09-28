@@ -885,6 +885,27 @@ function runReviewCycleScenario(): void {
   try {
     const intent = scenarioIntent(repo);
 
+    // Admission fails closed: a resolution that carries no probe for the
+    // selected runtime is not evidence that the runtime was admitted.
+    const unprobed = runCycle({
+      intent,
+      snapshotReader: reader,
+      artifactStore: store,
+      resolveRuntime: () => ({
+        ok: true,
+        runtime: createStubRuntime((request) => {
+          const packet = JSON.parse(readFileSync(request.packetPath, "utf8"));
+          writeJudgmentFile(request.outputPath, approvedJudgment(packet.packetSha256));
+        }),
+        probes: []
+      }),
+      now: () => "2026-08-31T00:00:30.000Z"
+    });
+    assert.equal(unprobed.route, "BLOCKED", "a runtime without an admitting probe must not produce a routed judgment");
+    assert.equal(unprobed.routeReason, "no-admitted-reviewer");
+    assert.equal(unprobed.receipt?.reviewerBoundary.runtime, null, "no critic is invoked without admission");
+    assert.equal(unprobed.receipt?.reviewerBoundary.skipReason, "no-admitted-reviewer");
+
     const approve = runCycle({
       intent,
       snapshotReader: reader,
@@ -1710,7 +1731,7 @@ function runVerifyScenario(): void {
   const resolveStub = (runtime: ReviewerRuntimePort) => (): { ok: true; runtime: ReviewerRuntimePort; probes: RuntimeProbe[] } => ({
     ok: true,
     runtime,
-    probes: []
+    probes: [runtime.probe()]
   });
   try {
     const approved = runCycle({

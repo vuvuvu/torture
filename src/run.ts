@@ -440,6 +440,28 @@ export function runCycle(options: CycleOptions): CycleOutcome {
       packetPath
     });
   }
+  // Admission fails closed before spend: the resolution must carry an
+  // admitting probe for the exact runtime it selected.
+  const probe = resolution.probes.find((probeEntry) => probeEntry.runtime === resolution.runtime.name) ?? null;
+  if (probe === null || probe.admitted !== true) {
+    return writeBlockedReceipt({
+      packet,
+      runDir,
+      store,
+      now,
+      kernelVersion,
+      routeReason: "no-admitted-reviewer",
+      violations: [
+        {
+          rule: "runtime.admission",
+          detail: probe === null
+            ? `no probe recorded for selected runtime ${resolution.runtime.name}`
+            : summarizeProbes(resolution)
+        }
+      ],
+      packetPath
+    });
+  }
   if (reviewerTimeoutMs === null) {
     return writeBlockedReceipt({
       packet,
@@ -552,20 +574,19 @@ export function runCycle(options: CycleOptions): CycleOutcome {
   const mutationCheck = exit.kind === "unavailable"
     ? { checked: false, changed: false, reason: "workspace-observation-unavailable" }
     : { checked: true, changed: !exit.clean || exit.head !== entry.head };
-  const probe = resolution.probes.find((probeEntry) => probeEntry.runtime === runtime.name) ?? null;
   const derived = deriveRoute({
     validation,
     judgment: attempt.judgment,
     execution: executionFrom(attempt.invocationResult),
-    reviewerAdmitted: probe?.admitted ?? true,
+    reviewerAdmitted: probe.admitted,
     mutationCheck
   });
   const { route, routeReason, exitCode } = derived;
 
   const provenance: RuntimeProvenance = {
     runtime: runtime.name,
-    version: probe?.version ?? null,
-    admitted: probe?.admitted ?? true,
+    version: probe.version,
+    admitted: probe.admitted,
     invocationFlags: attempt.invocationFlags,
     execution: executionFrom(attempt.invocationResult),
     stderrBounded: boundedStderr(attempt.invocationResult.stderr),
