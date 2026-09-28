@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { runGit } from "./git-command.ts";
 
 export const DEFAULT_CHECK_TIMEOUT_MS = 600000;
 export const DEFAULT_OUTPUT_LIMIT_BYTES = 8000;
@@ -33,11 +34,8 @@ export function boundText(text: string | undefined | null, limitBytes: number): 
 
 function materializeCandidateTree({ repo, candidate, targetDir }: { repo: string; candidate: string; targetDir: string }): { ok: boolean; problem?: string; detail?: string } {
   const archivePath = path.join(path.dirname(targetDir), "candidate.tar");
-  const archive = spawnSync("git", ["archive", "--format=tar", "--output", archivePath, candidate], {
-    cwd: repo,
-    encoding: "utf8"
-  });
-  if (archive.status !== 0) {
+  const archive = runGit(["archive", "--format=tar", "--output", archivePath, candidate], repo);
+  if (archive.exitStatus !== 0) {
     return { ok: false, problem: "archive-failed", detail: (archive.stderr ?? "").trim() };
   }
   const extract = spawnSync("tar", ["-x", "-f", archivePath, "-C", targetDir], { encoding: "utf8" });

@@ -481,6 +481,70 @@ function runGitEvidenceScenario(): void {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+  runHostileGitEvidenceScenario();
+}
+
+// Evidence bytes must not depend on the caller's Git configuration or
+// environment: repository-local config, user-level config reached through
+// HOME, and inherited GIT_* selectors all stay outside the packet.
+function runHostileGitEvidenceScenario(): void {
+  const reader = createGitSnapshotReader();
+  const { dir, base, candidate } = buildScenarioRepo();
+  const decoy = buildScenarioRepo();
+  const hostileHome = mkdtempSync(path.join(tmpdir(), "torture-hostile-home-"));
+  const request = { repo: dir, base, candidate, checks: [{ command: "cat a.txt" }], supportingFiles: [{ path: "a.txt" }] };
+  const saved = { HOME: process.env.HOME, GIT_DIR: process.env.GIT_DIR, GIT_WORK_TREE: process.env.GIT_WORK_TREE };
+  const configureGit = (args: string[]): void => {
+    const result = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+    assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
+  };
+  try {
+    const clean = reader.readEvidence(request);
+    assert.ok(clean.ok, JSON.stringify(clean).slice(0, 300));
+
+    for (const [key, value] of [
+      ["color.ui", "always"],
+      ["color.diff", "always"],
+      ["diff.noprefix", "true"],
+      ["diff.mnemonicPrefix", "true"],
+      ["diff.external", "false"],
+      ["diff.fixture.textconv", "false"],
+      ["diff.context", "0"],
+      ["diff.renames", "false"],
+      ["diff.algorithm", "patience"],
+      ["diff.suppressBlankEmpty", "true"],
+      ["diff.orderFile", "missing-order-file"]
+    ]) {
+      configureGit(["config", key as string, value as string]);
+    }
+    writeFileSync(path.join(dir, ".git", "info", "attributes"), "a.txt diff=fixture\n");
+    writeFileSync(path.join(hostileHome, ".gitconfig"), "[diff]\n\trenames = false\n\trelative = true\n[color]\n\tui = always\n");
+    process.env.HOME = hostileHome;
+    process.env.GIT_DIR = path.join(decoy.dir, ".git");
+    process.env.GIT_WORK_TREE = decoy.dir;
+
+    const hostile = reader.readEvidence(request);
+    assert.ok(hostile.ok, JSON.stringify(hostile).slice(0, 300));
+    if (clean.ok && hostile.ok) {
+      assert.equal(hostile.evidence.diff, clean.evidence.diff, "hostile Git configuration or environment must not change the packet diff");
+      assert.equal(hostile.evidence.diffStat, clean.evidence.diffStat, "hostile Git configuration must not change the diff stat");
+      assert.deepEqual(hostile.evidence.changedFiles, clean.evidence.changedFiles);
+      assert.equal(hostile.evidence.supportingContents[0]?.content, clean.evidence.supportingContents[0]?.content);
+      assert.equal(hostile.evidence.checkEvidence[0]?.stdout, clean.evidence.checkEvidence[0]?.stdout);
+      assert.ok(!hostile.evidence.diff.includes("\u001b["), "the packet diff must carry no color escapes");
+      assert.ok(hostile.evidence.diff.includes("--- a/a.txt") && hostile.evidence.diff.includes("+++ b/a.txt"), "the packet diff must keep a/ and b/ prefixes");
+    }
+    const observation = reader.observeWorkspace(dir);
+    assert.ok(observation.kind === "observed" && observation.head === candidate, "an inherited GIT_DIR must not redirect workspace observation");
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(decoy.dir, { recursive: true, force: true });
+    rmSync(hostileHome, { recursive: true, force: true });
+  }
 }
 
 function runCheckRunnerScenario(): void {
