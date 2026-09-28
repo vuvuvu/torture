@@ -36,6 +36,7 @@ export function buildReceipt(input: BuildReceiptInput): ReviewReceipt {
     candidate: packet.candidate,
     mission: packet.mission,
     acceptanceCriteria: packet.acceptanceCriteria,
+    candidateTree: packet.candidateTree,
     intentSource: packet.intentSource,
     callerRequest: packet.callerRequest,
     workerClaims: packet.workerClaims

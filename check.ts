@@ -1794,7 +1794,8 @@ function runVerifyScenario(): void {
       acceptanceCriteria: ["A different acceptance criterion."],
       intentSource: "harness",
       callerRequest: "A different request.",
-      workerClaims: ["A narrower claim."]
+      workerClaims: ["A narrower claim."],
+      candidateTree: "0".repeat(40)
     };
     for (const [key, value] of Object.entries(subjectMutations)) {
       const changed = structuredClone(receipt);

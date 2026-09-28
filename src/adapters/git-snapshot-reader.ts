@@ -61,6 +61,10 @@ export function createGitSnapshotReader(): SnapshotReaderPort {
       if (changed.exitStatus !== 0 || diff.exitStatus !== 0 || diffStat.exitStatus !== 0) {
         return { ok: false, problem: "diff-capture-failed" };
       }
+      const tree = runGit(["rev-parse", `${request.candidate}^{tree}`], repoPath);
+      if (tree.exitStatus !== 0) {
+        return { ok: false, problem: "candidate-tree-unavailable", detail: tree.stderr.trim() };
+      }
       const changedFiles = changed.stdout.split("\n").filter((line) => line.length > 0);
       if (changedFiles.length === 0) {
         return { ok: false, problem: "empty-diff", detail: "the candidate commit does not change the base commit; there is nothing to review" };
@@ -83,6 +87,7 @@ export function createGitSnapshotReader(): SnapshotReaderPort {
         });
       }
       const evidence: EvidenceSet = {
+        candidateTree: tree.stdout.trim(),
         diff: diff.stdout,
         diffStat: diffStat.stdout,
         changedFiles,

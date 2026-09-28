@@ -47,6 +47,9 @@ function validateSubject(value: unknown, version: SupportedReceiptVersion, viola
   }
   requireStringArray(value.acceptanceCriteria, "verify.subject.acceptanceCriteria", violations, false);
   if (version === "1.4") {
+    if (typeof value.candidateTree !== "string" || !/^[0-9a-f]{40,64}$/.test(value.candidateTree)) {
+      violations.push(violation("verify.subject.candidateTree", "must be a 40+ character lowercase hex git object id"));
+    }
     if (!INTENT_SOURCE_VALUES.includes(value.intentSource as (typeof INTENT_SOURCE_VALUES)[number])) {
       violations.push(violation("verify.subject.intentSource", `must be one of ${JSON.stringify(INTENT_SOURCE_VALUES)}`));
     }

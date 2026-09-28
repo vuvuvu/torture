@@ -89,7 +89,7 @@ export function verifyReceipt(input: VerifyReceiptInput): VerifyOutcome {
     }
   }
   if (receiptShape.version === "1.4") {
-    for (const key of ["intentSource", "callerRequest"] as const) {
+    for (const key of ["candidateTree", "intentSource", "callerRequest"] as const) {
       if (subject[key] !== packet[key]) {
         violations.push(violation(`verify.binding.subject.${key}`, `receipt records ${JSON.stringify(subject[key])}, packet records ${JSON.stringify(packet[key])}`));
       }

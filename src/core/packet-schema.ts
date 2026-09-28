@@ -189,6 +189,7 @@ export function validatePacketShape(packet: unknown): Violation[] {
     } else {
       requireStringArray(packet, "workerClaims", "packet.schema.workerClaims", violations);
     }
+    requireGitSha(packet, "candidateTree", "packet.schema.candidateTree", violations);
   }
   requireNonEmptyString(packet, "diff", "packet.schema.diff", violations);
   if (typeof packet.diffStat !== "string") {

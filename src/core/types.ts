@@ -60,6 +60,9 @@ export interface SupportingContent {
 }
 
 export interface EvidenceSet {
+  // Tree id of the candidate commit: the stable identity of the reviewed
+  // content, independent of when a temporary review commit was made.
+  candidateTree: string;
   diff: string;
   diffStat: string;
   changedFiles: string[];
@@ -96,6 +99,7 @@ export interface ReviewPacket {
   intentSource: IntentSource;
   callerRequest: string | null;
   workerClaims: string[];
+  candidateTree: string;
   diff: string;
   diffStat: string;
   changedFiles: string[];
@@ -228,7 +232,9 @@ export interface ReceiptSubject {
   candidate: string;
   mission: string;
   acceptanceCriteria: string[];
-  // Present from receipt 1.4: caller-intent provenance and worker claims.
+  // Present from receipt 1.4: candidate tree identity, caller-intent
+  // provenance and worker claims.
+  candidateTree?: string;
   intentSource?: IntentSource;
   callerRequest?: string | null;
   workerClaims?: string[];

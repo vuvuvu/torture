@@ -20,6 +20,7 @@ export interface PacketSubjectInput {
 export interface PacketAssemblyInput {
   subject: PacketSubjectInput;
   evidence: {
+    candidateTree: string;
     diff: string;
     diffStat: string;
     changedFiles: string[];
@@ -58,6 +59,7 @@ export function assemblePacket(input: PacketAssemblyInput): PacketAssembly {
     intentSource: subject.intentSource,
     callerRequest: subject.callerRequest,
     workerClaims: subject.workerClaims,
+    candidateTree: evidence.candidateTree,
     diff: evidence.diff,
     diffStat: evidence.diffStat,
     changedFiles: evidence.changedFiles,

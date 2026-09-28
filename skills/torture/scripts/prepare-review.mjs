@@ -127,9 +127,12 @@ try {
   const status = git(repo, ['status', '--porcelain', '--untracked-files=all']).toString();
   if (status) throw new Error(`temporary review repository is not clean: ${status}`);
   if (git(repo, ['rev-parse', 'HEAD']).toString().trim() !== candidate) throw new Error('temporary review HEAD differs from candidate');
+  // The tree id is the stable identity of the reviewed content; a temporary
+  // commit id also depends on when it was made.
+  const candidateTree = git(repo, ['rev-parse', `${candidate}^{tree}`]).toString().trim();
   const result = noReviewableSuperprojectChange
     ? { source, base, originalCandidate, prepared: false, problem: 'no-reviewable-superproject-change', omittedEvidence }
-    : { source, repo, temp, base, candidate, originalCandidate, prepared: true, temporaryCommit: Boolean(args.current), includedUntracked, omittedEvidence };
+    : { source, repo, temp, base, candidate, candidateTree, originalCandidate, prepared: true, temporaryCommit: Boolean(args.current), includedUntracked, omittedEvidence };
   if (noReviewableSuperprojectChange) rmSync(temp, { recursive: true, force: true });
   else writeFileSync(path.join(temp, 'preparation.json'), `${JSON.stringify(result, null, 2)}\n`);
   process.stdout.write(`${JSON.stringify(result)}\n`);
