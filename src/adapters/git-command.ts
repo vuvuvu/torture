@@ -48,15 +48,37 @@ const PINNED_CONFIG: readonly string[] = [
   "diff.algorithm=myers",
   "diff.indentHeuristic=true",
   "diff.suppressBlankEmpty=false",
-  "core.quotePath=true"
+  "core.quotePath=true",
+  "core.autocrlf=false"
 ].flatMap((entry) => ["-c", entry]);
 
-export function runGit(args: string[], cwd: string): GitResult {
-  const result = spawnSync("git", [...PINNED_CONFIG, ...args], {
+// The candidate is under review, so its own .gitattributes must not shape the
+// evidence: `-diff` would hide code as "Binary files differ" and eol or ident
+// attributes would rewrite checked-out bytes. Attributes are read from the
+// empty tree instead of the worktree or candidate. Git without --attr-source
+// (before 2.42) rejects the option, which fails the cycle closed.
+const EMPTY_TREE = {
+  sha1: "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+  sha256: "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
+} as const;
+const objectFormats = new Map<string, keyof typeof EMPTY_TREE>();
+
+function attrSourceOption(cwd: string): string[] {
+  let format = objectFormats.get(cwd);
+  if (format === undefined) {
+    const probe = spawnSync("git", ["rev-parse", "--show-object-format"], { cwd, encoding: "utf8", env: sanitizedGitEnv() });
+    format = probe.status === 0 && probe.stdout.trim() === "sha256" ? "sha256" : "sha1";
+    if (probe.status === 0) objectFormats.set(cwd, format);
+  }
+  return [`--attr-source=${EMPTY_TREE[format]}`];
+}
+
+export function runGit(args: string[], cwd: string, extraEnv: Record<string, string> = {}): GitResult {
+  const result = spawnSync("git", [...attrSourceOption(cwd), ...PINNED_CONFIG, ...args], {
     cwd,
     encoding: "utf8",
     maxBuffer: 32 * 1024 * 1024,
-    env: sanitizedGitEnv()
+    env: { ...sanitizedGitEnv(), ...extraEnv }
   });
   return {
     exitStatus: result.status,

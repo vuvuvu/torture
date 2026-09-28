@@ -501,7 +501,39 @@ function runGitEvidenceScenario(): void {
 // Evidence bytes must not depend on the caller's Git configuration or
 // environment: repository-local config, user-level config reached through
 // HOME, and inherited GIT_* selectors all stay outside the packet.
+// The candidate is the thing under review, so its own .gitattributes must not
+// decide what evidence the critic and the checks see: `-diff` would turn its
+// code into "Binary files differ", export-ignore would drop files from the
+// check tree, and export-subst would rewrite their bytes.
+function runCandidateAttributesScenario(): void {
+  const reader = createGitSnapshotReader();
+  const { dir, candidate: base } = buildScenarioRepo();
+  const git = (args: string[]): string => {
+    const result = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+    assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
+    return result.stdout.trim();
+  };
+  try {
+    writeFileSync(path.join(dir, ".gitattributes"), "code.js -diff\nhidden.txt export-ignore\nsubst.txt export-subst\n");
+    writeFileSync(path.join(dir, "code.js"), "let unreviewed = true;\n");
+    writeFileSync(path.join(dir, "hidden.txt"), "present\n");
+    writeFileSync(path.join(dir, "subst.txt"), "$Format:%H$\n");
+    git(["add", "-A"]);
+    git(["-c", "user.email=torture@scenario", "-c", "user.name=torture", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "attributes"]);
+    const candidate = git(["rev-parse", "HEAD"]);
+    const read = reader.readEvidence({ repo: dir, base, candidate, checks: [{ command: "cat hidden.txt subst.txt" }], supportingFiles: [] });
+    assert.ok(read.ok, JSON.stringify(read).slice(0, 300));
+    if (read.ok) {
+      assert.ok(read.evidence.diff.includes("+let unreviewed = true;"), "a candidate's own -diff attribute must not hide its code from the packet diff");
+      assert.equal(read.evidence.checkEvidence[0]?.stdout, "present\n$Format:%H$\n", "a candidate's export attributes must not change the tree its checks run on");
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 function runHostileGitEvidenceScenario(): void {
+  runCandidateAttributesScenario();
   const reader = createGitSnapshotReader();
   const { dir, base, candidate } = buildScenarioRepo();
   const decoy = buildScenarioRepo();

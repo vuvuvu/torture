@@ -175,9 +175,13 @@ and one bounded check
 
 **In:** the declared check commands and the candidate commit.
 
-**Computed:** the candidate commit is archived once via `git archive`, and
-each check gets its own fresh `tar` extraction (a clean tree with no
-`.git`, no working-tree noise, no uncommitted edits), removed before the
+**Computed:** the candidate tree is read once into a private index file,
+and each check gets its own fresh `git checkout-index` extraction (a clean
+tree with no `.git`, no working-tree noise, no uncommitted edits, and every
+tracked file byte for byte: the candidate's own `.gitattributes` cannot
+drop files with `export-ignore`, rewrite them with `export-subst`, or hide
+diff content with `-diff`, because all kernel Git calls read attributes
+from the empty tree), removed before the
 next check starts, so one check's side effects cannot change what a later
 check observes. Each check command runs inside its extraction with a
 scrubbed environment — only `PATH`, `HOME`,
@@ -193,7 +197,7 @@ check's `commit`.
 **Why this shape:** check evidence must be *about the candidate*, not
 about whatever happens to be lying around in the working directory.
 Running from a clean extraction establishes that the command's working
-directory contains the archived candidate rather than the review repository's
+directory contains the extracted candidate rather than the review repository's
 working tree, and makes "the checks passed" a claim about that pinned tree.
 This is execution-context separation, not an OS/filesystem/network sandbox for
 the check command. The schema layer

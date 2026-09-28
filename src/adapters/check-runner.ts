@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { runGit } from "./git-command.ts";
@@ -32,19 +32,23 @@ export function boundText(text: string | undefined | null, limitBytes: number): 
   return `${sliced}\n...[truncated ${limitBytes} of ${bytes} bytes]`;
 }
 
-function archiveCandidate({ repo, candidate, archivePath }: { repo: string; candidate: string; archivePath: string }): { ok: boolean; problem?: string; detail?: string } {
-  const archive = runGit(["archive", "--format=tar", "--output", archivePath, candidate], repo);
-  if (archive.exitStatus !== 0) {
-    return { ok: false, problem: "archive-failed", detail: (archive.stderr ?? "").trim() };
+// The candidate's tree is loaded into a private index file once; the
+// repository's own index is never touched.
+function indexCandidate({ repo, candidate, indexPath }: { repo: string; candidate: string; indexPath: string }): { ok: boolean; problem?: string; detail?: string } {
+  const read = runGit(["read-tree", candidate], repo, { GIT_INDEX_FILE: indexPath });
+  if (read.exitStatus !== 0) {
+    return { ok: false, problem: "archive-failed", detail: (read.stderr ?? "").trim() };
   }
   return { ok: true };
 }
 
-function extractCandidateTree({ archivePath, targetDir }: { archivePath: string; targetDir: string }): { ok: boolean; problem?: string; detail?: string } {
-  mkdirSync(targetDir, { recursive: true });
-  const extract = spawnSync("tar", ["-x", "-f", archivePath, "-C", targetDir], { encoding: "utf8" });
-  if (extract.status !== 0) {
-    return { ok: false, problem: "extract-failed", detail: (extract.stderr ?? "").trim() };
+// checkout-index, unlike git archive, does not apply the candidate's
+// export-ignore or export-subst attributes, so the check sees every tracked
+// file byte for byte.
+function extractCandidateTree({ repo, indexPath, targetDir }: { repo: string; indexPath: string; targetDir: string }): { ok: boolean; problem?: string; detail?: string } {
+  const checkout = runGit(["checkout-index", "--all", "--force", `--prefix=${targetDir}${path.sep}`], repo, { GIT_INDEX_FILE: indexPath });
+  if (checkout.exitStatus !== 0) {
+    return { ok: false, problem: "extract-failed", detail: (checkout.stderr ?? "").trim() };
   }
   return { ok: true };
 }
@@ -117,8 +121,8 @@ export function runDeclaredChecks({
   }
   const tempRoot = mkdtempSync(path.join(tmpdir(), "torture-checks-"));
   try {
-    const archivePath = path.join(tempRoot, "candidate.tar");
-    const archived = archiveCandidate({ repo, candidate, archivePath });
+    const indexPath = path.join(tempRoot, "candidate.index");
+    const archived = indexCandidate({ repo, candidate, indexPath });
     if (!archived.ok) {
       return { ok: false, problem: archived.problem, detail: archived.detail, checkEvidence: [] };
     }
@@ -128,7 +132,7 @@ export function runDeclaredChecks({
     const checkEvidence: BoundedCheckEvidence[] = [];
     for (const [index, check] of checks.entries()) {
       const treeDir = path.join(tempRoot, `check-${index}`);
-      const materialized = extractCandidateTree({ archivePath, targetDir: treeDir });
+      const materialized = extractCandidateTree({ repo, indexPath, targetDir: treeDir });
       if (!materialized.ok) {
         return { ok: false, problem: materialized.problem, detail: materialized.detail, checkEvidence: [] };
       }
