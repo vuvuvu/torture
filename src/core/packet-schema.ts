@@ -4,6 +4,8 @@ import {
   PACKET_CANONICALIZATION,
   PACKET_OUTPUT_FORMAT,
   PACKET_PACKAGE_TYPE,
+  INTENT_SOURCES,
+  LEGACY_PACKET_VERSION,
   PACKET_VERSION,
   type ReviewPacket,
   type Violation
@@ -147,7 +149,9 @@ export function validatePacketShape(packet: unknown): Violation[] {
     return violations;
   }
   requireConst(packet, "packageType", PACKET_PACKAGE_TYPE, "packet.schema.packageType", violations);
-  requireConst(packet, "version", PACKET_VERSION, "packet.schema.version", violations);
+  if (packet.version !== PACKET_VERSION && packet.version !== LEGACY_PACKET_VERSION) {
+    violations.push(violation("packet.schema.version", `expected ${JSON.stringify(PACKET_VERSION)} or ${JSON.stringify(LEGACY_PACKET_VERSION)}, got ${JSON.stringify(packet.version)}`));
+  }
   requireConst(packet, "canonicalization", PACKET_CANONICALIZATION, "packet.schema.canonicalization", violations);
   if (!isHex64(packet.packetSha256)) {
     violations.push(violation("packet.schema.packetSha256", "must be 64 lowercase hex characters"));
@@ -166,6 +170,25 @@ export function validatePacketShape(packet: unknown): Violation[] {
         violations.push(violation("packet.schema.acceptanceCriteria", `entry ${index} must be a non-empty string`));
       }
     });
+  }
+  // Packet 1.1 separates caller-owned intent from worker-owned claims;
+  // legacy 1.0 packets predate that split and carry neither field.
+  if (packet.version === PACKET_VERSION) {
+    if (!INTENT_SOURCES.includes(packet.intentSource as never)) {
+      violations.push(violation("packet.schema.intentSource", `must be one of ${JSON.stringify(INTENT_SOURCES)}`));
+    }
+    if (packet.callerRequest !== null && (typeof packet.callerRequest !== "string" || packet.callerRequest.length === 0)) {
+      violations.push(violation("packet.schema.callerRequest", "must be a non-empty string or null"));
+    }
+    if (packet.intentSource === "verbatim-request" && typeof packet.callerRequest !== "string") {
+      violations.push(violation("packet.schema.callerRequest", 'intentSource "verbatim-request" requires the verbatim callerRequest'));
+    }
+    const claims = packet.workerClaims;
+    if (!Array.isArray(claims) || claims.length === 0) {
+      violations.push(violation("packet.schema.workerClaims", "must be a non-empty array of strings"));
+    } else {
+      requireStringArray(packet, "workerClaims", "packet.schema.workerClaims", violations);
+    }
   }
   requireNonEmptyString(packet, "diff", "packet.schema.diff", violations);
   if (typeof packet.diffStat !== "string") {

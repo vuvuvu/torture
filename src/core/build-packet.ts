@@ -2,7 +2,7 @@ import { canonicalPacketBytes, computeContentSha256, computePacketSha256 } from 
 import { PACKET_CANONICALIZATION, PACKET_OUTPUT_FORMAT, PACKET_PACKAGE_TYPE, PACKET_VERSION } from "./types.ts";
 import { validatePacket } from "./packet-schema.ts";
 import { evaluatePacketBudget } from "./budget.ts";
-import type { CheckEvidence, ReviewPacket, SupportingContent, Violation } from "./types.ts";
+import type { CheckEvidence, IntentSource, ReviewPacket, SupportingContent, Violation } from "./types.ts";
 
 export interface PacketSubjectInput {
   repo: string;
@@ -10,6 +10,9 @@ export interface PacketSubjectInput {
   candidate: string;
   mission: string;
   acceptanceCriteria: string[];
+  intentSource: IntentSource;
+  callerRequest: string | null;
+  workerClaims: string[];
   knownRisks: string[];
   omittedEvidence: string[];
 }
@@ -52,6 +55,9 @@ export function assemblePacket(input: PacketAssemblyInput): PacketAssembly {
     candidate: subject.candidate,
     mission: subject.mission,
     acceptanceCriteria: subject.acceptanceCriteria,
+    intentSource: subject.intentSource,
+    callerRequest: subject.callerRequest,
+    workerClaims: subject.workerClaims,
     diff: evidence.diff,
     diffStat: evidence.diffStat,
     changedFiles: evidence.changedFiles,

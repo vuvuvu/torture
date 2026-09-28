@@ -35,7 +35,10 @@ export function buildReceipt(input: BuildReceiptInput): ReviewReceipt {
     base: packet.base,
     candidate: packet.candidate,
     mission: packet.mission,
-    acceptanceCriteria: packet.acceptanceCriteria
+    acceptanceCriteria: packet.acceptanceCriteria,
+    intentSource: packet.intentSource,
+    callerRequest: packet.callerRequest,
+    workerClaims: packet.workerClaims
   };
   const evidenceIdentity: EvidenceIdentity = {
     packetSha256: packet.packetSha256,
@@ -43,7 +46,7 @@ export function buildReceipt(input: BuildReceiptInput): ReviewReceipt {
   };
   return {
     packageType: "torture-receipt",
-    version: "1.3",
+    version: "1.4",
     kernelVersion: input.kernelVersion,
     receiptId: input.receiptId,
     createdAt: input.createdAt,

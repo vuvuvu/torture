@@ -194,12 +194,14 @@ try {
     intentPath,
     `${JSON.stringify(
       {
-        intentVersion: "1",
+        intentVersion: "2",
         repo: subjectDir,
         base,
         candidate,
         mission: "Change line 2 and add b.txt.",
         acceptanceCriteria: ["a.txt line 2 changed", "b.txt exists"],
+        intentSource: "harness",
+        workerClaims: ["Changed a.txt line 2", "Added b.txt"],
         checks: [{ command: "cat a.txt" }],
         supportingFiles: [{ path: "b.txt" }],
         knownRisks: [],

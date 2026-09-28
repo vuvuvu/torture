@@ -1,7 +1,8 @@
 import { isHex64, isPlainObject, violation } from "./helpers.ts";
 import type { Violation } from "./types.ts";
 
-export type SupportedReceiptVersion = "1.0" | "1.1" | "1.2" | "1.3";
+export type SupportedReceiptVersion = "1.0" | "1.1" | "1.2" | "1.3" | "1.4";
+const INTENT_SOURCE_VALUES = ["verbatim-request", "harness", "worker-reformulation"] as const;
 
 export interface ReceiptShapeResult {
   receipt: Record<string, unknown> | null;
@@ -36,7 +37,7 @@ function requireStringArray(value: unknown, rule: string, violations: Violation[
   });
 }
 
-function validateSubject(value: unknown, violations: Violation[]): void {
+function validateSubject(value: unknown, version: SupportedReceiptVersion, violations: Violation[]): void {
   if (!isPlainObject(value)) {
     violations.push(violation("verify.subject.shape", "subject must be a JSON object"));
     return;
@@ -45,6 +46,15 @@ function validateSubject(value: unknown, violations: Violation[]): void {
     requireNonEmptyString(value, key, `verify.subject.${key}`, violations);
   }
   requireStringArray(value.acceptanceCriteria, "verify.subject.acceptanceCriteria", violations, false);
+  if (version === "1.4") {
+    if (!INTENT_SOURCE_VALUES.includes(value.intentSource as (typeof INTENT_SOURCE_VALUES)[number])) {
+      violations.push(violation("verify.subject.intentSource", `must be one of ${JSON.stringify(INTENT_SOURCE_VALUES)}`));
+    }
+    if (value.callerRequest !== null && (typeof value.callerRequest !== "string" || value.callerRequest.length === 0)) {
+      violations.push(violation("verify.subject.callerRequest", "must be a non-empty string or null"));
+    }
+    requireStringArray(value.workerClaims, "verify.subject.workerClaims", violations, false);
+  }
 }
 
 function validateEvidenceIdentity(value: unknown, violations: Violation[]): void {
@@ -125,7 +135,7 @@ function validateRuntime(value: unknown, version: SupportedReceiptVersion, viola
     violations.push(violation("verify.reviewerBoundary.runtime.admitted", "must be a boolean"));
   }
   requireStringArray(value.invocationFlags, "verify.reviewerBoundary.runtime.invocationFlags", violations);
-  if (version === "1.2" || version === "1.3") {
+  if (version === "1.2" || version === "1.3" || version === "1.4") {
     validateExecution(value.execution, violations);
   } else if (value.exitStatus !== null && !Number.isSafeInteger(value.exitStatus)) {
     violations.push(violation("verify.reviewerBoundary.runtime.exitStatus", "must be an integer or null"));
@@ -227,12 +237,12 @@ export function validateReceiptShape(value: unknown): ReceiptShapeResult {
   if (value.packageType !== "torture-receipt") {
     violations.push(violation("verify.receipt.packageType", `expected "torture-receipt", got ${JSON.stringify(value.packageType)}`));
   }
-  if (value.version !== "1.0" && value.version !== "1.1" && value.version !== "1.2" && value.version !== "1.3") {
-    violations.push(violation("verify.receipt.version", `expected "1.0", "1.1", "1.2", or "1.3", got ${JSON.stringify(value.version)}`));
+  if (value.version !== "1.0" && value.version !== "1.1" && value.version !== "1.2" && value.version !== "1.3" && value.version !== "1.4") {
+    violations.push(violation("verify.receipt.version", `expected "1.0", "1.1", "1.2", "1.3", or "1.4", got ${JSON.stringify(value.version)}`));
     return { receipt: value, version: null, violations };
   }
   const version = value.version;
-  if (version === "1.1" || version === "1.2" || version === "1.3") {
+  if (version !== "1.0") {
     requireNonEmptyString(value, "kernelVersion", "verify.receipt.kernelVersion", violations);
   }
   requireNonEmptyString(value, "receiptId", "verify.receipt.receiptId", violations);
@@ -244,7 +254,7 @@ export function validateReceiptShape(value: unknown): ReceiptShapeResult {
   if (value.judgment !== null && !isPlainObject(value.judgment)) {
     violations.push(violation("verify.judgment.type", "judgment must be a JSON object or null"));
   }
-  validateSubject(value.subject, violations);
+  validateSubject(value.subject, version, violations);
   validateEvidenceIdentity(value.evidenceIdentity, violations);
   validateReviewerBoundary(value.reviewerBoundary, version, violations);
   validateRecordedValidation(value.validation, violations);

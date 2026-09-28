@@ -108,11 +108,14 @@ default behavior.
 `runCycle` in `src/run.ts`
 
 **In:** the intent object — repo path, `base` and `candidate` commit ids,
-a standalone mission, acceptance criteria, **at least one declared
-check**, optional supporting-file selectors, and optional
+the caller-owned mission and acceptance criteria with their declared
+`intentSource` (and the verbatim `callerRequest` when available), the
+worker's explicit `workerClaims`, **at least one declared check**, optional supporting-file selectors, and optional
 `knownRisks`/`omittedEvidence` disclosure lists.
 
-**Computed:** pure shape validation. `intentVersion` must be `"1"`; both
+**Computed:** pure shape validation. `intentVersion` must be `"2"` (version `"1"` merged caller intent and
+worker claims and is refused); `intentSource` must be declared and
+`workerClaims` must be non-empty; both
 commit ids must be full 40–64 character lowercase hex git object ids (short
 SHAs are rejected on purpose — a pinned subject must be unambiguous);
 the mission must be non-empty; criteria non-empty strings; every check

@@ -354,6 +354,9 @@ export function runCycle(options: CycleOptions): CycleOutcome {
       candidate: intent.candidate,
       mission: intent.mission,
       acceptanceCriteria: intent.acceptanceCriteria,
+      intentSource: intent.intentSource,
+      callerRequest: intent.callerRequest ?? null,
+      workerClaims: intent.workerClaims,
       knownRisks: intent.knownRisks ?? [],
       omittedEvidence: intent.omittedEvidence ?? []
     },

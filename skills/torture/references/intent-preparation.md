@@ -2,6 +2,8 @@
 
 The human states the goal. The caller turns it into standalone review intent so the critic needs no worker conversation.
 
+Intent carries two authorities. `mission` and `acceptanceCriteria` are the caller's obligation: what was required. `workerClaims` are the worker's explicit claims: what it says it accomplished. Keep them separate even when you are both caller and worker. Set `intentSource` truthfully: `verbatim-request` only when the mission restates the human's own request and you include that request word for word as `callerRequest`; `harness` when a harness supplied the requirement; otherwise `worker-reformulation`. Whenever you have the human's request, include it verbatim as `callerRequest`, so the critic can see whether the mission narrowed it. Never narrow the mission or criteria to match what was built; state gaps in `workerClaims`, `knownRisks` or `omittedEvidence` instead.
+
 ## Select and prepare the subject
 
 Inspect the requested source state and actual diff. Choose a full base commit that is an ancestor of the candidate and makes the requested change visible. For current uncommitted work, the source `HEAD` is the base for the working-file delta; an earlier ancestor may be appropriate if the mission also covers earlier commits. Do not default to `HEAD~1`.
@@ -34,7 +36,7 @@ Write `intent.json` outside the review repository:
 
 ```json
 {
-  "intentVersion": "1",
+  "intentVersion": "2",
   "repo": "/absolute/path/to/temporary/review-repo",
   "base": "1111111111111111111111111111111111111111",
   "candidate": "2222222222222222222222222222222222222222",
@@ -43,6 +45,12 @@ Write `intent.json` outside the review repository:
     "503 responses are retried at most twice",
     "Successful responses are not retried",
     "Other error responses retain their existing behavior"
+  ],
+  "intentSource": "verbatim-request",
+  "callerRequest": "Retry HTTP 503 responses without changing other response behavior.",
+  "workerClaims": [
+    "Only 503 responses are retried, at most twice",
+    "Added tests covering 503, 200 and 500 responses"
   ],
   "checks": [{ "command": "npm ci && npm test" }],
   "supportingFiles": [{ "path": "src/retry-policy.ts" }],

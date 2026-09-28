@@ -11,13 +11,26 @@ export interface SupportingFileSelector {
   endLine?: number;
 }
 
+// Who authored the caller-owned intent (mission and acceptance criteria).
+// A harness may let one model both implement and describe work, so the
+// kernel cannot prove authorship; it records the declared source and never
+// upgrades it. A worker's restatement stays a worker reformulation.
+export type IntentSource = "verbatim-request" | "harness" | "worker-reformulation";
+export const INTENT_SOURCES: readonly IntentSource[] = ["verbatim-request", "harness", "worker-reformulation"];
+
 export interface ReviewIntent {
-  intentVersion: "1";
+  intentVersion: "2";
   repo: string;
   base: string;
   candidate: string;
+  // Caller-owned obligation: what was required.
   mission: string;
   acceptanceCriteria: string[];
+  intentSource: IntentSource;
+  // The caller's own words, verbatim, when available.
+  callerRequest?: string;
+  // Worker-owned, explicit, untrusted: what the worker says it accomplished.
+  workerClaims: string[];
   checks: DeclaredCheck[];
   supportingFiles?: SupportingFileSelector[];
   knownRisks?: string[];
@@ -60,7 +73,9 @@ export interface ReviewInstructions {
 }
 
 export const PACKET_PACKAGE_TYPE = "torture-packet";
-export const PACKET_VERSION = "1.0";
+export const PACKET_VERSION = "1.1";
+// Packets written before caller intent and worker claims were separated.
+export const LEGACY_PACKET_VERSION = "1.0";
 export const PACKET_OUTPUT_FORMAT = "ReviewJudgment";
 export const PACKET_CANONICALIZATION =
   "packetSha256 is the SHA-256 of the UTF-8 JSON serialization of this packet with object keys recursively sorted and the self-referential packetSha256 and packetBytes fields excluded; packetBytes is the byte length of that canonical form, not of the pretty-printed file";
@@ -78,6 +93,9 @@ export interface ReviewPacket {
   candidate: string;
   mission: string;
   acceptanceCriteria: string[];
+  intentSource: IntentSource;
+  callerRequest: string | null;
+  workerClaims: string[];
   diff: string;
   diffStat: string;
   changedFiles: string[];
@@ -196,6 +214,10 @@ export interface ReceiptSubject {
   candidate: string;
   mission: string;
   acceptanceCriteria: string[];
+  // Present from receipt 1.4: caller-intent provenance and worker claims.
+  intentSource?: IntentSource;
+  callerRequest?: string | null;
+  workerClaims?: string[];
 }
 
 export interface EvidenceIdentity {
@@ -251,7 +273,7 @@ export interface MutationCheck {
 
 export interface ReviewReceipt {
   packageType: "torture-receipt";
-  version: "1.3";
+  version: "1.4";
   kernelVersion: string;
   receiptId: string;
   createdAt: string;

@@ -4,11 +4,11 @@
   "title": "ReviewIntent",
   "description": "The review contract a calling harness hands to `torture run --intent <path>`. This schema mirrors src/core/validate-intent.ts so callers can validate before spending anything; the kernel's own validator remains the authoritative enforcement at run time. Unknown properties are accepted and ignored, exactly as the validator ignores them. The three disclosure fields are nullable because the validator coalesces null to empty (`?? []`).",
   "type": "object",
-  "required": ["intentVersion", "repo", "base", "candidate", "mission", "acceptanceCriteria", "checks"],
+  "required": ["intentVersion", "repo", "base", "candidate", "mission", "acceptanceCriteria", "intentSource", "workerClaims", "checks"],
   "properties": {
     "intentVersion": {
-      "const": "1",
-      "description": "Contract version; only \"1\" is defined."
+      "const": "2",
+      "description": "Contract version; only \"2\" is accepted. Version \"1\" merged caller intent and worker claims into one field and is refused."
     },
     "repo": {
       "type": "string",
@@ -28,13 +28,29 @@
     "mission": {
       "type": "string",
       "minLength": 1,
-      "description": "Standalone statement of the change and what it claims to do. This is the question the critic answers; write it so a reader with no other context can judge the candidate against it."
+      "description": "Caller-owned: standalone statement of what was required. This is the obligation the critic holds the candidate to; write it so a reader with no other context can judge the candidate against it. Who wrote it is declared in intentSource."
     },
     "acceptanceCriteria": {
       "type": "array",
       "minItems": 1,
       "items": { "type": "string", "minLength": 1 },
-      "description": "Concrete, checkable criteria the critic holds the diff against."
+      "description": "Caller-owned: concrete, checkable criteria the critic holds the diff against."
+    },
+    "intentSource": {
+      "type": "string",
+      "enum": ["verbatim-request", "harness", "worker-reformulation"],
+      "description": "Who authored mission and acceptanceCriteria: the caller's own words (verbatim-request), a harness-supplied requirement (harness), or the worker's restatement of the request (worker-reformulation). The kernel cannot prove authorship; it records this declaration. Never label a worker's restatement as verbatim."
+    },
+    "callerRequest": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The caller's request in their own words, verbatim, when available. Required when intentSource is verbatim-request."
+    },
+    "workerClaims": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Worker-owned: the explicit claims the worker makes about what it accomplished. Required and untrusted; the critic tests them against the caller-owned mission and criteria, so narrowing a claim cannot remove a caller obligation."
     },
     "checks": {
       "type": "array",
@@ -69,5 +85,7 @@
       "items": { "type": "string" },
       "description": "Optional honest disclosures of evidence deliberately left out of the packet. Null is accepted and treated as absent."
     }
-  }
+  },
+  "if": { "properties": { "intentSource": { "const": "verbatim-request" } }, "required": ["intentSource"] },
+  "then": { "required": ["callerRequest"] }
 }

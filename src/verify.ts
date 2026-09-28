@@ -88,6 +88,16 @@ export function verifyReceipt(input: VerifyReceiptInput): VerifyOutcome {
       );
     }
   }
+  if (receiptShape.version === "1.4") {
+    for (const key of ["intentSource", "callerRequest"] as const) {
+      if (subject[key] !== packet[key]) {
+        violations.push(violation(`verify.binding.subject.${key}`, `receipt records ${JSON.stringify(subject[key])}, packet records ${JSON.stringify(packet[key])}`));
+      }
+    }
+    if (!equalStringArrays(subject.workerClaims, packet.workerClaims)) {
+      violations.push(violation("verify.binding.subject.workerClaims", `receipt records ${JSON.stringify(subject.workerClaims)}, packet records ${JSON.stringify(packet.workerClaims)}`));
+    }
+  }
   if (!equalStringArrays(subject.acceptanceCriteria, packet.acceptanceCriteria)) {
     violations.push(
       violation(
@@ -124,13 +134,14 @@ export function verifyReceipt(input: VerifyReceiptInput): VerifyOutcome {
   // preserve the historical interpretation by treating its mutation check
   // as available. Schema 1.3 derives directly from its recorded checked and
   // changed facts.
-  const modernVersion = receiptShape.version === "1.2" || receiptShape.version === "1.3";
+  const modernVersion = receiptShape.version === "1.2" || receiptShape.version === "1.3" || receiptShape.version === "1.4";
+  const observedExit = receiptShape.version === "1.3" || receiptShape.version === "1.4";
   const routeMutationCheck = {
-    checked: receiptShape.version === "1.3" ? mutationCheck.checked === true : true,
+    checked: observedExit ? mutationCheck.checked === true : true,
     changed: mutationCheck.changed === true
   };
   if (
-    receiptShape.version === "1.3" &&
+    observedExit &&
     reviewerBoundary.runtime !== null &&
     mutationCheck.checked !== true &&
     mutationCheck.reason !== "workspace-observation-unavailable"

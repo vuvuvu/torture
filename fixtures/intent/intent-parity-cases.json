@@ -6,7 +6,9 @@
       "name": "full valid intent is accepted by both",
       "expectedValid": true,
       "intent": {
-        "intentVersion": "1",
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
         "repo": "/tmp/scenario-repo",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
         "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
@@ -22,7 +24,9 @@
       "name": "minimal valid intent with all optional fields absent",
       "expectedValid": true,
       "intent": {
-        "intentVersion": "1",
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
         "repo": "/tmp/scenario-repo",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
         "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
@@ -35,7 +39,9 @@
       "name": "explicit null disclosure lists are accepted as absent",
       "expectedValid": true,
       "intent": {
-        "intentVersion": "1",
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
         "repo": "/tmp/scenario-repo",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
         "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
@@ -51,7 +57,9 @@
       "name": "unknown extra properties are ignored by both",
       "expectedValid": true,
       "intent": {
-        "intentVersion": "1",
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
         "repo": "/tmp/scenario-repo",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
         "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
@@ -65,7 +73,9 @@
       "name": "64-character SHA-256-repo commit ids are accepted",
       "expectedValid": true,
       "intent": {
-        "intentVersion": "1",
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
         "repo": "/tmp/scenario-repo",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7a00123456789abcdef01234567",
         "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4ffedcba9876543210fedcba98",
@@ -78,7 +88,9 @@
       "name": "65-character commit ids fail both (the id pattern caps at 64)",
       "expectedValid": false,
       "intent": {
-        "intentVersion": "1",
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
         "repo": "/tmp/scenario-repo",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7a00123456789abcdef0123456",
         "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4ffedcba9876543210fedcba987",
@@ -91,7 +103,7 @@
       "name": "wrong intentVersion fails both",
       "expectedValid": false,
       "intent": {
-        "intentVersion": "2",
+        "intentVersion": "3",
         "repo": "/tmp/scenario-repo",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
         "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
@@ -126,7 +138,9 @@
       "name": "empty repo path fails both",
       "expectedValid": false,
       "intent": {
-        "intentVersion": "1",
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
         "repo": "",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
         "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
@@ -139,7 +153,9 @@
       "name": "39-character base SHA fails both",
       "expectedValid": false,
       "intent": {
-        "intentVersion": "1",
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
         "repo": "/tmp/scenario-repo",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7",
         "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
@@ -152,7 +168,9 @@
       "name": "uppercase candidate SHA fails both",
       "expectedValid": false,
       "intent": {
-        "intentVersion": "1",
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
         "repo": "/tmp/scenario-repo",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
         "candidate": "0DB4B1206DB83CDC1AA2136159A8B62CFAFF2F4F",
@@ -165,7 +183,9 @@
       "name": "empty mission fails both",
       "expectedValid": false,
       "intent": {
-        "intentVersion": "1",
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
         "repo": "/tmp/scenario-repo",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
         "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
@@ -178,7 +198,9 @@
       "name": "empty acceptance criteria array fails both",
       "expectedValid": false,
       "intent": {
-        "intentVersion": "1",
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
         "repo": "/tmp/scenario-repo",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
         "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
@@ -191,7 +213,9 @@
       "name": "non-string acceptance criterion fails both",
       "expectedValid": false,
       "intent": {
-        "intentVersion": "1",
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
         "repo": "/tmp/scenario-repo",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
         "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
@@ -204,7 +228,9 @@
       "name": "empty-string acceptance criterion fails both",
       "expectedValid": false,
       "intent": {
-        "intentVersion": "1",
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
         "repo": "/tmp/scenario-repo",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
         "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
@@ -217,7 +243,9 @@
       "name": "missing checks fails both",
       "expectedValid": false,
       "intent": {
-        "intentVersion": "1",
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
         "repo": "/tmp/scenario-repo",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
         "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
@@ -229,7 +257,9 @@
       "name": "empty checks array fails both",
       "expectedValid": false,
       "intent": {
-        "intentVersion": "1",
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
         "repo": "/tmp/scenario-repo",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
         "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
@@ -242,7 +272,9 @@
       "name": "check without a command fails both",
       "expectedValid": false,
       "intent": {
-        "intentVersion": "1",
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
         "repo": "/tmp/scenario-repo",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
         "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
@@ -255,7 +287,9 @@
       "name": "check with empty command fails both",
       "expectedValid": false,
       "intent": {
-        "intentVersion": "1",
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
         "repo": "/tmp/scenario-repo",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
         "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
@@ -268,7 +302,9 @@
       "name": "non-object check entry fails both",
       "expectedValid": false,
       "intent": {
-        "intentVersion": "1",
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
         "repo": "/tmp/scenario-repo",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
         "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
@@ -281,7 +317,9 @@
       "name": "non-array supportingFiles fails both",
       "expectedValid": false,
       "intent": {
-        "intentVersion": "1",
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
         "repo": "/tmp/scenario-repo",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
         "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
@@ -295,7 +333,9 @@
       "name": "supporting file entry without a path fails both",
       "expectedValid": false,
       "intent": {
-        "intentVersion": "1",
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
         "repo": "/tmp/scenario-repo",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
         "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
@@ -309,7 +349,9 @@
       "name": "knownRisks with a non-string entry fails both",
       "expectedValid": false,
       "intent": {
-        "intentVersion": "1",
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
         "repo": "/tmp/scenario-repo",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
         "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
@@ -323,7 +365,9 @@
       "name": "non-array omittedEvidence fails both",
       "expectedValid": false,
       "intent": {
-        "intentVersion": "1",
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
         "repo": "/tmp/scenario-repo",
         "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
         "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
@@ -332,6 +376,46 @@
         "checks": [{ "command": "npm test" }],
         "omittedEvidence": {}
       }
+    },
+    {
+      "name": "intent version 1 is refused because it merged caller intent and worker claims",
+      "expectedValid": false,
+      "intent": { "intentVersion": "1", "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "Add the retry policy and nothing else.", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": "npm test" }] }
+    },
+    {
+      "name": "missing worker claims fail both",
+      "expectedValid": false,
+      "intent": { "intentVersion": "2", "intentSource": "harness", "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "Add the retry policy and nothing else.", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": "npm test" }] }
+    },
+    {
+      "name": "empty worker claims fail both",
+      "expectedValid": false,
+      "intent": { "intentVersion": "2", "intentSource": "harness", "workerClaims": [], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "Add the retry policy and nothing else.", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": "npm test" }] }
+    },
+    {
+      "name": "missing intentSource fails both",
+      "expectedValid": false,
+      "intent": { "intentVersion": "2", "workerClaims": ["Added retries"], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "Add the retry policy and nothing else.", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": "npm test" }] }
+    },
+    {
+      "name": "an unknown intentSource fails both",
+      "expectedValid": false,
+      "intent": { "intentVersion": "2", "intentSource": "caller", "workerClaims": ["Added retries"], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "Add the retry policy and nothing else.", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": "npm test" }] }
+    },
+    {
+      "name": "verbatim-request without the verbatim callerRequest fails both",
+      "expectedValid": false,
+      "intent": { "intentVersion": "2", "intentSource": "verbatim-request", "workerClaims": ["Added retries"], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "Add the retry policy and nothing else.", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": "npm test" }] }
+    },
+    {
+      "name": "verbatim-request with the verbatim callerRequest is accepted by both",
+      "expectedValid": true,
+      "intent": { "intentVersion": "2", "intentSource": "verbatim-request", "callerRequest": "Add the retry policy and nothing else.", "workerClaims": ["Added retries"], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "Add the retry policy and nothing else.", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": "npm test" }] }
+    },
+    {
+      "name": "an empty callerRequest fails both",
+      "expectedValid": false,
+      "intent": { "intentVersion": "2", "intentSource": "harness", "callerRequest": "", "workerClaims": ["Added retries"], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "Add the retry policy and nothing else.", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": "npm test" }] }
     }
   ]
 }

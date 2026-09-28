@@ -14,7 +14,7 @@ Choose `base` as an actual ancestor that represents the requested comparison. Do
 
 ```json
 {
-  "intentVersion": "1",
+  "intentVersion": "2",
   "repo": "/absolute/path/to/clean-temporary-review-repo",
   "base": "1111111111111111111111111111111111111111",
   "candidate": "2222222222222222222222222222222222222222",
@@ -23,6 +23,12 @@ Choose `base` as an actual ancestor that represents the requested comparison. Do
     "503 responses are retried at most twice",
     "Successful responses are not retried"
   ],
+  "intentSource": "verbatim-request",
+  "callerRequest": "Add retries for HTTP 503 responses without changing other response behavior.",
+  "workerClaims": [
+    "Only 503 responses are retried, at most twice",
+    "Added tests for 503, 200 and 500 responses"
+  ],
   "checks": [{ "command": "npm ci && npm test" }],
   "supportingFiles": [{ "path": "src/retry-policy.ts" }],
   "knownRisks": [],
@@ -30,7 +36,7 @@ Choose `base` as an actual ancestor that represents the requested comparison. Do
 }
 ```
 
-`mission` and criteria must stand alone without worker conversation. At least one meaningful check is required. Each check runs in its own fresh extraction of the candidate's tracked files, without `.git` or preinstalled dependencies, so dependency setup belongs in the same command (for example `npm ci && npm test`). Supporting files use candidate-relative paths. Disclose consequential unavailable evidence and known risks.
+`mission` and `acceptanceCriteria` are the caller's obligation and must stand alone without worker conversation. `intentSource` declares who wrote them: `verbatim-request` (the caller's own words, which then must also be supplied verbatim as `callerRequest`), `harness`, or `worker-reformulation`. The kernel cannot prove authorship; it records the declaration, and a worker's restatement must stay labelled `worker-reformulation`. `workerClaims` are the worker's explicit claims about what it accomplished; they are required, untrusted, and cannot narrow the caller's obligation. Intent version `"1"`, which merged the two, is refused. At least one meaningful check is required. Each check runs in its own fresh extraction of the candidate's tracked files, without `.git` or preinstalled dependencies, so dependency setup belongs in the same command (for example `npm ci && npm test`). Supporting files use candidate-relative paths. Disclose consequential unavailable evidence and known risks.
 
 ## Invoke and consume
 

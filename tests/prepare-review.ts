@@ -108,9 +108,10 @@ try {
   assert.equal(git(current.repo, "ls-files", "delete.txt", "rename-old.txt", "ignored.txt"), "");
   const intentPath = path.join(work, "intent.json");
   writeFileSync(intentPath, JSON.stringify({
-    intentVersion: "1", repo: current.repo, base: committed, candidate: current.candidate,
+    intentVersion: "2", repo: current.repo, base: committed, candidate: current.candidate,
     mission: "Represent the current source files in a temporary review candidate.",
     acceptanceCriteria: ["Tracked edits, deletion, rename, and untracked file are present"],
+    intentSource: "harness", workerClaims: ["The candidate contains the current source files"],
     checks: [{ command: "test -f new.txt && test ! -e delete.txt" }],
     supportingFiles: [], knownRisks: [], omittedEvidence: []
   }));

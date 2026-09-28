@@ -125,7 +125,7 @@ function runBudgetFixture(fixture: any): void {
 // an unverified schema keyword would silently stop mirroring the validator.
 const SUPPORTED_SCHEMA_KEYWORDS = new Set([
   "$schema", "$id", "title", "description",
-  "type", "const", "pattern", "minLength", "minItems", "items", "required", "properties"
+  "type", "const", "enum", "pattern", "minLength", "minItems", "items", "required", "properties", "if", "then"
 ]);
 
 function assertOnlySupportedSchemaKeywords(schema: any, at: string): void {
@@ -138,6 +138,11 @@ function assertOnlySupportedSchemaKeywords(schema: any, at: string): void {
   }
   if (schema.items !== undefined) {
     assertOnlySupportedSchemaKeywords(schema.items, `${at}.items`);
+  }
+  for (const branch of ["if", "then"] as const) {
+    if (schema[branch] !== undefined) {
+      assertOnlySupportedSchemaKeywords(schema[branch], `${at}.${branch}`);
+    }
   }
 }
 
@@ -153,6 +158,12 @@ function schemaTypeOf(value: unknown): string {
 function schemaValidate(schema: any, value: unknown): boolean {
   if (schema.const !== undefined) {
     return JSON.stringify(value) === JSON.stringify(schema.const);
+  }
+  if (schema.enum !== undefined && !schema.enum.some((entry: unknown) => JSON.stringify(entry) === JSON.stringify(value))) {
+    return false;
+  }
+  if (schema.if !== undefined && schema.then !== undefined && schemaValidate(schema.if, value) && !schemaValidate(schema.then, value)) {
+    return false;
   }
   if (schema.type !== undefined) {
     const allowed = Array.isArray(schema.type) ? schema.type : [schema.type];
@@ -604,12 +615,15 @@ function runCheckRunnerScenario(): void {
 
 function scenarioIntent(repo: ScenarioRepo) {
   return {
-    intentVersion: "1" as const,
+    intentVersion: "2" as const,
     repo: repo.dir,
     base: repo.base,
     candidate: repo.candidate,
     mission: "Change line 2 and add b.txt.",
     acceptanceCriteria: ["a.txt line 2 changed", "b.txt exists"],
+    intentSource: "verbatim-request" as const,
+    callerRequest: "Change line 2 and add b.txt.",
+    workerClaims: ["Changed a.txt line 2", "Added b.txt"],
     checks: [{ command: "cat a.txt" }],
     supportingFiles: [{ path: "b.txt" }],
     knownRisks: [],
@@ -926,7 +940,9 @@ function runReviewCycleScenario(): void {
     assert.ok(approve.receipt.kernelVersion.length > 0, "receipt must record kernel provenance");
     assert.equal(approve.receipt.reviewerBoundary.isolation?.strongIsolationEquivalent, false);
     assert.equal(approve.receipt.reviewerBoundary.runtime?.runtime, "stub");
-    assert.equal(approve.receipt.version, "1.3");
+    assert.equal(approve.receipt.version, "1.4");
+    assert.equal(approve.receipt.subject.intentSource, "verbatim-request", "the receipt must carry the declared caller-intent source");
+    assert.deepEqual(approve.receipt.subject.workerClaims, ["Changed a.txt line 2", "Added b.txt"], "the receipt must carry the worker's explicit claims");
     assert.deepEqual(approve.receipt.reviewerBoundary.runtime?.execution, completedExecution());
     assert.equal(approve.receipt.judgment?.status, "APPROVED");
     assert.equal(approve.receipt.mutationCheck.changed, false);
@@ -1767,7 +1783,10 @@ function runVerifyScenario(): void {
       base: "f".repeat(40),
       candidate: "e".repeat(40),
       mission: "A different mission.",
-      acceptanceCriteria: ["A different acceptance criterion."]
+      acceptanceCriteria: ["A different acceptance criterion."],
+      intentSource: "harness",
+      callerRequest: "A different request.",
+      workerClaims: ["A narrower claim."]
     };
     for (const [key, value] of Object.entries(subjectMutations)) {
       const changed = structuredClone(receipt);
