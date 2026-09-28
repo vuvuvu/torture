@@ -1,0 +1,74 @@
+{
+  "name": "an approval covering every declared obligation is valid",
+  "kind": "validate-judgment",
+  "packet": {
+    "version": "1.1",
+    "packetSha256": "abababababababababababababababababababababababababababababababab",
+    "acceptanceCriteria": [
+      "503 responses are retried at most twice",
+      "Other error responses are not retried"
+    ],
+    "workerClaims": [
+      "Only 503 responses are retried",
+      "Added tests for 503 and 500"
+    ],
+    "checkEvidence": [
+      {
+        "command": "npm test",
+        "exitStatus": 0,
+        "timedOut": false
+      }
+    ]
+  },
+  "judgment": {
+    "packageType": "torture-judgment",
+    "version": "1.0",
+    "packetSha256": "abababababababababababababababababababababababababababababababab",
+    "status": "APPROVED",
+    "findings": [],
+    "evidenceChecked": [
+      {
+        "label": "npm test",
+        "result": "PASS",
+        "notes": "exit 0"
+      }
+    ],
+    "unsupportedOrAmbiguousClaims": [],
+    "criticRouting": {
+      "returnTo": "Landing",
+      "reason": "looks fine"
+    },
+    "obligationVerdicts": [
+      {
+        "obligation": "criterion",
+        "index": 0,
+        "result": "PASS",
+        "evidence": "diff and npm test output"
+      },
+      {
+        "obligation": "criterion",
+        "index": 1,
+        "result": "PASS",
+        "evidence": "diff and npm test output"
+      },
+      {
+        "obligation": "claim",
+        "index": 0,
+        "result": "PASS",
+        "evidence": "diff and npm test output"
+      },
+      {
+        "obligation": "claim",
+        "index": 1,
+        "result": "PASS",
+        "evidence": "diff and npm test output"
+      }
+    ]
+  },
+  "expected": {
+    "valid": true,
+    "route": "APPROVED",
+    "exitCode": 0,
+    "violationRules": []
+  }
+}

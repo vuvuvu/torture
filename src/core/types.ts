@@ -176,6 +176,18 @@ export interface UnsupportedClaim {
   requiredResolution: string;
 }
 
+// One verdict per declared obligation, addressed by packet-controlled
+// position: acceptanceCriteria[index] or workerClaims[index].
+export type ObligationKind = "criterion" | "claim";
+export type ObligationResult = "PASS" | "FAIL" | "UNSUPPORTED";
+
+export interface ObligationVerdict {
+  obligation: ObligationKind;
+  index: number;
+  result: ObligationResult;
+  evidence: string;
+}
+
 export interface RoutingRecommendation {
   returnTo: ReturnTo;
   reason: string;
@@ -189,6 +201,8 @@ export interface CriticJudgment {
   findings: Finding[];
   evidenceChecked: EvidenceCheck[];
   unsupportedOrAmbiguousClaims: UnsupportedClaim[];
+  // Required when the packet declares obligations (packet 1.1).
+  obligationVerdicts?: ObligationVerdict[];
   criticRouting: RoutingRecommendation;
 }
 

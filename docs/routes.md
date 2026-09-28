@@ -35,6 +35,7 @@ Among the maintained requirements:
 - the judgment binds to the packet;
 - no material findings are recorded;
 - no unsupported or ambiguous claims are recorded;
+- every declared obligation (each acceptance criterion and each worker claim) has exactly one verdict, and every verdict is `PASS`;
 - checked evidence required for approval is reported as passing;
 - packet check evidence required for approval passed;
 - routing returns to `Landing`;

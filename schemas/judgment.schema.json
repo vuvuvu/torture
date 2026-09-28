@@ -12,6 +12,7 @@
     "findings",
     "evidenceChecked",
     "unsupportedOrAmbiguousClaims",
+    "obligationVerdicts",
     "criticRouting"
   ],
   "properties": {
@@ -80,6 +81,20 @@
           "claim": { "type": "string", "minLength": 1 },
           "status": { "type": "string", "enum": ["AMBIGUOUS", "UNSUPPORTED"] },
           "requiredResolution": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "obligationVerdicts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["obligation", "index", "result", "evidence"],
+        "properties": {
+          "obligation": { "type": "string", "enum": ["criterion", "claim"] },
+          "index": { "type": "integer", "minimum": 0 },
+          "result": { "type": "string", "enum": ["PASS", "FAIL", "UNSUPPORTED"] },
+          "evidence": { "type": "string", "minLength": 1 }
         }
       }
     },

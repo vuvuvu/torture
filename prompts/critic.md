@@ -29,6 +29,16 @@ that is broader or stronger than its evidence. Also inspect the admitted
 evidence for material review-relevant problems the worker did not claim or
 mention. Do not restrict review to explicit claims.
 
+Record one `obligationVerdicts` entry for every declared obligation: one for
+each acceptance criterion (`obligation: "criterion"`, `index` = its 0-based
+position in `acceptanceCriteria`) and one for each worker claim
+(`obligation: "claim"`, `index` = its 0-based position in `workerClaims`).
+Use `PASS` only when the admitted evidence supports it, `FAIL` when the
+evidence contradicts it, and `UNSUPPORTED` when the packet cannot show either
+way; cite the evidence. The validator rejects a judgment that skips,
+duplicates, or invents an obligation, and rejects `APPROVED` unless every
+verdict is `PASS`.
+
 Report the failure mode you actually found. An observed contradiction or defect
 belongs in a finding with its packet evidence. A claim that lacks material
 evidence belongs in `unsupportedOrAmbiguousClaims`; unsupported does not mean

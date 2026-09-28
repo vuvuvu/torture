@@ -1,7 +1,7 @@
 import { violation } from "./helpers.ts";
 import { isHex64, isPlainObject } from "./helpers.ts";
 import { JUDGMENT_STATUSES, validateJudgmentShape } from "./judgment-schema.ts";
-import type { CriticJudgment, ReviewPacket, ValidationResult, Violation } from "./types.ts";
+import { PACKET_VERSION, type CriticJudgment, type ObligationKind, type ReviewPacket, type ValidationResult, type Violation } from "./types.ts";
 
 export function validateJudgment({ judgment, packet }: { judgment: unknown; packet: ReviewPacket }): ValidationResult {
   const violations: Violation[] = validateJudgmentShape(judgment);
@@ -32,6 +32,7 @@ function deriveLogicalViolations(judgment: CriticJudgment, packet: ReviewPacket)
   // but deriveLogicalViolations must never dereference a non-object: the
   // gate fails closed with violations, it never throws.
   const isPass = (entry: unknown): boolean => isPlainObject(entry) && entry.result === "PASS";
+  const coverage = obligationCoverage(judgment, packet, violations);
 
   if (status === "APPROVED") {
     if (findings.length > 0) {
@@ -56,6 +57,12 @@ function deriveLogicalViolations(judgment: CriticJudgment, packet: ReviewPacket)
       violations.push({
         rule: "judgment.contradiction.approvedWithFailedPacketEvidence",
         detail: "packet checkEvidence contains a failed or timed-out command alongside APPROVED"
+      });
+    }
+    if (coverage.unmet > 0) {
+      violations.push({
+        rule: "judgment.contradiction.approvedWithUnmetObligation",
+        detail: `${coverage.unmet} declared obligation(s) are FAIL or UNSUPPORTED alongside APPROVED`
       });
     }
     if (returnTo !== "Landing") {
@@ -91,6 +98,7 @@ function deriveLogicalViolations(judgment: CriticJudgment, packet: ReviewPacket)
     (status === "BLOCKED" || status === "ESCALATE") &&
     findings.length === 0 &&
     claims.length === 0 &&
+    coverage.unmet === 0 &&
     evidenceChecked.every(isPass)
   ) {
     violations.push({
@@ -100,6 +108,57 @@ function deriveLogicalViolations(judgment: CriticJudgment, packet: ReviewPacket)
   }
 
   return violations;
+}
+
+// Packet 1.1 declares bounded obligations: every acceptance criterion and
+// every worker claim, addressed by position. The validator, not the
+// critic's prose, decides whether each one received exactly one verdict.
+// Legacy packets declare no obligations and are not subject to this rule.
+function obligationCoverage(judgment: CriticJudgment, packet: ReviewPacket, violations: Violation[]): { unmet: number } {
+  if (packet.version !== PACKET_VERSION) {
+    return { unmet: 0 };
+  }
+  const verdicts = judgment.obligationVerdicts;
+  if (!Array.isArray(verdicts)) {
+    violations.push({ rule: "judgment.coverage.missingVerdicts", detail: "the packet declares obligations but the judgment has no obligationVerdicts" });
+    return { unmet: 0 };
+  }
+  const declared: Record<ObligationKind, number> = {
+    criterion: Array.isArray(packet.acceptanceCriteria) ? packet.acceptanceCriteria.length : 0,
+    claim: Array.isArray(packet.workerClaims) ? packet.workerClaims.length : 0
+  };
+  const seen = new Set<string>();
+  let unmet = 0;
+  for (const entry of verdicts as unknown[]) {
+    if (!isPlainObject(entry) || (entry.obligation !== "criterion" && entry.obligation !== "claim") || !Number.isSafeInteger(entry.index)) {
+      continue;
+    }
+    const kind = entry.obligation as ObligationKind;
+    const index = entry.index as number;
+    const key = `${kind}:${index}`;
+    if (index < 0 || index >= declared[kind]) {
+      violations.push({ rule: "judgment.coverage.unknownObligation", detail: `${key} does not name a declared obligation` });
+      continue;
+    }
+    if (seen.has(key)) {
+      violations.push({ rule: "judgment.coverage.duplicateObligation", detail: `${key} has more than one verdict` });
+      continue;
+    }
+    seen.add(key);
+    if (entry.result !== "PASS") {
+      unmet += 1;
+    }
+  }
+  const missing: string[] = [];
+  for (const kind of ["criterion", "claim"] as const) {
+    for (let index = 0; index < declared[kind]; index += 1) {
+      if (!seen.has(`${kind}:${index}`)) missing.push(`${kind}:${index}`);
+    }
+  }
+  if (missing.length > 0) {
+    violations.push({ rule: "judgment.coverage.missingObligation", detail: `no verdict for ${missing.join(", ")}` });
+  }
+  return { unmet };
 }
 
 export function invalidResult(violations: Violation[]): ValidationResult {

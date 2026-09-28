@@ -869,6 +869,14 @@ function approvedJudgment(packetSha256: string, overrides: Record<string, unknow
     findings: [],
     evidenceChecked: [{ label: "cat a.txt", result: "PASS", notes: "exit 0" }],
     unsupportedOrAmbiguousClaims: [],
+    // One verdict per obligation declared by scenarioIntent: two criteria,
+    // two worker claims.
+    obligationVerdicts: [
+      { obligation: "criterion", index: 0, result: "PASS", evidence: "diff changes a.txt line 2" },
+      { obligation: "criterion", index: 1, result: "PASS", evidence: "diff adds b.txt" },
+      { obligation: "claim", index: 0, result: "PASS", evidence: "diff changes a.txt line 2" },
+      { obligation: "claim", index: 1, result: "PASS", evidence: "diff adds b.txt" }
+    ],
     criticRouting: { returnTo: "Landing", reason: "no material findings" },
     ...overrides
   };

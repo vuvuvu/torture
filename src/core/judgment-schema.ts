@@ -9,6 +9,8 @@ import {
   type FaultDomain,
   type FindingSeverity,
   type JudgmentStatus,
+  type ObligationKind,
+  type ObligationResult,
   type ReturnTo,
   type Violation
 } from "./types.ts";
@@ -27,6 +29,8 @@ const FAULT_DOMAINS: readonly FaultDomain[] = [
 const CONFIDENCES: readonly Confidence[] = ["LOW", "MEDIUM", "HIGH", "UNKNOWN"];
 const EVIDENCE_RESULTS: readonly EvidenceResult[] = ["PASS", "FAIL", "NOT_RUN"];
 const CLAIM_STATUSES: readonly ClaimStatus[] = ["AMBIGUOUS", "UNSUPPORTED"];
+const OBLIGATION_KINDS: readonly ObligationKind[] = ["criterion", "claim"];
+const OBLIGATION_RESULTS: readonly ObligationResult[] = ["PASS", "FAIL", "UNSUPPORTED"];
 const RETURN_TO: readonly ReturnTo[] = ["Worker", "Planner", "Human", "Landing"];
 
 function requireConst(object: Record<string, unknown>, key: string, expected: unknown, rule: string, violations: Violation[]): void {
@@ -70,8 +74,29 @@ export function validateJudgmentShape(judgment: unknown): Violation[] {
   validateFindings(judgment, violations);
   validateEvidenceChecked(judgment, violations);
   validateClaims(judgment, violations);
+  validateObligationVerdicts(judgment, violations);
   validateRouting(judgment, violations);
   return violations;
+}
+
+// Shape only. Whether verdicts are required, and whether they cover every
+// declared obligation, depends on the packet (validate-judgment.ts).
+function validateObligationVerdicts(judgment: Record<string, unknown>, violations: Violation[]): void {
+  if (judgment.obligationVerdicts === undefined) return;
+  if (!requireArray(judgment, "obligationVerdicts", "judgment.schema.obligationVerdicts", violations)) return;
+  (judgment.obligationVerdicts as unknown[]).forEach((entry, index) => {
+    const at = `judgment.obligationVerdicts.${index}`;
+    if (!isPlainObject(entry)) {
+      violations.push(violation(at, "entry must be a JSON object"));
+      return;
+    }
+    requireEnum(entry, "obligation", OBLIGATION_KINDS, `${at}.obligation`, violations);
+    if (!Number.isSafeInteger(entry.index) || (entry.index as number) < 0) {
+      violations.push(violation(`${at}.index`, "must be a non-negative integer"));
+    }
+    requireEnum(entry, "result", OBLIGATION_RESULTS, `${at}.result`, violations);
+    requireNonEmptyString(entry, "evidence", `${at}.evidence`, violations);
+  });
 }
 
 function validateFindings(judgment: Record<string, unknown>, violations: Violation[]): void {
