@@ -8,7 +8,7 @@ description: Review current or committed code through an isolated temporary Git 
 
 Use this skill when a human asks a coding agent to check work with TORTURE. The source workspace is the user's real repository. It may be dirty. The review workspace is a disposable Git repository prepared outside the source project. Only the review workspace must be Git-clean at the exact candidate before the kernel runs.
 
-The worker made or handles the change. You are the caller; you may also be the worker. The critic receives the admitted review packet in a fresh context, not your conversation or hidden reasoning. It cannot edit the candidate. This is context separation, not an operating-system or filesystem isolation guarantee.
+The worker made or handles the change. You are the caller; you may also be the worker. The critic receives the admitted review packet in a fresh context, not your conversation or hidden reasoning. It cannot edit the candidate. With the Claude reviewer its file tools are confined to the scratch directory holding the packet and it has no shell; the Codex reviewer's reads are not confined. Neither is an operating-system isolation guarantee.
 
 ## One review
 

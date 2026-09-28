@@ -78,9 +78,10 @@ const CODEX_ISOLATION: IsolationEvidence = {
   trustLevel: "adapter-flag-contract",
   strongIsolationEquivalent: false,
   backend: "direct-cli",
+  basis: "configured-flags-unmeasured",
   contextBoundary: {
-    mode: "packet-only-scratch-directory",
-    expectation: "the critic working directory contains only the review packet and the output contract; the target repository is not present"
+    mode: "scratch-working-directory-unconfined-reads",
+    expectation: "the critic starts in a scratch directory holding only the packet and output contract, but the read-only sandbox limits writes, not reads; files outside the scratch directory, including the review repository named in the packet, are not shown to be unreachable"
   },
   freshContext: { mode: "native-flag", flag: "--ephemeral" },
   readOnly: { mode: "native-flag", flag: "--sandbox read-only" },
@@ -95,6 +96,7 @@ const CODEX_ISOLATION: IsolationEvidence = {
   },
   gaps: [
     "direct codex adapter evidence is a CLI flag contract, not an OS-level sandbox probe",
+    "the packet-only information boundary is not enforced or measured for codex: its read-only sandbox does not confine reads to the scratch directory",
     "ambient credential isolation is not probed by the direct adapter",
     "network policy is not controlled by the harness for the direct adapter"
   ]

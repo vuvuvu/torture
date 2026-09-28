@@ -41,6 +41,8 @@
         "--permission-mode",
         "plan",
         "--no-session-persistence",
+        "--restricted",
+        "--strict-mcp-config",
         "--json-schema"
       ],
       "forbiddenFlags": ["--model", "--fallback-model"],
