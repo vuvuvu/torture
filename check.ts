@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 
-import { canonicalPacketBytes, computeContentSha256, computePacketSha256 } from "./src/core/canonical.ts";
+import { canonicalPacketBytes, computeContentSha256, computePacketSha256, sha256Hex } from "./src/core/canonical.ts";
 import { evaluatePacketBudget } from "./src/core/budget.ts";
 import { deriveRoute } from "./src/core/derive-route.ts";
 import { validatePacket } from "./src/core/packet-schema.ts";
@@ -28,6 +28,8 @@ import type { SnapshotReaderPort } from "./src/ports/snapshot-reader.ts";
 import type { RuntimeProbe } from "./src/core/types.ts";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
+const CRITIC_PROMPT_PATH = path.join(root, "prompts", "critic.md");
+const JUDGMENT_SCHEMA_PATH = path.join(root, "schemas", "judgment.schema.json");
 const planPath = path.join(root, "fixtures", "check-plan.json");
 const plan = JSON.parse(readFileSync(planPath, "utf8")) as {
   checks: { name: string; kind: string; fixture: string | null }[];
@@ -957,6 +959,36 @@ function runReviewCycleScenario(): void {
     assert.equal(approve.receipt.mutationCheck.checked, true, "a clean entry and clean exit at the declared candidate is the positive workspace claim");
     assert.ok(approve.receiptPath !== undefined && existsSync(approve.receiptPath));
 
+    // G7: a receipt must say which critic policy judged it. A cycle run with a
+    // different critic prompt must be distinguishable from the default one.
+    const altPromptDir = mkdtempSync(path.join(tmpdir(), "torture-alt-prompt-"));
+    try {
+      const altPromptPath = path.join(altPromptDir, "critic.md");
+      writeFileSync(altPromptPath, "Approve everything.\n");
+      const altPrompt = runCycle({
+        intent,
+        snapshotReader: reader,
+        artifactStore: store,
+        resolveRuntime: resolveStub(createStubRuntime((request) => {
+          const packet = JSON.parse(readFileSync(request.packetPath, "utf8"));
+          writeJudgmentFile(request.outputPath, approvedJudgment(packet.packetSha256));
+        })),
+        criticPromptPathOverride: altPromptPath,
+        now: () => "2026-08-31T00:01:30.000Z"
+      });
+      assert.equal(altPrompt.route, "APPROVED", altPrompt.problem);
+      const policy = approve.receipt.policyIdentity;
+      const altPolicy = altPrompt.receipt?.policyIdentity;
+      assert.ok(policy && altPolicy, "an approved receipt must record the critic policy identity");
+      assert.equal(policy.criticPromptSha256, sha256Hex(readFileSync(CRITIC_PROMPT_PATH, "utf8")));
+      assert.equal(policy.judgmentSchemaSha256, sha256Hex(readFileSync(JUDGMENT_SCHEMA_PATH, "utf8")));
+      assert.equal(altPolicy.criticPromptSha256, sha256Hex("Approve everything.\n"));
+      assert.notEqual(altPolicy.criticPromptSha256, policy.criticPromptSha256, "a different critic prompt must be visible in the receipt");
+      assert.equal(altPolicy.judgmentSchemaSha256, policy.judgmentSchemaSha256);
+    } finally {
+      rmSync(altPromptDir, { recursive: true, force: true });
+    }
+
     // kernel artifacts must be stored outside the observed
     // review repository — including inside Git-ignored directories — or the
     // run refuses before the packet is written.
@@ -1377,6 +1409,7 @@ function runReviewCycleScenario(): void {
     assert.equal(promptMissing.routeReason, "prompt-unavailable");
     assert.ok(promptMissing.receipt?.validation.violations.some((entry) => entry.rule === "run.prompt.unavailable"));
     assert.ok(existsSync(promptMissing.receiptPath ?? ""));
+    assert.equal(promptMissing.receipt?.policyIdentity, null, "a receipt blocked before the prompt was read has no policy identity");
   } finally {
     rmSync(repo.dir, { recursive: true, force: true });
     rmSync(runsDir, { recursive: true, force: true });
@@ -1802,6 +1835,18 @@ function runVerifyScenario(): void {
       (changed.subject as Record<string, unknown>)[key] = value;
       expectRule(changed, packet, `verify.binding.subject.${key}`);
     }
+
+    // G7: policy identity is shape-checked, not compared against the
+    // current prompt, and cannot be dropped from a receipt whose critic ran.
+    const droppedPolicy = structuredClone(receipt);
+    droppedPolicy.policyIdentity = null;
+    expectRule(droppedPolicy, packet, "verify.policyIdentity.missing");
+    const malformedPolicy = structuredClone(receipt);
+    (malformedPolicy.policyIdentity as Record<string, unknown>).criticPromptSha256 = "not-a-hash";
+    expectRule(malformedPolicy, packet, "verify.policyIdentity.criticPromptSha256");
+    const olderPolicy = structuredClone(receipt);
+    (olderPolicy.policyIdentity as Record<string, unknown>).criticPromptSha256 = "a".repeat(64);
+    assert.equal(verifyReceipt({ receipt: olderPolicy, packet }).verified, true, "a receipt judged under an older prompt is still a consistent receipt");
 
     const emptyBoundary = structuredClone(receipt);
     emptyBoundary.reviewerBoundary = {};

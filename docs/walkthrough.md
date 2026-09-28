@@ -331,6 +331,10 @@ produces a `BLOCKED` receipt with routeReason `schema-unavailable` or
 `prompt-unavailable`.
 
 **Out:** guaranteed-enforceable output shaping, or a recorded refusal.
+The receipt records `policyIdentity`: the sha256 of the prompt and schema
+actually read, so a receipt says which critic policy judged it (null when
+the cycle stopped earlier). `torture verify` checks its shape only; an older
+policy is different, not invalid.
 
 **Why this shape:** the judgment schema is what makes the critic's answer
 machine-checkable. If the schema were missing and the kernel proceeded

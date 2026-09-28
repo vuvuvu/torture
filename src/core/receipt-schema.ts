@@ -231,6 +231,25 @@ function validateMutationCheck(value: unknown, violations: Violation[]): void {
   }
 }
 
+function validatePolicyIdentity(receipt: Record<string, unknown>, violations: Violation[]): void {
+  const value = receipt.policyIdentity;
+  if (value === null) {
+    if (isPlainObject(receipt.reviewerBoundary) && receipt.reviewerBoundary.runtime !== null) {
+      violations.push(violation("verify.policyIdentity.missing", "a receipt whose critic was invoked must record the critic policy identity"));
+    }
+    return;
+  }
+  if (!isPlainObject(value)) {
+    violations.push(violation("verify.policyIdentity.shape", "policyIdentity must be a JSON object or null"));
+    return;
+  }
+  for (const key of ["criticPromptSha256", "judgmentSchemaSha256"]) {
+    if (typeof value[key] !== "string" || !/^[0-9a-f]{64}$/.test(value[key] as string)) {
+      violations.push(violation(`verify.policyIdentity.${key}`, "must be a 64 character lowercase hex sha256"));
+    }
+  }
+}
+
 export function validateReceiptShape(value: unknown): ReceiptShapeResult {
   const violations: Violation[] = [];
   if (!isPlainObject(value)) {
@@ -262,5 +281,8 @@ export function validateReceiptShape(value: unknown): ReceiptShapeResult {
   validateReviewerBoundary(value.reviewerBoundary, version, violations);
   validateRecordedValidation(value.validation, violations);
   validateMutationCheck(value.mutationCheck, violations);
+  if (version === "1.4") {
+    validatePolicyIdentity(value, violations);
+  }
   return { receipt: value, version, violations };
 }

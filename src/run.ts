@@ -539,6 +539,10 @@ export function runCycle(options: CycleOptions): CycleOutcome {
       packetPath
     });
   }
+  const policyIdentity = {
+    criticPromptSha256: sha256Hex(criticPrompt),
+    judgmentSchemaSha256: sha256Hex(schemaContent)
+  };
   const scratchDir = mkdtempSync(path.join(tmpdir(), "torture-review-"));
   let attempt: ReturnType<typeof executeReviewer>;
   try {
@@ -620,7 +624,8 @@ export function runCycle(options: CycleOptions): CycleOutcome {
     validation,
     route,
     routeReason,
-    mutationCheck
+    mutationCheck,
+    policyIdentity
   });
   const receiptPersistence = persistReceipt(store, runDir, receipt);
   if (receiptPersistence.state === "unpersisted") {
@@ -710,7 +715,8 @@ function writeBlockedReceipt({
     validation,
     route: derived.route,
     routeReason: derived.routeReason,
-    mutationCheck
+    mutationCheck,
+    policyIdentity: null
   });
   const receiptPersistence = persistReceipt(store, runDir, receipt);
   return {

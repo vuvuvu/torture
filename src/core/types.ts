@@ -291,6 +291,15 @@ export interface MutationCheck {
   reason?: string;
 }
 
+// Receipt 1.4: which critic policy judged the packet. Content hashes of the
+// critic prompt and judgment schema actually read for this cycle; null when
+// the cycle stopped before both were read. Verification checks shape only:
+// an older policy is not invalid, only different.
+export interface PolicyIdentity {
+  criticPromptSha256: string;
+  judgmentSchemaSha256: string;
+}
+
 export interface ReviewReceipt {
   packageType: "torture-receipt";
   version: "1.4";
@@ -305,4 +314,5 @@ export interface ReviewReceipt {
   route: Route;
   routeReason: string;
   mutationCheck: MutationCheck;
+  policyIdentity?: PolicyIdentity | null;
 }

@@ -3,6 +3,7 @@ import type {
   EvidenceIdentity,
   IsolationEvidence,
   MutationCheck,
+  PolicyIdentity,
   ReceiptSubject,
   ReviewPacket,
   ReviewReceipt,
@@ -24,6 +25,7 @@ export interface BuildReceiptInput {
   route: Route;
   routeReason: string;
   mutationCheck: MutationCheck;
+  policyIdentity: PolicyIdentity | null;
 }
 
 // K5: one authority, many views. The receipt is the cycle's authoritative
@@ -58,7 +60,8 @@ export function buildReceipt(input: BuildReceiptInput): ReviewReceipt {
     validation,
     route,
     routeReason,
-    mutationCheck
+    mutationCheck,
+    policyIdentity: input.policyIdentity
   };
 }
 
