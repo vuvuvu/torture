@@ -172,10 +172,12 @@ and one bounded check
 
 **In:** the declared check commands and the candidate commit.
 
-**Computed:** a throwaway directory is created, the candidate commit is
-materialized into it via `git archive` + `tar` (a clean tree with no
-`.git`, no working-tree noise, no uncommitted edits), and each check
-command runs inside it with a scrubbed environment — only `PATH`, `HOME`,
+**Computed:** the candidate commit is archived once via `git archive`, and
+each check gets its own fresh `tar` extraction (a clean tree with no
+`.git`, no working-tree noise, no uncommitted edits), removed before the
+next check starts, so one check's side effects cannot change what a later
+check observes. Each check command runs inside its extraction with a
+scrubbed environment — only `PATH`, `HOME`,
 `TMPDIR`, a fixed locale, and a `TORTURE_DECLARED_CHECK=1` marker. Each
 run captures exit status, wall-clock duration, timeout detection
 (timeout 124, spawn failure 125), and stdout/stderr **bounded to 8000

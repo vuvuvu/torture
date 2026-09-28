@@ -578,6 +578,21 @@ function runCheckRunnerScenario(): void {
     assert.ok(Buffer.byteLength(huge?.stdout ?? "", "utf8") < 1024);
     assert.ok(huge?.stdout.includes("...[truncated 512 of"));
 
+    // Independent checks never share mutable execution state: a check that
+    // rewrites a candidate file or leaves new files behind cannot change
+    // what a later check observes.
+    const isolated = runDeclaredChecks({
+      repo: dir,
+      candidate,
+      checks: [
+        { command: "echo tampered > a.txt && echo leftover > stray.txt" },
+        { command: "cat a.txt; ls" }
+      ]
+    });
+    assert.ok(isolated.ok, isolated.problem);
+    assert.equal(isolated.checkEvidence[1]?.stdout, "line1\nline2 changed\nline3\na.txt\nb.txt\n", "a later check must observe the candidate, not an earlier check's side effects");
+    assert.notEqual(isolated.checkEvidence[0]?.cwd, isolated.checkEvidence[1]?.cwd, "each check must record its own disposable extraction");
+
     const noChecks = runDeclaredChecks({ repo: dir, candidate, checks: [] });
     assert.ok(!noChecks.ok);
     assert.equal(noChecks.problem, "no-checks-declared");

@@ -30,7 +30,7 @@ Choose `base` as an actual ancestor that represents the requested comparison. Do
 }
 ```
 
-`mission` and criteria must stand alone without worker conversation. At least one meaningful check is required. Checks run in a clean extraction of the candidate's tracked files, without `.git` or preinstalled dependencies. Supporting files use candidate-relative paths. Disclose consequential unavailable evidence and known risks.
+`mission` and criteria must stand alone without worker conversation. At least one meaningful check is required. Each check runs in its own fresh extraction of the candidate's tracked files, without `.git` or preinstalled dependencies, so dependency setup belongs in the same command (for example `npm ci && npm test`). Supporting files use candidate-relative paths. Disclose consequential unavailable evidence and known risks.
 
 ## Invoke and consume
 

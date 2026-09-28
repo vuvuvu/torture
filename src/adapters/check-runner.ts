@@ -32,14 +32,17 @@ export function boundText(text: string | undefined | null, limitBytes: number): 
   return `${sliced}\n...[truncated ${limitBytes} of ${bytes} bytes]`;
 }
 
-function materializeCandidateTree({ repo, candidate, targetDir }: { repo: string; candidate: string; targetDir: string }): { ok: boolean; problem?: string; detail?: string } {
-  const archivePath = path.join(path.dirname(targetDir), "candidate.tar");
+function archiveCandidate({ repo, candidate, archivePath }: { repo: string; candidate: string; archivePath: string }): { ok: boolean; problem?: string; detail?: string } {
   const archive = runGit(["archive", "--format=tar", "--output", archivePath, candidate], repo);
   if (archive.exitStatus !== 0) {
     return { ok: false, problem: "archive-failed", detail: (archive.stderr ?? "").trim() };
   }
+  return { ok: true };
+}
+
+function extractCandidateTree({ archivePath, targetDir }: { archivePath: string; targetDir: string }): { ok: boolean; problem?: string; detail?: string } {
+  mkdirSync(targetDir, { recursive: true });
   const extract = spawnSync("tar", ["-x", "-f", archivePath, "-C", targetDir], { encoding: "utf8" });
-  rmSync(archivePath, { force: true });
   if (extract.status !== 0) {
     return { ok: false, problem: "extract-failed", detail: (extract.stderr ?? "").trim() };
   }
@@ -114,13 +117,24 @@ export function runDeclaredChecks({
   }
   const tempRoot = mkdtempSync(path.join(tmpdir(), "torture-checks-"));
   try {
-    const treeDir = path.join(tempRoot, "tree");
-    mkdirSync(treeDir, { recursive: true });
-    const materialized = materializeCandidateTree({ repo, candidate, targetDir: treeDir });
-    if (!materialized.ok) {
-      return { ok: false, problem: materialized.problem, detail: materialized.detail, checkEvidence: [] };
+    const archivePath = path.join(tempRoot, "candidate.tar");
+    const archived = archiveCandidate({ repo, candidate, archivePath });
+    if (!archived.ok) {
+      return { ok: false, problem: archived.problem, detail: archived.detail, checkEvidence: [] };
     }
-    const checkEvidence = checks.map((check) => runOneCheck({ treeDir, check, candidate, outputLimitBytes }));
+    // Each declared check gets its own fresh extraction of the candidate,
+    // removed before the next check starts, so a check's side effects can
+    // never redefine what a later check observes.
+    const checkEvidence: BoundedCheckEvidence[] = [];
+    for (const [index, check] of checks.entries()) {
+      const treeDir = path.join(tempRoot, `check-${index}`);
+      const materialized = extractCandidateTree({ archivePath, targetDir: treeDir });
+      if (!materialized.ok) {
+        return { ok: false, problem: materialized.problem, detail: materialized.detail, checkEvidence: [] };
+      }
+      checkEvidence.push(runOneCheck({ treeDir, check, candidate, outputLimitBytes }));
+      rmSync(treeDir, { recursive: true, force: true });
+    }
     return { ok: true, checkEvidence };
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });

@@ -51,6 +51,6 @@ Write `intent.json` outside the review repository:
 }
 ```
 
-Replace example values with observed facts. At least one meaningful check is required. Checks run in a clean extraction of committed candidate files without `.git` or preinstalled `node_modules`; declare dependency setup when needed. Select relevant supporting files from the candidate, including unchanged context when necessary. Record consequential omissions in `omittedEvidence` and known limitations in `knownRisks`.
+Replace example values with observed facts. At least one meaningful check is required. Each check runs in its own fresh extraction of committed candidate files without `.git` or preinstalled `node_modules`, so put dependency setup in the same command, for example `npm ci && npm test`. Select relevant supporting files from the candidate, including unchanged context when necessary. Record consequential omissions in `omittedEvidence` and known limitations in `knownRisks`.
 
 Use an explicit output directory outside the review repository. The default `torture-runs` is relative to the invocation directory and may land inside the review repository. A packet over budget calls for less irrelevant context or an honestly narrower mission, never silent omission of material evidence.
