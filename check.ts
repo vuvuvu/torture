@@ -48,6 +48,7 @@ const KNOWN_KINDS = new Set([
   "review-cycle-scenario",
   "memory-store-cycle-scenario",
   "verify-scenario",
+  "receipt-compat",
   "resolver-scenario",
   "reviewer-timeout-input"
 ]);
@@ -1950,6 +1951,31 @@ function runVerifyScenario(): void {
   }
 }
 
+// Receipts written by earlier kernels must keep verifying as rules evolve.
+// These fixtures were produced by kernel 0.1.3 (receipt 1.3, packet 1.0)
+// before the intent/claims and obligation-coverage changes; any new rule
+// must be scoped so these receipts still re-derive exactly.
+function runReceiptCompatScenario(): void {
+  const compatRoot = path.join(root, "fixtures", "receipt-compat");
+  const cases: string[] = [];
+  for (const version of readdirSync(compatRoot)) {
+    for (const name of readdirSync(path.join(compatRoot, version))) {
+      cases.push(path.join(compatRoot, version, name));
+    }
+  }
+  assert.ok(cases.length >= 2, "receipt compatibility fixtures are missing");
+  for (const caseDir of cases) {
+    const receipt = loadJson(path.join(caseDir, "receipt.json"));
+    const packet = loadJson(path.join(caseDir, "packet.json"));
+    const outcome = verifyReceipt({ receipt, packet });
+    assert.deepEqual(outcome.violations, [], `${path.relative(root, caseDir)} must still verify`);
+  }
+}
+
+function loadJson(filePath: string): Record<string, unknown> {
+  return JSON.parse(readFileSync(filePath, "utf8")) as Record<string, unknown>;
+}
+
 const handlers: Record<string, (fixture?: any) => void> = {
   "validate-judgment": runValidateJudgmentFixture,
   "canonical-json": runCanonicalJsonFixture,
@@ -1965,6 +1991,7 @@ const handlers: Record<string, (fixture?: any) => void> = {
   "review-cycle-scenario": () => runReviewCycleScenario(),
   "memory-store-cycle-scenario": () => runMemoryStoreCycleScenario(),
   "verify-scenario": () => runVerifyScenario(),
+  "receipt-compat": () => runReceiptCompatScenario(),
   "resolver-scenario": () => runResolverScenario(),
   "reviewer-timeout-input": () => runReviewerTimeoutInputScenario()
 };
