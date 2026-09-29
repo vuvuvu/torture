@@ -455,6 +455,8 @@ function runGitEvidenceScenario(): void {
     if (evidence.ok) {
       assert.deepEqual([...evidence.evidence.changedFiles].sort(), ["a.txt", "b.txt"]);
       assert.ok(evidence.evidence.diff.includes("+line2 changed"));
+      assert.ok(evidence.evidence.diffStat.includes("2 files changed"));
+      assert.ok(!evidence.evidence.diffStat.includes("diff --git"), "the diff stat must not repeat the patch, which would count it twice against the packet budget");
       assert.equal(evidence.evidence.checkEvidence[0]?.exitStatus, 0);
       assert.equal(evidence.evidence.supportingContents[0]?.content, "line2 changed\nline3");
     }
