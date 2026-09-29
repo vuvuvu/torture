@@ -13,7 +13,7 @@ import { deriveRoute } from "./src/core/derive-route.ts";
 import { validatePacket } from "./src/core/packet-schema.ts";
 import { validateJudgment } from "./src/core/validate-judgment.ts";
 import { validateIntent } from "./src/core/validate-intent.ts";
-import type { ReviewPacket, ReviewReceipt, RuntimeExecution, RuntimeFailureReason } from "./src/core/types.ts";
+import type { ReviewPacket, ReviewReceipt, RuntimeExecution, RuntimeFailureReason, ValidationResult, Violation } from "./src/core/types.ts";
 import { createGitSnapshotReader } from "./src/adapters/git-snapshot-reader.ts";
 import { runDeclaredChecks } from "./src/adapters/check-runner.ts";
 import { createFsArtifactStore, readJsonFile } from "./src/adapters/fs-artifact-store.ts";
@@ -2150,11 +2150,20 @@ function runVerifyScenario(): void {
     changedValidation.routeReason = "invalid-judgment";
     const invalidVerification = verifyReceipt({ receipt: changedValidation, packet });
     assert.equal(invalidVerification.verified, true, JSON.stringify(invalidVerification.violations));
-    invalidValidation.violations[0] = {
-      ...invalidValidation.violations[0] as { rule: string; detail: string },
-      detail: "The recorded validation detail was edited."
-    };
-    expectRule(changedValidation, packet, "verify.judgment.validation");
+    // Diagnostic wording is not part of what verify binds (governance lists
+    // it as a non-goal): a receipt whose recorded detail differs from this
+    // kernel's wording still verifies. The validity flag and the ordered rule
+    // ids stay bound, so editing a rule id or adding a violation still fails.
+    const recordedViolations = (candidate: Record<string, unknown>): Violation[] => (candidate.validation as ValidationResult).violations;
+    const rewordedDetail = structuredClone(changedValidation);
+    recordedViolations(rewordedDetail)[0] = { ...recordedViolations(rewordedDetail)[0] as Violation, detail: "Worded differently by another kernel release." };
+    assert.deepEqual(verifyReceipt({ receipt: rewordedDetail, packet }).violations, [], "a receipt must not fail verify because a violation message was reworded");
+    const editedRule = structuredClone(changedValidation);
+    recordedViolations(editedRule)[0] = { ...recordedViolations(editedRule)[0] as Violation, rule: "judgment.contradiction.approvedWithUnsupportedClaim" };
+    expectRule(editedRule, packet, "verify.judgment.validation");
+    const extraViolation = structuredClone(changedValidation);
+    recordedViolations(extraViolation).push({ rule: "judgment.contradiction.approvedWithUnsupportedClaim", detail: "An extra recorded violation." });
+    expectRule(extraViolation, packet, "verify.judgment.validation");
 
     const tamperedPacket = { ...packet, mission: "A different mission than the one that was reviewed." };
     const packetTampered = verifyReceipt({ receipt, packet: tamperedPacket });

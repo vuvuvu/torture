@@ -20,12 +20,16 @@ function equalStringArrays(left: unknown, right: unknown): boolean {
     left.length === right.length && left.every((entry, index) => entry === right[index]);
 }
 
+// The validity flag and the ordered rule ids are the recorded decision.
+// Violation detail is diagnostic wording, which governance leaves free to
+// change between releases, so it is not compared: a reworded message must not
+// make an older receipt look altered.
 function equalValidation(left: ValidationResult, right: ValidationResult): boolean {
   return left.valid === right.valid &&
     left.violations.length === right.violations.length &&
     left.violations.every((entry, index) => {
       const other = right.violations[index];
-      return other !== undefined && entry.rule === other.rule && entry.detail === other.detail;
+      return other !== undefined && entry.rule === other.rule;
     });
 }
 
