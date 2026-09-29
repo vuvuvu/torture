@@ -2202,12 +2202,25 @@ function runReceiptCompatScenario(): void {
     }
   }
   assert.ok(cases.length >= 2, "receipt compatibility fixtures are missing");
+  const recordedRules = new Set<string>();
   for (const caseDir of cases) {
     const receipt = loadJson(path.join(caseDir, "receipt.json"));
     const packet = loadJson(path.join(caseDir, "packet.json"));
     const outcome = verifyReceipt({ receipt, packet });
     assert.deepEqual(outcome.violations, [], `${path.relative(root, caseDir)} must still verify`);
+    for (const entry of (receipt.validation as ValidationResult).violations) {
+      recordedRules.add(entry.rule);
+    }
   }
+
+  // Every rule the judgment validator can emit must be recorded by at least
+  // one frozen receipt, so adding a rule means freezing a receipt for it
+  // under the newest version directory while the older ones keep verifying.
+  const validatorSource = readFileSync(path.join(root, "src", "core", "validate-judgment.ts"), "utf8");
+  const declaredRules = new Set([...validatorSource.matchAll(/(?:rule: |violation\()"(judgment\.[A-Za-z0-9.]+)"/g)].map((match) => match[1] as string));
+  assert.ok(declaredRules.size >= 15, `expected the judgment validator's rule ids, found ${declaredRules.size}`);
+  const unrecorded = [...declaredRules].filter((rule) => !recordedRules.has(rule));
+  assert.deepEqual(unrecorded, [], "every judgment rule needs a frozen receipt that records it (fixtures/receipt-compat/README.md)");
 }
 
 function loadJson(filePath: string): Record<string, unknown> {

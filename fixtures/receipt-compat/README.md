@@ -22,3 +22,9 @@ violation `detail` wording is not. A new or stricter judgment rule must apply
 only to packets or receipts of a version created after it, as the obligation
 coverage rules apply only to packet 1.1. The directories above must keep
 verifying unchanged.
+
+`check.ts` also requires every rule id in `src/core/validate-judgment.ts` to
+be recorded by at least one frozen receipt. When you add a rule, freeze a
+receipt that records it, written by the kernel that introduces the rule,
+under the newest version directory, and add its row above. Schema-shape rules
+from `judgment-schema.ts` are guarded only by the cases that exercise them.
