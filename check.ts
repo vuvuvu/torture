@@ -1003,6 +1003,7 @@ function runReviewCycleScenario(): void {
     assert.equal(approve.receipt.evidenceIdentity.packetSha256, outcomePacketSha256(approve));
     assert.equal(typeof approve.receipt.kernelVersion, "string");
     assert.ok(approve.receipt.kernelVersion.length > 0, "receipt must record kernel provenance");
+    assert.equal(approve.receipt.kernelVersion, JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).version, "receipt kernel provenance must be the package identity, build metadata included");
     assert.equal(approve.receipt.reviewerBoundary.isolation?.strongIsolationEquivalent, false);
     assert.equal(approve.receipt.reviewerBoundary.runtime?.runtime, "stub");
     assert.equal(approve.receipt.version, "1.4");
