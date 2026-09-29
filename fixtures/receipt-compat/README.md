@@ -1,0 +1,24 @@
+# Frozen receipts
+
+Each case directory holds a `packet.json` and `receipt.json` copied byte for
+byte from the run directory of the kernel named below. They are never
+regenerated or edited. `check.ts` requires every one of them to verify with
+the current code, so a change that would make an existing receipt fail
+`torture verify` fails CI instead of surfacing later in someone's archive.
+
+Each receipt came from `runCycle` with a stub critic that returns a fixed
+judgment, so every case records a known route and a known list of violations.
+
+| Cases | Receipt / packet | Written by |
+|---|---|---|
+| `v1.3/released-0.1.3-*` | 1.3 / 1.0 | the released kernel 0.1.3 (commit 3044215) |
+| `v1.3/approved`, `v1.3/invalid-judgment` | 1.3 / 1.0 | a pre-release repair kernel that still reported 0.1.3 (commit 52d7aa5 in the history of PR #1) |
+| `v1.4/*` | 1.4 / 1.1 | kernel 0.1.3+repair.1 (commit b4f2804) |
+
+## Changing a judgment rule
+
+The validity flag and the ordered rule ids recorded in a receipt are bound;
+violation `detail` wording is not. A new or stricter judgment rule must apply
+only to packets or receipts of a version created after it, as the obligation
+coverage rules apply only to packet 1.1. The directories above must keep
+verifying unchanged.

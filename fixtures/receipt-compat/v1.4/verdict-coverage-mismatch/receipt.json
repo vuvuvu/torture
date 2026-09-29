@@ -1,0 +1,128 @@
+{
+  "packageType": "torture-receipt",
+  "version": "1.4",
+  "kernelVersion": "0.1.3+repair.1",
+  "receiptId": "02602ff41be988ccc78d3934bed37179",
+  "createdAt": "2026-09-29T00:00:12.000Z",
+  "subject": {
+    "repo": "/tmp/fx-36Dgwn",
+    "base": "4697f932e49fd08eedf42d001718622e21c9495a",
+    "candidate": "94d84f5babbe3520e033dea8febfff0ddffcdf58",
+    "mission": "Change a.txt from one to two and add b.txt.",
+    "acceptanceCriteria": [
+      "a.txt contains two",
+      "b.txt exists"
+    ],
+    "candidateTree": "dba244cab4c434a8ae73b8fa14c7fde50f86bb5f",
+    "intentSource": "verbatim-request",
+    "callerRequest": "Change a.txt from one to two and add b.txt.",
+    "workerClaims": [
+      "Changed a.txt to two",
+      "Added b.txt"
+    ]
+  },
+  "evidenceIdentity": {
+    "packetSha256": "74dcb31e9101a40aaf2e13e4c3c7fa8a2d6b734344d8a23995e6082476e953a5",
+    "packetBytes": 1822
+  },
+  "reviewerBoundary": {
+    "runtime": {
+      "runtime": "stub",
+      "version": "stub 1",
+      "admitted": true,
+      "invocationFlags": [],
+      "execution": {
+        "status": "completed",
+        "failureReason": null,
+        "exitStatus": 0,
+        "signal": null,
+        "errorCode": null
+      },
+      "stderrBounded": "",
+      "outputBounded": "{\"packageType\":\"torture-judgment\",\"version\":\"1.0\",\"packetSha256\":\"74dcb31e9101a40aaf2e13e4c3c7fa8a2d6b734344d8a23995e6082476e953a5\",\"status\":\"APPROVED\",\"findings\":[],\"evidenceChecked\":[{\"label\":\"cat a.txt b.txt\",\"result\":\"PASS\",\"notes\":\"exit 0\"}],\"unsupportedOrAmbiguousClaims\":[],\"obligationVerdicts\":[{\"obligation\":\"criterion\",\"index\":0,\"result\":\"PASS\",\"evidence\":\"a.txt reads two in the diff and check output\"},{\"obligation\":\"criterion\",\"index\":0,\"result\":\"PASS\",\"evidence\":\"a.txt reads two in the diff and check output\"},{\"obligation\":\"criterion\",\"index\":7,\"result\":\"PASS\",\"evidence\":\"b.txt is added in the diff\"},{\"obligation\":\"claim\",\"index\":0,\"result\":\"PASS\",\"evidence\":\"the diff changes a.txt to two\"}],\"criticRouting\":{\"returnTo\":\"Landing\",\"reason\":\"Every obligation is met.\"}}"
+    },
+    "isolation": {
+      "contractVersion": "stub-isolation-v1",
+      "trustLevel": "stub",
+      "strongIsolationEquivalent": false,
+      "backend": "stub",
+      "gaps": []
+    },
+    "usage": {
+      "source": "stub",
+      "status": "unavailable"
+    }
+  },
+  "judgment": {
+    "packageType": "torture-judgment",
+    "version": "1.0",
+    "packetSha256": "74dcb31e9101a40aaf2e13e4c3c7fa8a2d6b734344d8a23995e6082476e953a5",
+    "status": "APPROVED",
+    "findings": [],
+    "evidenceChecked": [
+      {
+        "label": "cat a.txt b.txt",
+        "result": "PASS",
+        "notes": "exit 0"
+      }
+    ],
+    "unsupportedOrAmbiguousClaims": [],
+    "obligationVerdicts": [
+      {
+        "obligation": "criterion",
+        "index": 0,
+        "result": "PASS",
+        "evidence": "a.txt reads two in the diff and check output"
+      },
+      {
+        "obligation": "criterion",
+        "index": 0,
+        "result": "PASS",
+        "evidence": "a.txt reads two in the diff and check output"
+      },
+      {
+        "obligation": "criterion",
+        "index": 7,
+        "result": "PASS",
+        "evidence": "b.txt is added in the diff"
+      },
+      {
+        "obligation": "claim",
+        "index": 0,
+        "result": "PASS",
+        "evidence": "the diff changes a.txt to two"
+      }
+    ],
+    "criticRouting": {
+      "returnTo": "Landing",
+      "reason": "Every obligation is met."
+    }
+  },
+  "validation": {
+    "valid": false,
+    "violations": [
+      {
+        "rule": "judgment.coverage.duplicateObligation",
+        "detail": "criterion:0 has more than one verdict"
+      },
+      {
+        "rule": "judgment.coverage.unknownObligation",
+        "detail": "criterion:7 does not name a declared obligation"
+      },
+      {
+        "rule": "judgment.coverage.missingObligation",
+        "detail": "no verdict for criterion:1, claim:1"
+      }
+    ]
+  },
+  "route": "BLOCKED",
+  "routeReason": "invalid-judgment",
+  "mutationCheck": {
+    "checked": true,
+    "changed": false
+  },
+  "policyIdentity": {
+    "effectiveCriticPromptSha256": "a3ab8d46377acf0affb92bbe445a0fd32e852e240bfb779699ae03fdd7a29bad",
+    "effectiveJudgmentSchemaSha256": "ad09470eca6a41176932ab6ec6a6da7aa78a94d32af96d75bf708e1568d5f3a1"
+  }
+}

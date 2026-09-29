@@ -1,0 +1,131 @@
+{
+  "packageType": "torture-receipt",
+  "version": "1.4",
+  "kernelVersion": "0.1.3+repair.1",
+  "receiptId": "1d3417125cee02ad033b67ffd602fd5f",
+  "createdAt": "2026-09-29T00:00:14.000Z",
+  "subject": {
+    "repo": "/tmp/fx-36Dgwn",
+    "base": "4697f932e49fd08eedf42d001718622e21c9495a",
+    "candidate": "94d84f5babbe3520e033dea8febfff0ddffcdf58",
+    "mission": "Change a.txt from one to two and add b.txt.",
+    "acceptanceCriteria": [
+      "a.txt contains two",
+      "b.txt exists"
+    ],
+    "candidateTree": "dba244cab4c434a8ae73b8fa14c7fde50f86bb5f",
+    "intentSource": "verbatim-request",
+    "callerRequest": "Change a.txt from one to two and add b.txt.",
+    "workerClaims": [
+      "Changed a.txt to two",
+      "Added b.txt"
+    ]
+  },
+  "evidenceIdentity": {
+    "packetSha256": "13b95d5269b5f62e6f6c67c01b553d9e7cc5737831dcd498e10591b8fa3b070c",
+    "packetBytes": 1822
+  },
+  "reviewerBoundary": {
+    "runtime": {
+      "runtime": "stub",
+      "version": "stub 1",
+      "admitted": true,
+      "invocationFlags": [],
+      "execution": {
+        "status": "completed",
+        "failureReason": null,
+        "exitStatus": 0,
+        "signal": null,
+        "errorCode": null
+      },
+      "stderrBounded": "",
+      "outputBounded": "{\"packageType\":\"torture-judgment\",\"version\":\"1.0\",\"packetSha256\":\"13b95d5269b5f62e6f6c67c01b553d9e7cc5737831dcd498e10591b8fa3b070c\",\"status\":\"LOOP\",\"findings\":[{\"severity\":\"major\",\"faultDomain\":\"IMPLEMENTATION_DEFECT\",\"confidence\":\"HIGH\",\"issue\":\"The change does not do what was asked.\",\"evidence\":\"Diff hunk for a.txt.\",\"requiredAction\":\"\",\"requiredEvidence\":\"Check output showing two.\",\"suggestedResolution\":\"Write two to a.txt.\"}],\"evidenceChecked\":[{\"label\":\"cat a.txt b.txt\",\"result\":\"PASS\",\"notes\":\"exit 0\"}],\"unsupportedOrAmbiguousClaims\":[],\"obligationVerdicts\":[{\"obligation\":\"criterion\",\"index\":0,\"result\":\"PASS\",\"evidence\":\"a.txt reads two in the diff and check output\"},{\"obligation\":\"criterion\",\"index\":1,\"result\":\"PASS\",\"evidence\":\"b.txt is added in the diff\"},{\"obligation\":\"claim\",\"index\":0,\"result\":\"PASS\",\"evidence\":\"the diff changes a.txt to two\"},{\"obligation\":\"claim\",\"index\":1,\"result\":\"PASS\",\"evidence\":\"the diff adds b.txt\"}],\"criticRouting\":{\"returnTo\":\"Worker\",\"reason\":\"Fix it.\"}}"
+    },
+    "isolation": {
+      "contractVersion": "stub-isolation-v1",
+      "trustLevel": "stub",
+      "strongIsolationEquivalent": false,
+      "backend": "stub",
+      "gaps": []
+    },
+    "usage": {
+      "source": "stub",
+      "status": "unavailable"
+    }
+  },
+  "judgment": {
+    "packageType": "torture-judgment",
+    "version": "1.0",
+    "packetSha256": "13b95d5269b5f62e6f6c67c01b553d9e7cc5737831dcd498e10591b8fa3b070c",
+    "status": "LOOP",
+    "findings": [
+      {
+        "severity": "major",
+        "faultDomain": "IMPLEMENTATION_DEFECT",
+        "confidence": "HIGH",
+        "issue": "The change does not do what was asked.",
+        "evidence": "Diff hunk for a.txt.",
+        "requiredAction": "",
+        "requiredEvidence": "Check output showing two.",
+        "suggestedResolution": "Write two to a.txt."
+      }
+    ],
+    "evidenceChecked": [
+      {
+        "label": "cat a.txt b.txt",
+        "result": "PASS",
+        "notes": "exit 0"
+      }
+    ],
+    "unsupportedOrAmbiguousClaims": [],
+    "obligationVerdicts": [
+      {
+        "obligation": "criterion",
+        "index": 0,
+        "result": "PASS",
+        "evidence": "a.txt reads two in the diff and check output"
+      },
+      {
+        "obligation": "criterion",
+        "index": 1,
+        "result": "PASS",
+        "evidence": "b.txt is added in the diff"
+      },
+      {
+        "obligation": "claim",
+        "index": 0,
+        "result": "PASS",
+        "evidence": "the diff changes a.txt to two"
+      },
+      {
+        "obligation": "claim",
+        "index": 1,
+        "result": "PASS",
+        "evidence": "the diff adds b.txt"
+      }
+    ],
+    "criticRouting": {
+      "returnTo": "Worker",
+      "reason": "Fix it."
+    }
+  },
+  "validation": {
+    "valid": false,
+    "violations": [
+      {
+        "rule": "judgment.finding.0.requiredAction",
+        "detail": "must be a non-empty string"
+      }
+    ]
+  },
+  "route": "BLOCKED",
+  "routeReason": "invalid-judgment",
+  "mutationCheck": {
+    "checked": true,
+    "changed": false
+  },
+  "policyIdentity": {
+    "effectiveCriticPromptSha256": "a3ab8d46377acf0affb92bbe445a0fd32e852e240bfb779699ae03fdd7a29bad",
+    "effectiveJudgmentSchemaSha256": "ad09470eca6a41176932ab6ec6a6da7aa78a94d32af96d75bf708e1568d5f3a1"
+  }
+}

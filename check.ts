@@ -2190,13 +2190,13 @@ function runVerifyScenario(): void {
 }
 
 // Receipts written by earlier kernels must keep verifying as rules evolve.
-// These fixtures were produced by kernel 0.1.3 (receipt 1.3, packet 1.0)
-// before the intent/claims and obligation-coverage changes; any new rule
-// must be scoped so these receipts still re-derive exactly.
+// fixtures/receipt-compat/README.md names the kernel that wrote each case;
+// the files are never regenerated, so any new or stricter rule must be
+// scoped to a newer artifact version for these receipts to re-derive.
 function runReceiptCompatScenario(): void {
   const compatRoot = path.join(root, "fixtures", "receipt-compat");
   const cases: string[] = [];
-  for (const version of readdirSync(compatRoot)) {
+  for (const version of readdirSync(compatRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name)) {
     for (const name of readdirSync(path.join(compatRoot, version))) {
       cases.push(path.join(compatRoot, version, name));
     }
