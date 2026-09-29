@@ -172,8 +172,7 @@ export function createCodexRuntime(options: CodexRuntimeOptions = {}): ReviewerR
       return { command: "codex", args, cwd: request.scratchDir, promptArgIndex: args.length - 1, effectiveSchema: request.schemaContent };
     },
 
-    invoke(request: CriticRequest): RuntimeInvocationResult {
-      const invocation = this.buildInvocation(request);
+    invoke(request: CriticRequest, invocation: RuntimeInvocation): RuntimeInvocationResult {
       const binaryPath = findBinary(pathEnv, "codex") ?? invocation.command;
       return spawnDetached({ command: binaryPath, args: invocation.args, cwd: invocation.cwd, timeoutMs: request.timeoutMs });
     },

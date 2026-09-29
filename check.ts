@@ -24,7 +24,7 @@ import { spawnDetached } from "./src/adapters/reviewer/shared.ts";
 import { buildRunCommandOutput } from "./src/cli-output.ts";
 import { policyIdentityFor, resolveReviewerTimeoutMs, runCycle } from "./src/run.ts";
 import { verifyReceipt } from "./src/verify.ts";
-import type { CriticRequest, ReviewerRuntimePort, RuntimeInvocationResult } from "./src/ports/reviewer-runtime.ts";
+import type { CriticRequest, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "./src/ports/reviewer-runtime.ts";
 import type { ArtifactStorePort } from "./src/ports/artifact-store.ts";
 import type { SnapshotReaderPort } from "./src/ports/snapshot-reader.ts";
 import type { RuntimeProbe } from "./src/core/types.ts";
@@ -873,7 +873,7 @@ function createStubRuntime(
     buildInvocation(request: CriticRequest) {
       return { command: "stub", args: [request.promptText], cwd: request.scratchDir, promptArgIndex: 0, effectiveSchema: request.schemaContent };
     },
-    invoke(request: CriticRequest): RuntimeInvocationResult {
+    invoke(request: CriticRequest, _invocation: RuntimeInvocation): RuntimeInvocationResult {
       behavior(request);
       return invocationResult;
     },
@@ -1071,6 +1071,57 @@ function runReviewCycleScenario(): void {
     assert.ok(transformedPolicy);
     assert.notEqual(transformedPolicy.effectiveCriticPromptSha256, policy.effectiveCriticPromptSha256, "adapter-added instructions must change the recorded prompt identity");
     assert.notEqual(transformedPolicy.effectiveJudgmentSchemaSha256, policy.effectiveJudgmentSchemaSha256, "an adapter-transformed schema must change the recorded schema identity");
+
+    // The recorded policy must be the executed policy: the invocation hashed
+    // for the receipt is the very object the runtime executes. This runtime's
+    // buildInvocation is deliberately stateful (each call yields a different
+    // prompt) and, like an adapter, executes whatever invocation it is given,
+    // rebuilding only if none is supplied.
+    {
+      let builds = 0;
+      const built: RuntimeInvocation[] = [];
+      let executed: RuntimeInvocation | null = null;
+      const stateful = createStubRuntime(approveWriter);
+      stateful.buildInvocation = (request: CriticRequest) => {
+        builds += 1;
+        const invocation = { command: "stub", args: [`${request.promptText}\n\nvariant ${builds}`], cwd: request.scratchDir, promptArgIndex: 0, effectiveSchema: request.schemaContent };
+        built.push(invocation);
+        return invocation;
+      };
+      const statefulInvoke = stateful.invoke.bind(stateful);
+      stateful.invoke = (request: CriticRequest, invocation: RuntimeInvocation | undefined) => {
+        executed = invocation ?? stateful.buildInvocation(request);
+        return statefulInvoke(request, executed);
+      };
+      const once = runCycle({
+        intent,
+        snapshotReader: reader,
+        artifactStore: store,
+        resolveRuntime: resolveStub(stateful),
+        now: () => "2026-08-31T00:01:45.000Z"
+      });
+      assert.equal(once.route, "APPROVED", once.problem);
+      assert.equal(builds, 1, "the reviewer invocation must be built exactly once per critic attempt");
+      assert.ok(executed !== null && executed === built[0], "the executed invocation must be the object whose prompt and schema were hashed");
+      const executedPrompt = String((executed as RuntimeInvocation).args[(executed as RuntimeInvocation).promptArgIndex]);
+      assert.equal(
+        once.receipt?.policyIdentity?.effectiveCriticPromptSha256,
+        sha256Hex(executedPrompt.split(outcomePacketSha256(once) as string).join("<packetSha256>")),
+        "the recorded prompt identity must be the executed prompt"
+      );
+      assert.equal(once.receipt?.policyIdentity?.effectiveJudgmentSchemaSha256, sha256Hex((executed as RuntimeInvocation).effectiveSchema));
+    }
+
+    // The real adapters execute the invocation they are handed and never
+    // rebuild one: buildInvocation is replaced by a thrower before invoke.
+    for (const [name, runtime] of [["claude", createClaudeRuntime({ pathEnv: "" })], ["codex", createCodexRuntime({ pathEnv: "" })]] as const) {
+      const request = { scratchDir: tmpdir(), packetPath: "", schemaPath: "", schemaContent: "{}", outputPath: path.join(tmpdir(), "torture-no-output.json"), promptText: "p", timeoutMs: 5000 };
+      const invocation = { ...runtime.buildInvocation(request), command: "/nonexistent/torture-executed-invocation" };
+      runtime.buildInvocation = () => { throw new Error(`${name} rebuilt its invocation inside invoke`); };
+      const result = runtime.invoke(request, invocation);
+      assert.equal(result.status, "failed", name);
+      assert.equal(result.failureReason, "spawn-failed", `${name} must spawn the handed invocation's command`);
+    }
 
     // The real adapters: Claude's identity covers its appended instructions
     // and its $schema/$id stripping; Codex's covers the prompt and schema file

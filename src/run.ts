@@ -211,8 +211,10 @@ function executeReviewer(runtime: ReviewerRuntimePort, request: CriticRequest, p
   let invocationFlags: string[] = [];
   let policyIdentity: PolicyIdentity | null = null;
   let isolation: IsolationEvidence | null = null;
+  // Built once: the same object is hashed for the receipt and executed.
+  let invocation: RuntimeInvocation;
   try {
-    const invocation = runtime.buildInvocation(request);
+    invocation = runtime.buildInvocation(request);
     invocationFlags = invocation.args.slice(0, invocation.promptArgIndex);
     policyIdentity = policyIdentityFor(invocation, packetSha256);
   } catch (error) {
@@ -226,7 +228,7 @@ function executeReviewer(runtime: ReviewerRuntimePort, request: CriticRequest, p
 
   let invocationResult: RuntimeInvocationResult;
   try {
-    invocationResult = runtime.invoke(request);
+    invocationResult = runtime.invoke(request, invocation);
   } catch (error) {
     return { invocationFlags, policyIdentity, invocationResult: adapterFailure(error), isolation, judgment: null, outputBounded: "", usage: null };
   }

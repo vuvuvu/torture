@@ -153,8 +153,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
       return { command: "claude", args, cwd: request.scratchDir, promptArgIndex: args.length - 1, effectiveSchema };
     },
 
-    invoke(request: CriticRequest): RuntimeInvocationResult {
-      const invocation = this.buildInvocation(request);
+    invoke(request: CriticRequest, invocation: RuntimeInvocation): RuntimeInvocationResult {
       const binaryPath = findBinary(pathEnv, "claude") ?? invocation.command;
       return spawnDetached({ command: binaryPath, args: invocation.args, cwd: invocation.cwd, timeoutMs: request.timeoutMs });
     },
