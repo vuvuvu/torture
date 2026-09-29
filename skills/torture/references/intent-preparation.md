@@ -2,6 +2,8 @@
 
 The human states the goal. The caller turns it into standalone review intent so the critic needs no worker conversation.
 
+Intent carries two authorities. `mission` and `acceptanceCriteria` are the caller's obligation: what was required. `workerClaims` are the worker's explicit claims: what it says it accomplished. Keep them separate even when you are both caller and worker. Set `intentSource` truthfully: `verbatim-request` only when the mission restates the human's own request and you include that request word for word as `callerRequest`; `harness` when a harness supplied the requirement; otherwise `worker-reformulation`. Whenever you have the human's request, include it verbatim as `callerRequest`, so the critic can see whether the mission narrowed it. Never narrow the mission or criteria to match what was built; state gaps in `workerClaims`, `knownRisks` or `omittedEvidence` instead.
+
 ## Select and prepare the subject
 
 Inspect the requested source state and actual diff. Choose a full base commit that is an ancestor of the candidate and makes the requested change visible. For current uncommitted work, the source `HEAD` is the base for the working-file delta; an earlier ancestor may be appropriate if the mission also covers earlier commits. Do not default to `HEAD~1`.
@@ -20,7 +22,7 @@ node /path/to/skills/torture/scripts/prepare-review.mjs --source /absolute/sourc
 
 If the user asks about current work and the source has no uncommitted superproject change, use committed-candidate mode with the current `HEAD` and a base that exposes the requested implementation. Current-state mode requires a reviewable superproject tree delta from `HEAD`.
 
-When a candidate is prepared, the script returns JSON with `prepared: true`, `repo`, `base`, `candidate`, `originalCandidate`, `temporaryCommit`, `includedUntracked`, and `omittedEvidence`. It clones to a temporary directory outside source. Current-state mode applies the final tracked worktree diff across both staged and unstaged changes, copies all non-ignored untracked files, and makes an ephemeral commit in the clone. Committed-candidate mode ignores the source worktree and checks out the requested commit. Neither mode mutates the source repository. The caller must inspect whether included files match the requested scope; a full current-state commit may contain unrelated changes.
+When a candidate is prepared, the script returns JSON with `prepared: true`, `repo`, `base`, `candidate`, `candidateTree`, `originalCandidate`, `temporaryCommit`, `includedUntracked`, and `omittedEvidence`. It clones to a temporary directory outside source. Current-state mode applies the final tracked worktree diff across both staged and unstaged changes, copies all non-ignored untracked files, and makes an ephemeral commit in the clone. Committed-candidate mode ignores the source worktree and checks out the requested commit. Neither mode mutates the source repository. The caller must inspect whether included files match the requested scope; a full current-state commit may contain unrelated changes. `candidateTree` is the stable identity of the reviewed content (a temporary commit id changes each run); the kernel binds it into the packet and receipt. Copy every `omittedEvidence` entry from the preparation result into the intent verbatim; the kernel cannot see preparation and relies on that disclosure.
 
 The selected final superproject tree entry controls each path. A path indexed as a gitlink may instead end as a file, symlink, or deletion; only a retained gitlink is represented by its commit ID. Preparation does not include uncommitted files inside a submodule. For initialized submodules whose dirty working state it observes, it reports the exclusion in `omittedEvidence`. If this is the only working change, it returns `prepared: false`, `problem: "no-reviewable-superproject-change"`, and the omission, without a candidate. The caller decides whether that omitted state matters; if it does, include it as separate evidence when possible or narrow or block the claim. Do not ask the user to commit source work merely to satisfy review setup.
 
@@ -34,7 +36,7 @@ Write `intent.json` outside the review repository:
 
 ```json
 {
-  "intentVersion": "1",
+  "intentVersion": "2",
   "repo": "/absolute/path/to/temporary/review-repo",
   "base": "1111111111111111111111111111111111111111",
   "candidate": "2222222222222222222222222222222222222222",
@@ -44,6 +46,12 @@ Write `intent.json` outside the review repository:
     "Successful responses are not retried",
     "Other error responses retain their existing behavior"
   ],
+  "intentSource": "verbatim-request",
+  "callerRequest": "Retry HTTP 503 responses without changing other response behavior.",
+  "workerClaims": [
+    "Only 503 responses are retried, at most twice",
+    "Added tests covering 503, 200 and 500 responses"
+  ],
   "checks": [{ "command": "npm ci && npm test" }],
   "supportingFiles": [{ "path": "src/retry-policy.ts" }],
   "knownRisks": [],
@@ -51,6 +59,6 @@ Write `intent.json` outside the review repository:
 }
 ```
 
-Replace example values with observed facts. At least one meaningful check is required. Checks run in a clean extraction of committed candidate files without `.git` or preinstalled `node_modules`; declare dependency setup when needed. Select relevant supporting files from the candidate, including unchanged context when necessary. Record consequential omissions in `omittedEvidence` and known limitations in `knownRisks`.
+Replace example values with observed facts. At least one meaningful check is required. Each check runs in its own fresh extraction of committed candidate files without `.git` or preinstalled `node_modules`, so put dependency setup in the same command, for example `npm ci && npm test`. Select relevant supporting files from the candidate, including unchanged context when necessary. Record consequential omissions in `omittedEvidence` and known limitations in `knownRisks`.
 
 Use an explicit output directory outside the review repository. The default `torture-runs` is relative to the invocation directory and may land inside the review repository. A packet over budget calls for less irrelevant context or an honestly narrower mission, never silent omission of material evidence.

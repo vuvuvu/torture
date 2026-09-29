@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { runGit } from "./git-command.ts";
 
 export const DEFAULT_CHECK_TIMEOUT_MS = 600000;
 export const DEFAULT_OUTPUT_LIMIT_BYTES = 8000;
@@ -31,19 +32,23 @@ export function boundText(text: string | undefined | null, limitBytes: number): 
   return `${sliced}\n...[truncated ${limitBytes} of ${bytes} bytes]`;
 }
 
-function materializeCandidateTree({ repo, candidate, targetDir }: { repo: string; candidate: string; targetDir: string }): { ok: boolean; problem?: string; detail?: string } {
-  const archivePath = path.join(path.dirname(targetDir), "candidate.tar");
-  const archive = spawnSync("git", ["archive", "--format=tar", "--output", archivePath, candidate], {
-    cwd: repo,
-    encoding: "utf8"
-  });
-  if (archive.status !== 0) {
-    return { ok: false, problem: "archive-failed", detail: (archive.stderr ?? "").trim() };
+// The candidate's tree is loaded into a private index file; the repository's
+// own index is never touched.
+function indexCandidate({ repo, candidate, indexPath }: { repo: string; candidate: string; indexPath: string }): { ok: boolean; problem?: string; detail?: string } {
+  const read = runGit(["read-tree", candidate], repo, { GIT_INDEX_FILE: indexPath });
+  if (read.exitStatus !== 0) {
+    return { ok: false, problem: "archive-failed", detail: (read.stderr ?? "").trim() };
   }
-  const extract = spawnSync("tar", ["-x", "-f", archivePath, "-C", targetDir], { encoding: "utf8" });
-  rmSync(archivePath, { force: true });
-  if (extract.status !== 0) {
-    return { ok: false, problem: "extract-failed", detail: (extract.stderr ?? "").trim() };
+  return { ok: true };
+}
+
+// checkout-index, unlike git archive, does not apply the candidate's
+// export-ignore or export-subst attributes, so the check sees every tracked
+// file byte for byte.
+function extractCandidateTree({ repo, indexPath, targetDir }: { repo: string; indexPath: string; targetDir: string }): { ok: boolean; problem?: string; detail?: string } {
+  const checkout = runGit(["checkout-index", "--all", "--force", `--prefix=${targetDir}${path.sep}`], repo, { GIT_INDEX_FILE: indexPath });
+  if (checkout.exitStatus !== 0) {
+    return { ok: false, problem: "extract-failed", detail: (checkout.stderr ?? "").trim() };
   }
   return { ok: true };
 }
@@ -114,17 +119,31 @@ export function runDeclaredChecks({
       return { ok: false, problem: "invalid-check-declaration", detail: JSON.stringify(check), checkEvidence: [] };
     }
   }
-  const tempRoot = mkdtempSync(path.join(tmpdir(), "torture-checks-"));
-  try {
-    const treeDir = path.join(tempRoot, "tree");
-    mkdirSync(treeDir, { recursive: true });
-    const materialized = materializeCandidateTree({ repo, candidate, targetDir: treeDir });
-    if (!materialized.ok) {
-      return { ok: false, problem: materialized.problem, detail: materialized.detail, checkEvidence: [] };
+  // Each declared check gets its own root, created with an unpredictable
+  // name only after the previous check has exited and its root was removed.
+  // The root holds that check's private index and extraction and nothing
+  // else, so no directory or index a later check uses exists, or has a
+  // derivable path, while an earlier check runs. This separates checks from
+  // each other; it is not a sandbox, and a check can still write anywhere
+  // its user can.
+  const checkEvidence: BoundedCheckEvidence[] = [];
+  for (const check of checks) {
+    const checkRoot = mkdtempSync(path.join(tmpdir(), "torture-checks-"));
+    try {
+      const indexPath = path.join(checkRoot, "candidate.index");
+      const indexed = indexCandidate({ repo, candidate, indexPath });
+      if (!indexed.ok) {
+        return { ok: false, problem: indexed.problem, detail: indexed.detail, checkEvidence: [] };
+      }
+      const treeDir = path.join(checkRoot, "tree");
+      const materialized = extractCandidateTree({ repo, indexPath, targetDir: treeDir });
+      if (!materialized.ok) {
+        return { ok: false, problem: materialized.problem, detail: materialized.detail, checkEvidence: [] };
+      }
+      checkEvidence.push(runOneCheck({ treeDir, check, candidate, outputLimitBytes }));
+    } finally {
+      rmSync(checkRoot, { recursive: true, force: true });
     }
-    const checkEvidence = checks.map((check) => runOneCheck({ treeDir, check, candidate, outputLimitBytes }));
-    return { ok: true, checkEvidence };
-  } finally {
-    rmSync(tempRoot, { recursive: true, force: true });
   }
+  return { ok: true, checkEvidence };
 }

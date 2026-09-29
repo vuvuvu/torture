@@ -15,6 +15,7 @@ import { validateJudgment } from "./core/validate-judgment.ts";
 import type {
   CriticJudgment,
   IsolationEvidence,
+  PolicyIdentity,
   ReviewIntent,
   ReviewPacket,
   ReviewReceipt,
@@ -27,7 +28,7 @@ import type {
 } from "./core/types.ts";
 import type { SnapshotReaderPort } from "./ports/snapshot-reader.ts";
 import type { ArtifactStorePort, WriteOutcome } from "./ports/artifact-store.ts";
-import type { CriticRequest, ReviewerRuntimePort, RuntimeInvocationResult } from "./ports/reviewer-runtime.ts";
+import type { CriticRequest, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "./ports/reviewer-runtime.ts";
 import { createGitSnapshotReader } from "./adapters/git-snapshot-reader.ts";
 import { createFsArtifactStore } from "./adapters/fs-artifact-store.ts";
 import { resolveReviewer, type RuntimeResolution } from "./adapters/reviewer/resolve.ts";
@@ -186,8 +187,21 @@ function adapterFailure(error: unknown, previous?: RuntimeInvocationResult): Run
   };
 }
 
-function executeReviewer(runtime: ReviewerRuntimePort, request: CriticRequest): {
+export const PACKET_SHA_PLACEHOLDER = "<packetSha256>";
+
+// The effective policy is what the reviewer actually receives: the final
+// prompt argument and the adapter's output contract, not the source files.
+export function policyIdentityFor(invocation: RuntimeInvocation, packetSha256: string): PolicyIdentity {
+  const prompt = String(invocation.args[invocation.promptArgIndex] ?? "");
+  return {
+    effectiveCriticPromptSha256: sha256Hex(prompt.split(packetSha256).join(PACKET_SHA_PLACEHOLDER)),
+    effectiveJudgmentSchemaSha256: sha256Hex(invocation.effectiveSchema)
+  };
+}
+
+function executeReviewer(runtime: ReviewerRuntimePort, request: CriticRequest, packetSha256: string): {
   invocationFlags: string[];
+  policyIdentity: PolicyIdentity | null;
   invocationResult: RuntimeInvocationResult;
   isolation: IsolationEvidence | null;
   judgment: CriticJudgment | null;
@@ -195,29 +209,34 @@ function executeReviewer(runtime: ReviewerRuntimePort, request: CriticRequest): 
   usage: RuntimeUsageSummary | null;
 } {
   let invocationFlags: string[] = [];
+  let policyIdentity: PolicyIdentity | null = null;
   let isolation: IsolationEvidence | null = null;
+  // Built once: the same object is hashed for the receipt and executed.
+  let invocation: RuntimeInvocation;
   try {
-    const invocation = runtime.buildInvocation(request);
+    invocation = runtime.buildInvocation(request);
     invocationFlags = invocation.args.slice(0, invocation.promptArgIndex);
+    policyIdentity = policyIdentityFor(invocation, packetSha256);
   } catch (error) {
-    return { invocationFlags, invocationResult: adapterFailure(error), isolation, judgment: null, outputBounded: "", usage: null };
+    return { invocationFlags, policyIdentity: null, invocationResult: adapterFailure(error), isolation, judgment: null, outputBounded: "", usage: null };
   }
   try {
     isolation = runtime.isolationEvidence();
   } catch (error) {
-    return { invocationFlags, invocationResult: adapterFailure(error), isolation, judgment: null, outputBounded: "", usage: null };
+    return { invocationFlags, policyIdentity, invocationResult: adapterFailure(error), isolation, judgment: null, outputBounded: "", usage: null };
   }
 
   let invocationResult: RuntimeInvocationResult;
   try {
-    invocationResult = runtime.invoke(request);
+    invocationResult = runtime.invoke(request, invocation);
   } catch (error) {
-    return { invocationFlags, invocationResult: adapterFailure(error), isolation, judgment: null, outputBounded: "", usage: null };
+    return { invocationFlags, policyIdentity, invocationResult: adapterFailure(error), isolation, judgment: null, outputBounded: "", usage: null };
   }
   try {
     const extracted = runtime.extractJudgment(invocationResult, request);
     return {
       invocationFlags,
+      policyIdentity,
       invocationResult,
       isolation,
       judgment: extracted.judgment,
@@ -227,6 +246,7 @@ function executeReviewer(runtime: ReviewerRuntimePort, request: CriticRequest): 
   } catch (error) {
     return {
       invocationFlags,
+      policyIdentity,
       invocationResult: adapterFailure(error, invocationResult),
       isolation,
       judgment: null,
@@ -354,6 +374,9 @@ export function runCycle(options: CycleOptions): CycleOutcome {
       candidate: intent.candidate,
       mission: intent.mission,
       acceptanceCriteria: intent.acceptanceCriteria,
+      intentSource: intent.intentSource,
+      callerRequest: intent.callerRequest ?? null,
+      workerClaims: intent.workerClaims,
       knownRisks: intent.knownRisks ?? [],
       omittedEvidence: intent.omittedEvidence ?? []
     },
@@ -435,6 +458,28 @@ export function runCycle(options: CycleOptions): CycleOutcome {
         {
           rule: "runtime.admission",
           detail: summarizeProbes(resolution)
+        }
+      ],
+      packetPath
+    });
+  }
+  // Admission fails closed before spend: the resolution must carry an
+  // admitting probe for the exact runtime it selected.
+  const probe = resolution.probes.find((probeEntry) => probeEntry.runtime === resolution.runtime.name) ?? null;
+  if (probe === null || probe.admitted !== true) {
+    return writeBlockedReceipt({
+      packet,
+      runDir,
+      store,
+      now,
+      kernelVersion,
+      routeReason: "no-admitted-reviewer",
+      violations: [
+        {
+          rule: "runtime.admission",
+          detail: probe === null
+            ? `no probe recorded for selected runtime ${resolution.runtime.name}`
+            : summarizeProbes(resolution)
         }
       ],
       packetPath
@@ -533,7 +578,7 @@ export function runCycle(options: CycleOptions): CycleOutcome {
       promptText,
       timeoutMs: reviewerTimeoutMs
     };
-    attempt = executeReviewer(runtime, request);
+    attempt = executeReviewer(runtime, request, packet.packetSha256);
   } finally {
     rmSync(scratchDir, { recursive: true, force: true });
   }
@@ -552,20 +597,19 @@ export function runCycle(options: CycleOptions): CycleOutcome {
   const mutationCheck = exit.kind === "unavailable"
     ? { checked: false, changed: false, reason: "workspace-observation-unavailable" }
     : { checked: true, changed: !exit.clean || exit.head !== entry.head };
-  const probe = resolution.probes.find((probeEntry) => probeEntry.runtime === runtime.name) ?? null;
   const derived = deriveRoute({
     validation,
     judgment: attempt.judgment,
     execution: executionFrom(attempt.invocationResult),
-    reviewerAdmitted: probe?.admitted ?? true,
+    reviewerAdmitted: probe.admitted,
     mutationCheck
   });
   const { route, routeReason, exitCode } = derived;
 
   const provenance: RuntimeProvenance = {
     runtime: runtime.name,
-    version: probe?.version ?? null,
-    admitted: probe?.admitted ?? true,
+    version: probe.version,
+    admitted: probe.admitted,
     invocationFlags: attempt.invocationFlags,
     execution: executionFrom(attempt.invocationResult),
     stderrBounded: boundedStderr(attempt.invocationResult.stderr),
@@ -596,7 +640,8 @@ export function runCycle(options: CycleOptions): CycleOutcome {
     validation,
     route,
     routeReason,
-    mutationCheck
+    mutationCheck,
+    policyIdentity: attempt.policyIdentity
   });
   const receiptPersistence = persistReceipt(store, runDir, receipt);
   if (receiptPersistence.state === "unpersisted") {
@@ -686,7 +731,8 @@ function writeBlockedReceipt({
     validation,
     route: derived.route,
     routeReason: derived.routeReason,
-    mutationCheck
+    mutationCheck,
+    policyIdentity: null
   });
   const receiptPersistence = persistReceipt(store, runDir, receipt);
   return {

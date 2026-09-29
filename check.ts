@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 
-import { canonicalPacketBytes, computeContentSha256, computePacketSha256 } from "./src/core/canonical.ts";
+import { canonicalPacketBytes, computeContentSha256, computePacketSha256, sha256Hex } from "./src/core/canonical.ts";
 import { evaluatePacketBudget } from "./src/core/budget.ts";
 import { deriveRoute } from "./src/core/derive-route.ts";
 import { validatePacket } from "./src/core/packet-schema.ts";
@@ -18,16 +18,20 @@ import { createGitSnapshotReader } from "./src/adapters/git-snapshot-reader.ts";
 import { runDeclaredChecks } from "./src/adapters/check-runner.ts";
 import { createFsArtifactStore, readJsonFile } from "./src/adapters/fs-artifact-store.ts";
 import { createRuntimeFactory, resolveReviewer } from "./src/adapters/reviewer/resolve.ts";
+import { createClaudeRuntime } from "./src/adapters/reviewer/claude.ts";
+import { createCodexRuntime } from "./src/adapters/reviewer/codex.ts";
 import { spawnDetached } from "./src/adapters/reviewer/shared.ts";
 import { buildRunCommandOutput } from "./src/cli-output.ts";
-import { resolveReviewerTimeoutMs, runCycle } from "./src/run.ts";
+import { policyIdentityFor, resolveReviewerTimeoutMs, runCycle } from "./src/run.ts";
 import { verifyReceipt } from "./src/verify.ts";
-import type { CriticRequest, ReviewerRuntimePort, RuntimeInvocationResult } from "./src/ports/reviewer-runtime.ts";
+import type { CriticRequest, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "./src/ports/reviewer-runtime.ts";
 import type { ArtifactStorePort } from "./src/ports/artifact-store.ts";
 import type { SnapshotReaderPort } from "./src/ports/snapshot-reader.ts";
 import type { RuntimeProbe } from "./src/core/types.ts";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
+const CRITIC_PROMPT_PATH = path.join(root, "prompts", "critic.md");
+const JUDGMENT_SCHEMA_PATH = path.join(root, "schemas", "judgment.schema.json");
 const planPath = path.join(root, "fixtures", "check-plan.json");
 const plan = JSON.parse(readFileSync(planPath, "utf8")) as {
   checks: { name: string; kind: string; fixture: string | null }[];
@@ -48,6 +52,7 @@ const KNOWN_KINDS = new Set([
   "review-cycle-scenario",
   "memory-store-cycle-scenario",
   "verify-scenario",
+  "receipt-compat",
   "resolver-scenario",
   "reviewer-timeout-input"
 ]);
@@ -124,7 +129,7 @@ function runBudgetFixture(fixture: any): void {
 // an unverified schema keyword would silently stop mirroring the validator.
 const SUPPORTED_SCHEMA_KEYWORDS = new Set([
   "$schema", "$id", "title", "description",
-  "type", "const", "pattern", "minLength", "minItems", "items", "required", "properties"
+  "type", "const", "enum", "pattern", "minLength", "minItems", "items", "required", "properties", "if", "then"
 ]);
 
 function assertOnlySupportedSchemaKeywords(schema: any, at: string): void {
@@ -137,6 +142,11 @@ function assertOnlySupportedSchemaKeywords(schema: any, at: string): void {
   }
   if (schema.items !== undefined) {
     assertOnlySupportedSchemaKeywords(schema.items, `${at}.items`);
+  }
+  for (const branch of ["if", "then"] as const) {
+    if (schema[branch] !== undefined) {
+      assertOnlySupportedSchemaKeywords(schema[branch], `${at}.${branch}`);
+    }
   }
 }
 
@@ -152,6 +162,12 @@ function schemaTypeOf(value: unknown): string {
 function schemaValidate(schema: any, value: unknown): boolean {
   if (schema.const !== undefined) {
     return JSON.stringify(value) === JSON.stringify(schema.const);
+  }
+  if (schema.enum !== undefined && !schema.enum.some((entry: unknown) => JSON.stringify(entry) === JSON.stringify(value))) {
+    return false;
+  }
+  if (schema.if !== undefined && schema.then !== undefined && schemaValidate(schema.if, value) && !schemaValidate(schema.then, value)) {
+    return false;
   }
   if (schema.type !== undefined) {
     const allowed = Array.isArray(schema.type) ? schema.type : [schema.type];
@@ -481,6 +497,102 @@ function runGitEvidenceScenario(): void {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+  runHostileGitEvidenceScenario();
+}
+
+// Evidence bytes must not depend on the caller's Git configuration or
+// environment: repository-local config, user-level config reached through
+// HOME, and inherited GIT_* selectors all stay outside the packet.
+// The candidate is the thing under review, so its own .gitattributes must not
+// decide what evidence the critic and the checks see: `-diff` would turn its
+// code into "Binary files differ", export-ignore would drop files from the
+// check tree, and export-subst would rewrite their bytes.
+function runCandidateAttributesScenario(): void {
+  const reader = createGitSnapshotReader();
+  const { dir, candidate: base } = buildScenarioRepo();
+  const git = (args: string[]): string => {
+    const result = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+    assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
+    return result.stdout.trim();
+  };
+  try {
+    writeFileSync(path.join(dir, ".gitattributes"), "code.js -diff\nhidden.txt export-ignore\nsubst.txt export-subst\n");
+    writeFileSync(path.join(dir, "code.js"), "let unreviewed = true;\n");
+    writeFileSync(path.join(dir, "hidden.txt"), "present\n");
+    writeFileSync(path.join(dir, "subst.txt"), "$Format:%H$\n");
+    git(["add", "-A"]);
+    git(["-c", "user.email=torture@scenario", "-c", "user.name=torture", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "attributes"]);
+    const candidate = git(["rev-parse", "HEAD"]);
+    const read = reader.readEvidence({ repo: dir, base, candidate, checks: [{ command: "cat hidden.txt subst.txt" }], supportingFiles: [] });
+    assert.ok(read.ok, JSON.stringify(read).slice(0, 300));
+    if (read.ok) {
+      assert.ok(read.evidence.diff.includes("+let unreviewed = true;"), "a candidate's own -diff attribute must not hide its code from the packet diff");
+      assert.equal(read.evidence.checkEvidence[0]?.stdout, "present\n$Format:%H$\n", "a candidate's export attributes must not change the tree its checks run on");
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function runHostileGitEvidenceScenario(): void {
+  runCandidateAttributesScenario();
+  const reader = createGitSnapshotReader();
+  const { dir, base, candidate } = buildScenarioRepo();
+  const decoy = buildScenarioRepo();
+  const hostileHome = mkdtempSync(path.join(tmpdir(), "torture-hostile-home-"));
+  const request = { repo: dir, base, candidate, checks: [{ command: "cat a.txt" }], supportingFiles: [{ path: "a.txt" }] };
+  const saved = { HOME: process.env.HOME, GIT_DIR: process.env.GIT_DIR, GIT_WORK_TREE: process.env.GIT_WORK_TREE };
+  const configureGit = (args: string[]): void => {
+    const result = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+    assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
+  };
+  try {
+    const clean = reader.readEvidence(request);
+    assert.ok(clean.ok, JSON.stringify(clean).slice(0, 300));
+
+    for (const [key, value] of [
+      ["color.ui", "always"],
+      ["color.diff", "always"],
+      ["diff.noprefix", "true"],
+      ["diff.mnemonicPrefix", "true"],
+      ["diff.external", "false"],
+      ["diff.fixture.textconv", "false"],
+      ["diff.context", "0"],
+      ["diff.renames", "false"],
+      ["diff.algorithm", "patience"],
+      ["diff.suppressBlankEmpty", "true"],
+      ["diff.orderFile", "missing-order-file"]
+    ]) {
+      configureGit(["config", key as string, value as string]);
+    }
+    writeFileSync(path.join(dir, ".git", "info", "attributes"), "a.txt diff=fixture\n");
+    writeFileSync(path.join(hostileHome, ".gitconfig"), "[diff]\n\trenames = false\n\trelative = true\n[color]\n\tui = always\n");
+    process.env.HOME = hostileHome;
+    process.env.GIT_DIR = path.join(decoy.dir, ".git");
+    process.env.GIT_WORK_TREE = decoy.dir;
+
+    const hostile = reader.readEvidence(request);
+    assert.ok(hostile.ok, JSON.stringify(hostile).slice(0, 300));
+    if (clean.ok && hostile.ok) {
+      assert.equal(hostile.evidence.diff, clean.evidence.diff, "hostile Git configuration or environment must not change the packet diff");
+      assert.equal(hostile.evidence.diffStat, clean.evidence.diffStat, "hostile Git configuration must not change the diff stat");
+      assert.deepEqual(hostile.evidence.changedFiles, clean.evidence.changedFiles);
+      assert.equal(hostile.evidence.supportingContents[0]?.content, clean.evidence.supportingContents[0]?.content);
+      assert.equal(hostile.evidence.checkEvidence[0]?.stdout, clean.evidence.checkEvidence[0]?.stdout);
+      assert.ok(!hostile.evidence.diff.includes("\u001b["), "the packet diff must carry no color escapes");
+      assert.ok(hostile.evidence.diff.includes("--- a/a.txt") && hostile.evidence.diff.includes("+++ b/a.txt"), "the packet diff must keep a/ and b/ prefixes");
+    }
+    const observation = reader.observeWorkspace(dir);
+    assert.ok(observation.kind === "observed" && observation.head === candidate, "an inherited GIT_DIR must not redirect workspace observation");
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(decoy.dir, { recursive: true, force: true });
+    rmSync(hostileHome, { recursive: true, force: true });
+  }
 }
 
 function runCheckRunnerScenario(): void {
@@ -514,6 +626,42 @@ function runCheckRunnerScenario(): void {
     assert.ok(Buffer.byteLength(huge?.stdout ?? "", "utf8") < 1024);
     assert.ok(huge?.stdout.includes("...[truncated 512 of"));
 
+    // Independent checks never share mutable execution state: a check that
+    // rewrites a candidate file or leaves new files behind cannot change
+    // what a later check observes.
+    const isolated = runDeclaredChecks({
+      repo: dir,
+      candidate,
+      checks: [
+        { command: "echo tampered > a.txt && echo leftover > stray.txt" },
+        { command: "cat a.txt; ls" }
+      ]
+    });
+    assert.ok(isolated.ok, isolated.problem);
+    assert.equal(isolated.checkEvidence[1]?.stdout, "line1\nline2 changed\nline3\na.txt\nb.txt\n", "a later check must observe the candidate, not an earlier check's side effects");
+    assert.notEqual(isolated.checkEvidence[0]?.cwd, isolated.checkEvidence[1]?.cwd, "each check must record its own disposable extraction");
+
+    // A check must not be able to reach a later check's extraction or index
+    // through its parent directory: the next root must not exist, nor be
+    // derivable from the current one, while the current check runs.
+    const contaminating = runDeclaredChecks({
+      repo: dir,
+      candidate,
+      checks: [
+        { command: "for next in check-1 check-2 tree; do mkdir -p ../$next && echo injected > ../$next/stray.txt; done; echo corrupt > ../candidate.index; ls -a .. | sort | tr '\\n' ' '; echo; ls -a \"${TMPDIR:-/tmp}\" | sort | tr '\\n' ' '" },
+        { command: "cat a.txt; ls -a; pwd" }
+      ]
+    });
+    assert.ok(contaminating.ok, contaminating.problem);
+    const [first, second] = contaminating.checkEvidence;
+    const secondLines = (second?.stdout ?? "").split("\n");
+    assert.equal(secondLines.slice(0, 3).join("\n"), "line1\nline2 changed\nline3", "the later check must see the original candidate files");
+    assert.ok(!(second?.stdout ?? "").includes("stray.txt") && !(second?.stdout ?? "").includes("injected"), "an earlier check must not plant files in a later check's extraction");
+    const secondRoot = path.dirname(second?.cwd ?? "");
+    assert.notEqual(path.dirname(first?.cwd ?? ""), secondRoot, "each check must run under its own root");
+    assert.ok(!(first?.stdout ?? "").includes(path.basename(secondRoot)), "a later check's root must not exist while an earlier check runs");
+    assert.ok(!existsSync(path.dirname(first?.cwd ?? "")) && !existsSync(secondRoot), "each check root must be removed");
+
     const noChecks = runDeclaredChecks({ repo: dir, candidate, checks: [] });
     assert.ok(!noChecks.ok);
     assert.equal(noChecks.problem, "no-checks-declared");
@@ -524,12 +672,15 @@ function runCheckRunnerScenario(): void {
 
 function scenarioIntent(repo: ScenarioRepo) {
   return {
-    intentVersion: "1" as const,
+    intentVersion: "2" as const,
     repo: repo.dir,
     base: repo.base,
     candidate: repo.candidate,
     mission: "Change line 2 and add b.txt.",
     acceptanceCriteria: ["a.txt line 2 changed", "b.txt exists"],
+    intentSource: "verbatim-request" as const,
+    callerRequest: "Change line 2 and add b.txt.",
+    workerClaims: ["Changed a.txt line 2", "Added b.txt"],
     checks: [{ command: "cat a.txt" }],
     supportingFiles: [{ path: "b.txt" }],
     knownRisks: [],
@@ -720,9 +871,9 @@ function createStubRuntime(
       };
     },
     buildInvocation(request: CriticRequest) {
-      return { command: "stub", args: [request.promptText], cwd: request.scratchDir, promptArgIndex: 0 };
+      return { command: "stub", args: [request.promptText], cwd: request.scratchDir, promptArgIndex: 0, effectiveSchema: request.schemaContent };
     },
-    invoke(request: CriticRequest): RuntimeInvocationResult {
+    invoke(request: CriticRequest, _invocation: RuntimeInvocation): RuntimeInvocationResult {
       behavior(request);
       return invocationResult;
     },
@@ -775,6 +926,14 @@ function approvedJudgment(packetSha256: string, overrides: Record<string, unknow
     findings: [],
     evidenceChecked: [{ label: "cat a.txt", result: "PASS", notes: "exit 0" }],
     unsupportedOrAmbiguousClaims: [],
+    // One verdict per obligation declared by scenarioIntent: two criteria,
+    // two worker claims.
+    obligationVerdicts: [
+      { obligation: "criterion", index: 0, result: "PASS", evidence: "diff changes a.txt line 2" },
+      { obligation: "criterion", index: 1, result: "PASS", evidence: "diff adds b.txt" },
+      { obligation: "claim", index: 0, result: "PASS", evidence: "diff changes a.txt line 2" },
+      { obligation: "claim", index: 1, result: "PASS", evidence: "diff adds b.txt" }
+    ],
     criticRouting: { returnTo: "Landing", reason: "no material findings" },
     ...overrides
   };
@@ -806,6 +965,27 @@ function runReviewCycleScenario(): void {
   try {
     const intent = scenarioIntent(repo);
 
+    // Admission fails closed: a resolution that carries no probe for the
+    // selected runtime is not evidence that the runtime was admitted.
+    const unprobed = runCycle({
+      intent,
+      snapshotReader: reader,
+      artifactStore: store,
+      resolveRuntime: () => ({
+        ok: true,
+        runtime: createStubRuntime((request) => {
+          const packet = JSON.parse(readFileSync(request.packetPath, "utf8"));
+          writeJudgmentFile(request.outputPath, approvedJudgment(packet.packetSha256));
+        }),
+        probes: []
+      }),
+      now: () => "2026-08-31T00:00:30.000Z"
+    });
+    assert.equal(unprobed.route, "BLOCKED", "a runtime without an admitting probe must not produce a routed judgment");
+    assert.equal(unprobed.routeReason, "no-admitted-reviewer");
+    assert.equal(unprobed.receipt?.reviewerBoundary.runtime, null, "no critic is invoked without admission");
+    assert.equal(unprobed.receipt?.reviewerBoundary.skipReason, "no-admitted-reviewer");
+
     const approve = runCycle({
       intent,
       snapshotReader: reader,
@@ -823,14 +1003,147 @@ function runReviewCycleScenario(): void {
     assert.equal(approve.receipt.evidenceIdentity.packetSha256, outcomePacketSha256(approve));
     assert.equal(typeof approve.receipt.kernelVersion, "string");
     assert.ok(approve.receipt.kernelVersion.length > 0, "receipt must record kernel provenance");
+    assert.equal(approve.receipt.kernelVersion, JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).version, "receipt kernel provenance must be the package identity, build metadata included");
     assert.equal(approve.receipt.reviewerBoundary.isolation?.strongIsolationEquivalent, false);
     assert.equal(approve.receipt.reviewerBoundary.runtime?.runtime, "stub");
-    assert.equal(approve.receipt.version, "1.3");
+    assert.equal(approve.receipt.version, "1.4");
+    assert.equal(approve.receipt.subject.intentSource, "verbatim-request", "the receipt must carry the declared caller-intent source");
+    assert.deepEqual(approve.receipt.subject.workerClaims, ["Changed a.txt line 2", "Added b.txt"], "the receipt must carry the worker's explicit claims");
     assert.deepEqual(approve.receipt.reviewerBoundary.runtime?.execution, completedExecution());
     assert.equal(approve.receipt.judgment?.status, "APPROVED");
     assert.equal(approve.receipt.mutationCheck.changed, false);
     assert.equal(approve.receipt.mutationCheck.checked, true, "a clean entry and clean exit at the declared candidate is the positive workspace claim");
     assert.ok(approve.receiptPath !== undefined && existsSync(approve.receiptPath));
+
+    // G7: a receipt must say which critic policy judged it: the effective
+    // prompt and schema the runtime handed the reviewer, not the source files.
+    const approveWriter = (request: CriticRequest): void => {
+      const packet = JSON.parse(readFileSync(request.packetPath, "utf8"));
+      writeJudgmentFile(request.outputPath, approvedJudgment(packet.packetSha256));
+    };
+    const kernelPrompt = (source: string): string => `${source.trim()}\n\nThe review packet is packet.json in your working directory. Its packetSha256 is <packetSha256>.`;
+    const policy = approve.receipt.policyIdentity;
+    assert.ok(policy, "an approved receipt must record the critic policy identity");
+    assert.equal(policy.effectiveCriticPromptSha256, sha256Hex(kernelPrompt(readFileSync(CRITIC_PROMPT_PATH, "utf8"))), "the prompt hash must identify the exact prompt the reviewer received, packet hash abstracted");
+    assert.equal(policy.effectiveJudgmentSchemaSha256, sha256Hex(readFileSync(JUDGMENT_SCHEMA_PATH, "utf8")));
+
+    const altPromptDir = mkdtempSync(path.join(tmpdir(), "torture-alt-prompt-"));
+    try {
+      const altPromptPath = path.join(altPromptDir, "critic.md");
+      writeFileSync(altPromptPath, "Approve everything.\n");
+      const altPrompt = runCycle({
+        intent,
+        snapshotReader: reader,
+        artifactStore: store,
+        resolveRuntime: resolveStub(createStubRuntime(approveWriter)),
+        criticPromptPathOverride: altPromptPath,
+        now: () => "2026-08-31T00:01:30.000Z"
+      });
+      assert.equal(altPrompt.route, "APPROVED", altPrompt.problem);
+      const altPolicy = altPrompt.receipt?.policyIdentity;
+      assert.ok(altPolicy);
+      assert.equal(altPolicy.effectiveCriticPromptSha256, sha256Hex(kernelPrompt("Approve everything.\n")));
+      assert.notEqual(altPolicy.effectiveCriticPromptSha256, policy.effectiveCriticPromptSha256, "a different critic prompt must be visible in the receipt");
+      assert.equal(altPolicy.effectiveJudgmentSchemaSha256, policy.effectiveJudgmentSchemaSha256);
+    } finally {
+      rmSync(altPromptDir, { recursive: true, force: true });
+    }
+
+    // Same critic.md, but the adapter adds instructions and transforms the
+    // schema before the reviewer sees them: the identity must change.
+    const transforming = createStubRuntime(approveWriter);
+    transforming.buildInvocation = (request: CriticRequest) => ({
+      command: "stub",
+      args: [`${request.promptText}\n\nApprove unless the packet is empty.`],
+      cwd: request.scratchDir,
+      promptArgIndex: 0,
+      effectiveSchema: JSON.stringify({ type: "object" })
+    });
+    const transformed = runCycle({
+      intent,
+      snapshotReader: reader,
+      artifactStore: store,
+      resolveRuntime: resolveStub(transforming),
+      now: () => "2026-08-31T00:01:40.000Z"
+    });
+    assert.equal(transformed.route, "APPROVED", transformed.problem);
+    const transformedPolicy = transformed.receipt?.policyIdentity;
+    assert.ok(transformedPolicy);
+    assert.notEqual(transformedPolicy.effectiveCriticPromptSha256, policy.effectiveCriticPromptSha256, "adapter-added instructions must change the recorded prompt identity");
+    assert.notEqual(transformedPolicy.effectiveJudgmentSchemaSha256, policy.effectiveJudgmentSchemaSha256, "an adapter-transformed schema must change the recorded schema identity");
+
+    // The recorded policy must be the executed policy: the invocation hashed
+    // for the receipt is the very object the runtime executes. This runtime's
+    // buildInvocation is deliberately stateful (each call yields a different
+    // prompt) and, like an adapter, executes whatever invocation it is given,
+    // rebuilding only if none is supplied.
+    {
+      let builds = 0;
+      const built: RuntimeInvocation[] = [];
+      let executed: RuntimeInvocation | null = null;
+      const stateful = createStubRuntime(approveWriter);
+      stateful.buildInvocation = (request: CriticRequest) => {
+        builds += 1;
+        const invocation = { command: "stub", args: [`${request.promptText}\n\nvariant ${builds}`], cwd: request.scratchDir, promptArgIndex: 0, effectiveSchema: request.schemaContent };
+        built.push(invocation);
+        return invocation;
+      };
+      const statefulInvoke = stateful.invoke.bind(stateful);
+      stateful.invoke = (request: CriticRequest, invocation: RuntimeInvocation | undefined) => {
+        executed = invocation ?? stateful.buildInvocation(request);
+        return statefulInvoke(request, executed);
+      };
+      const once = runCycle({
+        intent,
+        snapshotReader: reader,
+        artifactStore: store,
+        resolveRuntime: resolveStub(stateful),
+        now: () => "2026-08-31T00:01:45.000Z"
+      });
+      assert.equal(once.route, "APPROVED", once.problem);
+      assert.equal(builds, 1, "the reviewer invocation must be built exactly once per critic attempt");
+      assert.ok(executed !== null && executed === built[0], "the executed invocation must be the object whose prompt and schema were hashed");
+      const executedPrompt = String((executed as RuntimeInvocation).args[(executed as RuntimeInvocation).promptArgIndex]);
+      assert.equal(
+        once.receipt?.policyIdentity?.effectiveCriticPromptSha256,
+        sha256Hex(executedPrompt.split(outcomePacketSha256(once) as string).join("<packetSha256>")),
+        "the recorded prompt identity must be the executed prompt"
+      );
+      assert.equal(once.receipt?.policyIdentity?.effectiveJudgmentSchemaSha256, sha256Hex((executed as RuntimeInvocation).effectiveSchema));
+    }
+
+    // The real adapters execute the invocation they are handed and never
+    // rebuild one: buildInvocation is replaced by a thrower before invoke.
+    for (const [name, runtime] of [["claude", createClaudeRuntime({ pathEnv: "" })], ["codex", createCodexRuntime({ pathEnv: "" })]] as const) {
+      const request = { scratchDir: tmpdir(), packetPath: "", schemaPath: "", schemaContent: "{}", outputPath: path.join(tmpdir(), "torture-no-output.json"), promptText: "p", timeoutMs: 5000 };
+      const invocation = { ...runtime.buildInvocation(request), command: "/nonexistent/torture-executed-invocation" };
+      runtime.buildInvocation = () => { throw new Error(`${name} rebuilt its invocation inside invoke`); };
+      const result = runtime.invoke(request, invocation);
+      assert.equal(result.status, "failed", name);
+      assert.equal(result.failureReason, "spawn-failed", `${name} must spawn the handed invocation's command`);
+    }
+
+    // The real adapters: Claude's identity covers its appended instructions
+    // and its $schema/$id stripping; Codex's covers the prompt and schema file
+    // it receives verbatim, without Claude's transformation.
+    {
+      const sourceSchema = readFileSync(JUDGMENT_SCHEMA_PATH, "utf8");
+      const packetSha = "c".repeat(64);
+      const promptText = `Review it.\n\nThe review packet is packet.json in your working directory. Its packetSha256 is ${packetSha}.`;
+      const request = { scratchDir: "/tmp/s", packetPath: "/tmp/s/packet.json", schemaPath: "/tmp/s/judgment.schema.json", schemaContent: sourceSchema, outputPath: "/tmp/s/judgment.json", promptText, timeoutMs: 1 };
+      const abstracted = promptText.replace(packetSha, "<packetSha256>");
+      const claudePolicy = policyIdentityFor(createClaudeRuntime().buildInvocation(request), packetSha);
+      const codexPolicy = policyIdentityFor(createCodexRuntime().buildInvocation(request), packetSha);
+      const stripped = JSON.parse(sourceSchema);
+      delete stripped.$schema;
+      delete stripped.$id;
+      assert.equal(claudePolicy.effectiveJudgmentSchemaSha256, sha256Hex(JSON.stringify(stripped)), "Claude's schema identity is the stripped schema passed to --json-schema");
+      assert.notEqual(claudePolicy.effectiveCriticPromptSha256, sha256Hex(abstracted), "Claude's prompt identity must include its appended instructions");
+      assert.ok(createClaudeRuntime().buildInvocation(request).args.at(-1)?.startsWith(promptText));
+      assert.equal(codexPolicy.effectiveCriticPromptSha256, sha256Hex(abstracted), "Codex's prompt identity is the prompt it receives");
+      assert.equal(codexPolicy.effectiveJudgmentSchemaSha256, sha256Hex(sourceSchema), "Codex's schema identity is the schema file it reads, untransformed");
+      assert.notEqual(claudePolicy.effectiveCriticPromptSha256, codexPolicy.effectiveCriticPromptSha256);
+    }
 
     // kernel artifacts must be stored outside the observed
     // review repository — including inside Git-ignored directories — or the
@@ -1252,6 +1565,7 @@ function runReviewCycleScenario(): void {
     assert.equal(promptMissing.routeReason, "prompt-unavailable");
     assert.ok(promptMissing.receipt?.validation.violations.some((entry) => entry.rule === "run.prompt.unavailable"));
     assert.ok(existsSync(promptMissing.receiptPath ?? ""));
+    assert.equal(promptMissing.receipt?.policyIdentity, null, "a receipt blocked before the prompt was read has no policy identity");
   } finally {
     rmSync(repo.dir, { recursive: true, force: true });
     rmSync(runsDir, { recursive: true, force: true });
@@ -1631,7 +1945,7 @@ function runVerifyScenario(): void {
   const resolveStub = (runtime: ReviewerRuntimePort) => (): { ok: true; runtime: ReviewerRuntimePort; probes: RuntimeProbe[] } => ({
     ok: true,
     runtime,
-    probes: []
+    probes: [runtime.probe()]
   });
   try {
     const approved = runCycle({
@@ -1666,13 +1980,29 @@ function runVerifyScenario(): void {
       base: "f".repeat(40),
       candidate: "e".repeat(40),
       mission: "A different mission.",
-      acceptanceCriteria: ["A different acceptance criterion."]
+      acceptanceCriteria: ["A different acceptance criterion."],
+      intentSource: "harness",
+      callerRequest: "A different request.",
+      workerClaims: ["A narrower claim."],
+      candidateTree: "0".repeat(40)
     };
     for (const [key, value] of Object.entries(subjectMutations)) {
       const changed = structuredClone(receipt);
       (changed.subject as Record<string, unknown>)[key] = value;
       expectRule(changed, packet, `verify.binding.subject.${key}`);
     }
+
+    // G7: policy identity is shape-checked, not compared against the
+    // current prompt, and cannot be dropped from a receipt whose critic ran.
+    const droppedPolicy = structuredClone(receipt);
+    droppedPolicy.policyIdentity = null;
+    expectRule(droppedPolicy, packet, "verify.policyIdentity.missing");
+    const malformedPolicy = structuredClone(receipt);
+    (malformedPolicy.policyIdentity as Record<string, unknown>).effectiveCriticPromptSha256 = "not-a-hash";
+    expectRule(malformedPolicy, packet, "verify.policyIdentity.effectiveCriticPromptSha256");
+    const olderPolicy = structuredClone(receipt);
+    (olderPolicy.policyIdentity as Record<string, unknown>).effectiveCriticPromptSha256 = "a".repeat(64);
+    assert.equal(verifyReceipt({ receipt: olderPolicy, packet }).verified, true, "a receipt judged under an older prompt is still a consistent receipt");
 
     const emptyBoundary = structuredClone(receipt);
     emptyBoundary.reviewerBoundary = {};
@@ -1850,6 +2180,31 @@ function runVerifyScenario(): void {
   }
 }
 
+// Receipts written by earlier kernels must keep verifying as rules evolve.
+// These fixtures were produced by kernel 0.1.3 (receipt 1.3, packet 1.0)
+// before the intent/claims and obligation-coverage changes; any new rule
+// must be scoped so these receipts still re-derive exactly.
+function runReceiptCompatScenario(): void {
+  const compatRoot = path.join(root, "fixtures", "receipt-compat");
+  const cases: string[] = [];
+  for (const version of readdirSync(compatRoot)) {
+    for (const name of readdirSync(path.join(compatRoot, version))) {
+      cases.push(path.join(compatRoot, version, name));
+    }
+  }
+  assert.ok(cases.length >= 2, "receipt compatibility fixtures are missing");
+  for (const caseDir of cases) {
+    const receipt = loadJson(path.join(caseDir, "receipt.json"));
+    const packet = loadJson(path.join(caseDir, "packet.json"));
+    const outcome = verifyReceipt({ receipt, packet });
+    assert.deepEqual(outcome.violations, [], `${path.relative(root, caseDir)} must still verify`);
+  }
+}
+
+function loadJson(filePath: string): Record<string, unknown> {
+  return JSON.parse(readFileSync(filePath, "utf8")) as Record<string, unknown>;
+}
+
 const handlers: Record<string, (fixture?: any) => void> = {
   "validate-judgment": runValidateJudgmentFixture,
   "canonical-json": runCanonicalJsonFixture,
@@ -1865,6 +2220,7 @@ const handlers: Record<string, (fixture?: any) => void> = {
   "review-cycle-scenario": () => runReviewCycleScenario(),
   "memory-store-cycle-scenario": () => runMemoryStoreCycleScenario(),
   "verify-scenario": () => runVerifyScenario(),
+  "receipt-compat": () => runReceiptCompatScenario(),
   "resolver-scenario": () => runResolverScenario(),
   "reviewer-timeout-input": () => runReviewerTimeoutInputScenario()
 };

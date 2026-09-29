@@ -108,11 +108,14 @@ default behavior.
 `runCycle` in `src/run.ts`
 
 **In:** the intent object — repo path, `base` and `candidate` commit ids,
-a standalone mission, acceptance criteria, **at least one declared
-check**, optional supporting-file selectors, and optional
+the caller-owned mission and acceptance criteria with their declared
+`intentSource` (and the verbatim `callerRequest` when available), the
+worker's explicit `workerClaims`, **at least one declared check**, optional supporting-file selectors, and optional
 `knownRisks`/`omittedEvidence` disclosure lists.
 
-**Computed:** pure shape validation. `intentVersion` must be `"1"`; both
+**Computed:** pure shape validation. `intentVersion` must be `"2"` (version `"1"` merged caller intent and
+worker claims and is refused); `intentSource` must be declared and
+`workerClaims` must be non-empty; both
 commit ids must be full 40–64 character lowercase hex git object ids (short
 SHAs are rejected on purpose — a pinned subject must be unambiguous);
 the mission must be non-empty; criteria non-empty strings; every check
@@ -172,10 +175,20 @@ and one bounded check
 
 **In:** the declared check commands and the candidate commit.
 
-**Computed:** a throwaway directory is created, the candidate commit is
-materialized into it via `git archive` + `tar` (a clean tree with no
-`.git`, no working-tree noise, no uncommitted edits), and each check
-command runs inside it with a scrubbed environment — only `PATH`, `HOME`,
+**Computed:** each check gets its own root, created under an unpredictable
+name only after the previous check has exited and its root was removed.
+The root holds a private index of the candidate tree and a fresh
+`git checkout-index` extraction (a clean
+tree with no `.git`, no working-tree noise, no uncommitted edits, and every
+tracked file byte for byte: the candidate's own `.gitattributes` cannot
+drop files with `export-ignore`, rewrite them with `export-subst`, or hide
+diff content with `-diff`, because all kernel Git calls read attributes
+from the empty tree). A later check's directory and index do not exist,
+and cannot be derived from the current path, while an earlier check runs,
+so writing into its own extraction or its parent cannot change what a later
+check observes. This separates checks from each other; it is not a sandbox,
+and a check can still write anywhere its user can. Each check command runs inside its extraction with a
+scrubbed environment — only `PATH`, `HOME`,
 `TMPDIR`, a fixed locale, and a `TORTURE_DECLARED_CHECK=1` marker. Each
 run captures exit status, wall-clock duration, timeout detection
 (timeout 124, spawn failure 125), and stdout/stderr **bounded to 8000
@@ -188,7 +201,7 @@ check's `commit`.
 **Why this shape:** check evidence must be *about the candidate*, not
 about whatever happens to be lying around in the working directory.
 Running from a clean extraction establishes that the command's working
-directory contains the archived candidate rather than the review repository's
+directory contains the extracted candidate rather than the review repository's
 working tree, and makes "the checks passed" a claim about that pinned tree.
 This is execution-context separation, not an OS/filesystem/network sandbox for
 the check command. The schema layer
@@ -326,6 +339,17 @@ produces a `BLOCKED` receipt with routeReason `schema-unavailable` or
 `prompt-unavailable`.
 
 **Out:** guaranteed-enforceable output shaping, or a recorded refusal.
+The receipt records `policyIdentity`, which says which critic policy judged
+it. `effectiveCriticPromptSha256` is the sha256 of the exact prompt the
+selected runtime passes the reviewer, including adapter-added instructions,
+with the packet's own `packetSha256` replaced by the literal `<packetSha256>`
+so one policy hashes the same across packets. `effectiveJudgmentSchemaSha256`
+is the sha256 of the exact schema text the runtime hands the reviewer: for
+Claude the `$schema`/`$id`-stripped JSON passed to `--json-schema`, for Codex
+the schema file written verbatim. It is null when no reviewer invocation was
+built. Runtime version and flags are recorded separately in reviewer
+provenance. `torture verify` checks its shape only; an older policy is
+different, not invalid.
 
 **Why this shape:** the judgment schema is what makes the critic's answer
 machine-checkable. If the schema were missing and the kernel proceeded

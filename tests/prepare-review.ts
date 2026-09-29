@@ -20,10 +20,10 @@ function command(cwd: string, executable: string, args: string[]): string {
 }
 function git(cwd: string, ...args: string[]): string { return command(cwd, "git", args); }
 function file(relative: string, value: string): void { writeFileSync(path.join(source, relative), value); }
-function prepare(base: string, mode: string, value?: string): { repo: string; candidate: string; prepared: boolean; temporaryCommit: boolean; includedUntracked: string[]; omittedEvidence: string[] } {
+function prepare(base: string, mode: string, value?: string): { repo: string; candidate: string; candidateTree: string; prepared: boolean; temporaryCommit: boolean; includedUntracked: string[]; omittedEvidence: string[] } {
   const args = [script, "--source", source, "--base", base, mode];
   if (value) args.push(value);
-  return JSON.parse(command(work, "node", args)) as { repo: string; candidate: string; prepared: boolean; temporaryCommit: boolean; includedUntracked: string[]; omittedEvidence: string[] };
+  return JSON.parse(command(work, "node", args)) as { repo: string; candidate: string; candidateTree: string; prepared: boolean; temporaryCommit: boolean; includedUntracked: string[]; omittedEvidence: string[] };
 }
 
 try {
@@ -108,14 +108,30 @@ try {
   assert.equal(git(current.repo, "ls-files", "delete.txt", "rename-old.txt", "ignored.txt"), "");
   const intentPath = path.join(work, "intent.json");
   writeFileSync(intentPath, JSON.stringify({
-    intentVersion: "1", repo: current.repo, base: committed, candidate: current.candidate,
+    intentVersion: "2", repo: current.repo, base: committed, candidate: current.candidate,
     mission: "Represent the current source files in a temporary review candidate.",
     acceptanceCriteria: ["Tracked edits, deletion, rename, and untracked file are present"],
+    intentSource: "harness", workerClaims: ["The candidate contains the current source files"],
     checks: [{ command: "test -f new.txt && test ! -e delete.txt" }],
     supportingFiles: [], knownRisks: [], omittedEvidence: []
   }));
-  const prepared = JSON.parse(command(work, "node", [path.join(root, "src/cli.ts"), "run", "--intent", intentPath, "--out", path.join(work, "runs"), "--prepare-only"])) as { prepared?: boolean };
+  const prepared = JSON.parse(command(work, "node", [path.join(root, "src/cli.ts"), "run", "--intent", intentPath, "--out", path.join(work, "runs"), "--prepare-only"])) as { prepared?: boolean; packetPath?: string };
   assert.equal(prepared.prepared, true, "kernel must accept the clean temporary candidate");
+
+  // A temporary review commit's id depends on when it was made, so it cannot
+  // tell a user whether a receipt covers their current source. The candidate
+  // tree can: preparation reports it, the packet binds it, and it equals the
+  // tree of the source's current non-ignored state computed independently.
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1100);
+  const again = prepare(committed, "--current");
+  assert.notEqual(again.candidate, current.candidate, "temporary candidate ids are not stable across preparations");
+  assert.equal(again.candidateTree, current.candidateTree, "preparation must report a stable candidate tree");
+  const sourceCopy = path.join(work, "source-copy");
+  command(work, "cp", ["-R", source, sourceCopy]);
+  command(sourceCopy, "git", ["add", "-A"]);
+  assert.equal(current.candidateTree, git(sourceCopy, "write-tree"), "the candidate tree must equal the source's current tree");
+  const packet = JSON.parse(readFileSync(prepared.packetPath as string, "utf8")) as { candidateTree?: string };
+  assert.equal(packet.candidateTree, current.candidateTree, "the packet must bind the candidate tree");
   assert.equal(git(source, "status", "--porcelain", "--untracked-files=all"), beforeStatus);
   assert.equal(git(source, "rev-parse", "HEAD"), beforeHead);
   assert.equal(git(source, "ls-files", "--stage"), beforeIndex);

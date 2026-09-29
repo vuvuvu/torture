@@ -3,6 +3,7 @@ import type {
   EvidenceIdentity,
   IsolationEvidence,
   MutationCheck,
+  PolicyIdentity,
   ReceiptSubject,
   ReviewPacket,
   ReviewReceipt,
@@ -24,6 +25,7 @@ export interface BuildReceiptInput {
   route: Route;
   routeReason: string;
   mutationCheck: MutationCheck;
+  policyIdentity: PolicyIdentity | null;
 }
 
 // K5: one authority, many views. The receipt is the cycle's authoritative
@@ -35,7 +37,11 @@ export function buildReceipt(input: BuildReceiptInput): ReviewReceipt {
     base: packet.base,
     candidate: packet.candidate,
     mission: packet.mission,
-    acceptanceCriteria: packet.acceptanceCriteria
+    acceptanceCriteria: packet.acceptanceCriteria,
+    candidateTree: packet.candidateTree,
+    intentSource: packet.intentSource,
+    callerRequest: packet.callerRequest,
+    workerClaims: packet.workerClaims
   };
   const evidenceIdentity: EvidenceIdentity = {
     packetSha256: packet.packetSha256,
@@ -43,7 +49,7 @@ export function buildReceipt(input: BuildReceiptInput): ReviewReceipt {
   };
   return {
     packageType: "torture-receipt",
-    version: "1.3",
+    version: "1.4",
     kernelVersion: input.kernelVersion,
     receiptId: input.receiptId,
     createdAt: input.createdAt,
@@ -54,7 +60,8 @@ export function buildReceipt(input: BuildReceiptInput): ReviewReceipt {
     validation,
     route,
     routeReason,
-    mutationCheck
+    mutationCheck,
+    policyIdentity: input.policyIdentity
   };
 }
 

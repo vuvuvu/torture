@@ -1,0 +1,40 @@
+{
+  "packageType": "torture-packet",
+  "version": "1.0",
+  "canonicalization": "packetSha256 is the SHA-256 of the UTF-8 JSON serialization of this packet with object keys recursively sorted and the self-referential packetSha256 and packetBytes fields excluded; packetBytes is the byte length of that canonical form, not of the pretty-printed file",
+  "packetSha256": "af778b1004dabfe71ec9e2b9789d6986467175a1c112d2c63711e0086bf760c6",
+  "packetBytes": 1300,
+  "maxPacketBytes": 180000,
+  "createdAt": "2026-09-28T00:02:00.000Z",
+  "repo": "/tmp/fx-y4ivN6",
+  "base": "b8adb9982f8287eb8c9100a0d04d570ff555e9e6",
+  "candidate": "87692a6c1b7ca4e500ea480e847cf3fb9b1d703c",
+  "mission": "Change a.txt from one to two.",
+  "acceptanceCriteria": [
+    "a.txt contains two"
+  ],
+  "diff": "diff --git a/a.txt b/a.txt\nindex 5626abf..f719efd 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n",
+  "diffStat": " a.txt | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\n\ndiff --git a/a.txt b/a.txt\nindex 5626abf..f719efd 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n",
+  "changedFiles": [
+    "a.txt"
+  ],
+  "checkEvidence": [
+    {
+      "command": "cat a.txt",
+      "commit": "87692a6c1b7ca4e500ea480e847cf3fb9b1d703c",
+      "cwd": "/tmp/torture-checks-KCksqW/check-0",
+      "exitStatus": 0,
+      "timedOut": false,
+      "durationMs": 4,
+      "stdout": "two\n",
+      "stderr": ""
+    }
+  ],
+  "supportingContents": [],
+  "knownRisks": [],
+  "omittedEvidence": [],
+  "reviewInstructions": {
+    "doNotEditFiles": true,
+    "outputFormat": "ReviewJudgment"
+  }
+}

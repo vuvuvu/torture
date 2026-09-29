@@ -1,28 +1,13 @@
-import { spawnSync } from "node:child_process";
 import { computeContentSha256 } from "../core/canonical.ts";
 import type { DeclaredCheck, EvidenceResult, EvidenceSet, SupportingContent, SupportingFileSelector } from "../core/types.ts";
 import type { EvidenceOutcome, SnapshotReaderPort, SubjectRef, WorkspaceObservation } from "../ports/snapshot-reader.ts";
 import { runDeclaredChecks } from "./check-runner.ts";
-
-interface GitResult {
-  exitStatus: number | null;
-  stdout: string;
-  stderr: string;
-}
+import { EVIDENCE_DIFF_OPTIONS, runGit } from "./git-command.ts";
 
 const OBSERVATION_BOUND = 480;
 
 function boundObservationText(text: string): string {
   return text.trim().slice(0, OBSERVATION_BOUND);
-}
-
-function runGit(args: string[], cwd: string): GitResult {
-  const result = spawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
-  return {
-    exitStatus: result.status,
-    stdout: typeof result.stdout === "string" ? result.stdout : "",
-    stderr: typeof result.stderr === "string" ? result.stderr : ""
-  };
 }
 
 function resolveRepoFacts(repo: string): { ok: boolean; repoPath?: string; detail?: string } {
@@ -69,12 +54,16 @@ export function createGitSnapshotReader(): SnapshotReaderPort {
       }
       // Read the superproject gitlink transition regardless of ambient
       // diff.ignoreSubmodules or diff.submodule configuration.
-      const submoduleDiff = ["--ignore-submodules=none", "--submodule=short"];
+      const submoduleDiff = [...EVIDENCE_DIFF_OPTIONS, "--ignore-submodules=none", "--submodule=short"];
       const changed = runGit(["diff", ...submoduleDiff, "--name-only", request.base, request.candidate], repoPath);
       const diff = runGit(["diff", ...submoduleDiff, request.base, request.candidate], repoPath);
       const diffStat = runGit(["diff", ...submoduleDiff, "--stat", request.base, request.candidate], repoPath);
       if (changed.exitStatus !== 0 || diff.exitStatus !== 0 || diffStat.exitStatus !== 0) {
         return { ok: false, problem: "diff-capture-failed" };
+      }
+      const tree = runGit(["rev-parse", `${request.candidate}^{tree}`], repoPath);
+      if (tree.exitStatus !== 0) {
+        return { ok: false, problem: "candidate-tree-unavailable", detail: tree.stderr.trim() };
       }
       const changedFiles = changed.stdout.split("\n").filter((line) => line.length > 0);
       if (changedFiles.length === 0) {
@@ -98,6 +87,7 @@ export function createGitSnapshotReader(): SnapshotReaderPort {
         });
       }
       const evidence: EvidenceSet = {
+        candidateTree: tree.stdout.trim(),
         diff: diff.stdout,
         diffStat: diffStat.stdout,
         changedFiles,

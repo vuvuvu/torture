@@ -1,6 +1,6 @@
 ---
 name: torture
-skillVersion: "0.1.3"
+skillVersion: "0.1.3+repair.1"
 description: Review current or committed code through an isolated temporary Git candidate, one evidence-bound critic cycle, and a verified receipt. Use when the user asks for a TORTURE review.
 ---
 
@@ -8,14 +8,14 @@ description: Review current or committed code through an isolated temporary Git 
 
 Use this skill when a human asks a coding agent to check work with TORTURE. The source workspace is the user's real repository. It may be dirty. The review workspace is a disposable Git repository prepared outside the source project. Only the review workspace must be Git-clean at the exact candidate before the kernel runs.
 
-The worker made or handles the change. You are the caller; you may also be the worker. The critic receives the admitted review packet in a fresh context, not your conversation or hidden reasoning. It cannot edit the candidate. This is context separation, not an operating-system or filesystem isolation guarantee.
+The worker made or handles the change. You are the caller; you may also be the worker. The critic receives the admitted review packet in a fresh context, not your conversation or hidden reasoning. It cannot edit the candidate. With the Claude reviewer its file tools are confined to the scratch directory holding the packet and it has no shell; the Codex reviewer's reads are not confined. Neither is an operating-system isolation guarantee.
 
 ## One review
 
 1. Identify the requested source state, goal, acceptance criteria, and material evidence. Distinguish current working files from a specified historical commit. Select an original base that makes the requested change visible; never assume `HEAD~1` is right.
 2. Inspect the source without cleaning, stashing, resetting, checking out, adding, or committing there. For current work, include the final tracked working-file state across staged and unstaged additions, edits, deletions, renames, modes, symlinks, and gitlink transitions, plus relevant untracked files. Inspect ignored files separately. If a material file cannot be represented, disclose it and narrow or block the review rather than silently omitting it.
-3. Create an isolated temporary review repository with [the bundled preparation script](scripts/prepare-review.mjs). For current changes it clones the source, applies the tracked state, copies non-ignored untracked files, and commits the resulting candidate only in the temporary repository. For a committed candidate it checks out that commit there. Check `prepared` and `omittedEvidence` in the structured result before using the candidate. The caller decides whether a reported exclusion matters to the requested review. Check the result against the requested scope, including any unrelated work swept into a current-state candidate. Do not claim a partial candidate covers more than it does.
-4. Prepare standalone intent using [intent preparation](references/intent-preparation.md). Put intent and output outside the review repository. Declare meaningful checks. The candidate and base in intent must be the script's full commit IDs; `intent.repo` must be its clean review repository.
+3. Create an isolated temporary review repository with [the bundled preparation script](scripts/prepare-review.mjs). For current changes it clones the source, applies the tracked state, copies non-ignored untracked files, and commits the resulting candidate only in the temporary repository. For a committed candidate it checks out that commit there. Check `prepared` and `omittedEvidence` in the structured result before using the candidate, and copy every `omittedEvidence` entry into the intent verbatim. The caller decides whether a reported exclusion matters to the requested review. Check the result against the requested scope, including any unrelated work swept into a current-state candidate. Do not claim a partial candidate covers more than it does.
+4. Prepare standalone intent using [intent preparation](references/intent-preparation.md): the caller's obligation (mission and criteria, with a truthful `intentSource` and the human's request verbatim as `callerRequest` when you have it) separate from the worker's explicit `workerClaims`. Put intent and output outside the review repository. Declare meaningful checks. The candidate and base in intent must be the script's full commit IDs; `intent.repo` must be its clean review repository.
 5. Invoke one TORTURE cycle with the installed executable. Confirm the executable and reviewer runtime are available; do not silently download or substitute one. Keep the review candidate unchanged. Do not pass your conversation or reasoning to the critic.
 6. Consume the structured result even on a nonzero exit. Verify persisted artifacts with `torture verify` when a receipt exists. Use [results and follow-up](references/results-and-follow-up.md) to report the route, findings or blocker, check outcomes, exact base and candidate, temporary-commit status, omissions, receipt verification, and artifact locations.
 

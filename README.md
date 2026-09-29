@@ -32,7 +32,7 @@ The worker makes or handles the change. The caller invokes the skill; in normal 
 
 ## Install and use
 
-You need Node.js 24 or 26, Git, and an installed, authenticated Codex or Claude reviewer CLI for a live review.
+You need Node.js 24 or 26, Git 2.42 or newer (for `--attr-source`), and an installed, authenticated Codex or Claude reviewer CLI for a live review.
 
 Install TORTURE in your coding agent's tooling environment, outside the project being reviewed. For example, from a dedicated tooling directory:
 

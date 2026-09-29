@@ -92,7 +92,7 @@ Source evidence is read from Git objects rather than inferred from a worker summ
 
 ### Declared check runner
 
-Checks from the intent are executed against a clean extraction of the candidate commit. Their command, completion state, bounded output, and commit binding become packet evidence.
+Each check from the intent is executed against its own fresh extraction and private index, so filesystem mutations within one check's extraction do not carry into later check extractions. This is execution-state separation, not an OS sandbox; a check can still modify shared host state accessible to its user. Their command, completion state, bounded output, and commit binding become packet evidence.
 
 ### Reviewer runtimes
 

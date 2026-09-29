@@ -7,28 +7,39 @@ export interface ClaudeRuntimeOptions {
   pathEnv?: string;
 }
 
+// Configured by CLI flags, not re-measured per run. The canary probe in
+// scripts/isolation-probe.sh measured these flags (Claude Code 2.1.284):
+// without --restricted the critic read the review repository, an unrelated
+// local file, an inherited environment variable through Bash, and an
+// ancestor CLAUDE.md; with --restricted and --strict-mcp-config it saw
+// none of them. A CLI without --restricted rejects the flag, so the run
+// fails closed as BLOCKED instead of running unconfined.
 const CLAUDE_ISOLATION: IsolationEvidence = {
-  contractVersion: "reviewer-isolation-evidence-v1",
+  contractVersion: "reviewer-isolation-evidence-v2",
   trustLevel: "permission-policy-contract",
   strongIsolationEquivalent: false,
   backend: "direct-cli",
+  basis: "configured-flags-measured-once-by-canary-probe",
   contextBoundary: {
-    mode: "packet-only-scratch-directory",
-    expectation: "the critic is launched with the scratch directory as its working directory; the target repository is not present there"
+    mode: "restricted-file-tools-scratch-directory",
+    flag: "--restricted",
+    expectation: "file tools are confined to the scratch directory holding the packet and output contract; code-running tools and WebFetch are removed; user, project and local settings files are ignored"
   },
+  mcp: { mode: "native-flag", flag: "--strict-mcp-config", expectation: "no MCP servers are loaded" },
   freshContext: { mode: "native-flag", flag: "--no-session-persistence" },
   readOnly: { mode: "permission-mode", flag: "--permission-mode plan", expectation: "plan mode permits analysis tools but not edits" },
   credentialIsolation: {
-    mode: "not-probed",
-    expectation: "ambient credential access is not measured by the direct adapter"
+    mode: "no-code-execution",
+    expectation: "the critic process inherits the kernel's environment, but no tool that could read it is available"
   },
   networkPolicy: {
     mode: "not-controlled-by-harness",
-    expectation: "network access is not constrained by the harness for the direct adapter"
+    expectation: "WebFetch is removed by --restricted; other network access is not constrained by the harness"
   },
   gaps: [
-    "claude plan mode is a permission policy, not an OS-level sandbox",
-    "ambient credential isolation is not probed by the direct adapter",
+    "boundary properties are configured by CLI flags and were measured once by a canary probe; they are not re-measured on each run",
+    "claude plan mode and --restricted are permission policies, not an OS-level sandbox",
+    "context the Claude CLI injects from its own environment (for example user identity and harness reminders) was observed reaching the critic and is not removed by these flags",
     "network policy is not controlled by the harness for the direct adapter"
   ]
 };
@@ -118,10 +129,14 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
 
     buildInvocation(request: CriticRequest): RuntimeInvocation {
       // The critic runs with cwd = scratch directory (claude inherits the
-      // launch directory). Plan mode permits analysis tools but not edits.
+      // launch directory). Plan mode permits analysis tools but not edits;
+      // --restricted confines file tools to that directory, removes
+      // code-running tools and ignores settings files; --strict-mcp-config
+      // loads no MCP servers.
       // --json-schema is emitted unconditionally: an empty or invalid
       // schema makes the CLI reject the run, which surfaces as a BLOCKED
       // receipt - enforcement is never silently dropped.
+      const effectiveSchema = stripMetaSchema(request.schemaContent);
       const args = [
         "--print",
         "--output-format",
@@ -129,15 +144,16 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
         "--permission-mode",
         "plan",
         "--no-session-persistence",
+        "--restricted",
+        "--strict-mcp-config",
         "--json-schema",
-        stripMetaSchema(request.schemaContent),
+        effectiveSchema,
         promptWithPacket(request)
       ];
-      return { command: "claude", args, cwd: request.scratchDir, promptArgIndex: args.length - 1 };
+      return { command: "claude", args, cwd: request.scratchDir, promptArgIndex: args.length - 1, effectiveSchema };
     },
 
-    invoke(request: CriticRequest): RuntimeInvocationResult {
-      const invocation = this.buildInvocation(request);
+    invoke(request: CriticRequest, invocation: RuntimeInvocation): RuntimeInvocationResult {
       const binaryPath = findBinary(pathEnv, "claude") ?? invocation.command;
       return spawnDetached({ command: binaryPath, args: invocation.args, cwd: invocation.cwd, timeoutMs: request.timeoutMs });
     },

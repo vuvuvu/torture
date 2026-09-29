@@ -1,5 +1,5 @@
 import { isGitSha, isPlainObject, violation } from "./helpers.ts";
-import type { DeclaredCheck, ReviewIntent, SupportingFileSelector, Violation } from "./types.ts";
+import { INTENT_SOURCES, type DeclaredCheck, type ReviewIntent, type SupportingFileSelector, type Violation } from "./types.ts";
 
 export function validateIntent(intent: unknown): Violation[] {
   const violations: Violation[] = [];
@@ -7,8 +7,13 @@ export function validateIntent(intent: unknown): Violation[] {
     violations.push(violation("intent.schema.type", "intent must be a JSON object"));
     return violations;
   }
-  if (intent.intentVersion !== "1") {
-    violations.push(violation("intent.schema.intentVersion", 'expected "1"'));
+  if (intent.intentVersion === "1") {
+    violations.push(violation(
+      "intent.schema.intentVersion",
+      'intent version "1" merged caller intent and worker claims into one field; use version "2" with intentSource and workerClaims'
+    ));
+  } else if (intent.intentVersion !== "2") {
+    violations.push(violation("intent.schema.intentVersion", 'expected "2"'));
   }
   if (typeof intent.repo !== "string" || (intent.repo as string).length === 0) {
     violations.push(violation("intent.schema.repo", "must be a non-empty path"));
@@ -26,6 +31,21 @@ export function validateIntent(intent: unknown): Violation[] {
     violations.push(violation("intent.schema.acceptanceCriteria", "must be a non-empty array of strings"));
   } else if (criteria.some((entry) => typeof entry !== "string" || entry.length === 0)) {
     violations.push(violation("intent.schema.acceptanceCriteria", "every criterion must be a non-empty string"));
+  }
+  if (!INTENT_SOURCES.includes(intent.intentSource as never)) {
+    violations.push(violation("intent.schema.intentSource", `must be one of ${JSON.stringify(INTENT_SOURCES)}`));
+  }
+  if (intent.callerRequest !== undefined && (typeof intent.callerRequest !== "string" || intent.callerRequest.length === 0)) {
+    violations.push(violation("intent.schema.callerRequest", "must be a non-empty string when present"));
+  }
+  if (intent.intentSource === "verbatim-request" && (typeof intent.callerRequest !== "string" || intent.callerRequest.length === 0)) {
+    violations.push(violation("intent.schema.callerRequest", 'intentSource "verbatim-request" requires the verbatim callerRequest'));
+  }
+  const claims = intent.workerClaims;
+  if (!Array.isArray(claims) || claims.length === 0) {
+    violations.push(violation("intent.schema.workerClaims", "must be a non-empty array of the worker's explicit claims"));
+  } else if (claims.some((entry) => typeof entry !== "string" || entry.length === 0)) {
+    violations.push(violation("intent.schema.workerClaims", "every claim must be a non-empty string"));
   }
   const checks = intent.checks;
   if (!Array.isArray(checks) || checks.length === 0) {
@@ -60,7 +80,7 @@ export function validateIntent(intent: unknown): Violation[] {
 }
 
 export function intentIsReviewIntent(intent: unknown): intent is ReviewIntent {
-  return isPlainObject(intent) && intent.intentVersion === "1";
+  return isPlainObject(intent) && intent.intentVersion === "2";
 }
 
 export function declaredChecksOf(intent: ReviewIntent): DeclaredCheck[] {

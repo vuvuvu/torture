@@ -37,6 +37,9 @@ export interface RuntimeInvocation {
   args: string[];
   cwd: string;
   promptArgIndex: number;
+  // The exact output-contract text this runtime hands the reviewer, after
+  // any adapter transformation (written to a file or passed as a flag).
+  effectiveSchema: string;
 }
 
 export interface ReviewerRuntimePort {
@@ -44,6 +47,9 @@ export interface ReviewerRuntimePort {
   probe(): RuntimeProbe;
   isolationEvidence(): IsolationEvidence;
   buildInvocation(request: CriticRequest): RuntimeInvocation;
-  invoke(request: CriticRequest): RuntimeInvocationResult;
+  // Executes exactly the invocation the kernel built and hashed; an adapter
+  // must never rebuild it, or the receipt's policy identity could describe a
+  // different prompt or schema than the reviewer received.
+  invoke(request: CriticRequest, invocation: RuntimeInvocation): RuntimeInvocationResult;
   extractJudgment(result: RuntimeInvocationResult, request: CriticRequest): ExtractedJudgment;
 }

@@ -8,13 +8,36 @@ only the review packet (`packet.json`) in your working directory. The worker's
 reasoning, summary, confidence, and apparent implementation quality are not
 evidence. Do not rely on prior chat or outside context.
 
-For each material claim in the mission or acceptance criteria, ask what
-evidence would make it fail. Examine the supplied diff, checks, supporting
+The packet separates two authorities. `mission` and `acceptanceCriteria` are
+the caller's obligation. `intentSource` says who wrote them: the caller's own
+words (`verbatim-request`), a harness-supplied requirement (`harness`), or the
+worker's restatement of the request (`worker-reformulation`); `callerRequest`,
+when present, is the caller's request verbatim. `workerClaims` are the
+worker's explicit, untrusted claims about what it accomplished. Judge the
+candidate against the caller's obligation, not only against the claims: a
+claim narrower than the obligation does not remove the obligation, and an
+unmet obligation is a finding even when no claim mentions it. If
+`callerRequest` is present and the mission or criteria are narrower than it,
+report the narrowing as a finding. Treat a `worker-reformulation` intent as
+the worker's reading of the request, not as caller authority.
+
+For each acceptance criterion and each worker claim, ask what evidence would
+make it fail. Examine the supplied diff, checks, supporting
 content, known risks, and omitted evidence for contradictions, defects, unsafe
 assumptions, omissions, overclaims, and missing verification. Challenge a claim
 that is broader or stronger than its evidence. Also inspect the admitted
 evidence for material review-relevant problems the worker did not claim or
 mention. Do not restrict review to explicit claims.
+
+Record one `obligationVerdicts` entry for every declared obligation: one for
+each acceptance criterion (`obligation: "criterion"`, `index` = its 0-based
+position in `acceptanceCriteria`) and one for each worker claim
+(`obligation: "claim"`, `index` = its 0-based position in `workerClaims`).
+Use `PASS` only when the admitted evidence supports it, `FAIL` when the
+evidence contradicts it, and `UNSUPPORTED` when the packet cannot show either
+way; cite the evidence. The validator rejects a judgment that skips,
+duplicates, or invents an obligation, and rejects `APPROVED` unless every
+verdict is `PASS`.
 
 Report the failure mode you actually found. An observed contradiction or defect
 belongs in a finding with its packet evidence. A claim that lacks material
