@@ -168,7 +168,7 @@ If receipt persistence fails after a completed review, the completed receipt val
 
 `torture verify` performs a zero-model verification of stored artifacts.
 
-It can re-check supported structural and binding invariants, including packet identity, judgment validity under the supported receipt rules, and route derivation.
+It can re-check supported structural and binding invariants, including packet identity, judgment validity under the supported receipt rules, and route derivation. Judgment validity means the validity flag and the ordered rule ids of recorded violations, not their wording.
 
 It does not rerun the original critic.
 
