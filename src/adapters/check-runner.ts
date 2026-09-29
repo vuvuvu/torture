@@ -32,8 +32,8 @@ export function boundText(text: string | undefined | null, limitBytes: number): 
   return `${sliced}\n...[truncated ${limitBytes} of ${bytes} bytes]`;
 }
 
-// The candidate's tree is loaded into a private index file once; the
-// repository's own index is never touched.
+// The candidate's tree is loaded into a private index file; the repository's
+// own index is never touched.
 function indexCandidate({ repo, candidate, indexPath }: { repo: string; candidate: string; indexPath: string }): { ok: boolean; problem?: string; detail?: string } {
   const read = runGit(["read-tree", candidate], repo, { GIT_INDEX_FILE: indexPath });
   if (read.exitStatus !== 0) {
@@ -119,28 +119,31 @@ export function runDeclaredChecks({
       return { ok: false, problem: "invalid-check-declaration", detail: JSON.stringify(check), checkEvidence: [] };
     }
   }
-  const tempRoot = mkdtempSync(path.join(tmpdir(), "torture-checks-"));
-  try {
-    const indexPath = path.join(tempRoot, "candidate.index");
-    const archived = indexCandidate({ repo, candidate, indexPath });
-    if (!archived.ok) {
-      return { ok: false, problem: archived.problem, detail: archived.detail, checkEvidence: [] };
-    }
-    // Each declared check gets its own fresh extraction of the candidate,
-    // removed before the next check starts, so a check's side effects can
-    // never redefine what a later check observes.
-    const checkEvidence: BoundedCheckEvidence[] = [];
-    for (const [index, check] of checks.entries()) {
-      const treeDir = path.join(tempRoot, `check-${index}`);
+  // Each declared check gets its own root, created with an unpredictable
+  // name only after the previous check has exited and its root was removed.
+  // The root holds that check's private index and extraction and nothing
+  // else, so no directory or index a later check uses exists, or has a
+  // derivable path, while an earlier check runs. This separates checks from
+  // each other; it is not a sandbox, and a check can still write anywhere
+  // its user can.
+  const checkEvidence: BoundedCheckEvidence[] = [];
+  for (const check of checks) {
+    const checkRoot = mkdtempSync(path.join(tmpdir(), "torture-checks-"));
+    try {
+      const indexPath = path.join(checkRoot, "candidate.index");
+      const indexed = indexCandidate({ repo, candidate, indexPath });
+      if (!indexed.ok) {
+        return { ok: false, problem: indexed.problem, detail: indexed.detail, checkEvidence: [] };
+      }
+      const treeDir = path.join(checkRoot, "tree");
       const materialized = extractCandidateTree({ repo, indexPath, targetDir: treeDir });
       if (!materialized.ok) {
         return { ok: false, problem: materialized.problem, detail: materialized.detail, checkEvidence: [] };
       }
       checkEvidence.push(runOneCheck({ treeDir, check, candidate, outputLimitBytes }));
-      rmSync(treeDir, { recursive: true, force: true });
+    } finally {
+      rmSync(checkRoot, { recursive: true, force: true });
     }
-    return { ok: true, checkEvidence };
-  } finally {
-    rmSync(tempRoot, { recursive: true, force: true });
   }
+  return { ok: true, checkEvidence };
 }

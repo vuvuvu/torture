@@ -175,15 +175,19 @@ and one bounded check
 
 **In:** the declared check commands and the candidate commit.
 
-**Computed:** the candidate tree is read once into a private index file,
-and each check gets its own fresh `git checkout-index` extraction (a clean
+**Computed:** each check gets its own root, created under an unpredictable
+name only after the previous check has exited and its root was removed.
+The root holds a private index of the candidate tree and a fresh
+`git checkout-index` extraction (a clean
 tree with no `.git`, no working-tree noise, no uncommitted edits, and every
 tracked file byte for byte: the candidate's own `.gitattributes` cannot
 drop files with `export-ignore`, rewrite them with `export-subst`, or hide
 diff content with `-diff`, because all kernel Git calls read attributes
-from the empty tree), removed before the
-next check starts, so one check's side effects cannot change what a later
-check observes. Each check command runs inside its extraction with a
+from the empty tree). A later check's directory and index do not exist,
+and cannot be derived from the current path, while an earlier check runs,
+so writing into its own extraction or its parent cannot change what a later
+check observes. This separates checks from each other; it is not a sandbox,
+and a check can still write anywhere its user can. Each check command runs inside its extraction with a
 scrubbed environment — only `PATH`, `HOME`,
 `TMPDIR`, a fixed locale, and a `TORTURE_DECLARED_CHECK=1` marker. Each
 run captures exit status, wall-clock duration, timeout detection

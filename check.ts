@@ -639,6 +639,27 @@ function runCheckRunnerScenario(): void {
     assert.equal(isolated.checkEvidence[1]?.stdout, "line1\nline2 changed\nline3\na.txt\nb.txt\n", "a later check must observe the candidate, not an earlier check's side effects");
     assert.notEqual(isolated.checkEvidence[0]?.cwd, isolated.checkEvidence[1]?.cwd, "each check must record its own disposable extraction");
 
+    // A check must not be able to reach a later check's extraction or index
+    // through its parent directory: the next root must not exist, nor be
+    // derivable from the current one, while the current check runs.
+    const contaminating = runDeclaredChecks({
+      repo: dir,
+      candidate,
+      checks: [
+        { command: "for next in check-1 check-2 tree; do mkdir -p ../$next && echo injected > ../$next/stray.txt; done; echo corrupt > ../candidate.index; ls -a .. | sort | tr '\\n' ' '; echo; ls -a \"${TMPDIR:-/tmp}\" | sort | tr '\\n' ' '" },
+        { command: "cat a.txt; ls -a; pwd" }
+      ]
+    });
+    assert.ok(contaminating.ok, contaminating.problem);
+    const [first, second] = contaminating.checkEvidence;
+    const secondLines = (second?.stdout ?? "").split("\n");
+    assert.equal(secondLines.slice(0, 3).join("\n"), "line1\nline2 changed\nline3", "the later check must see the original candidate files");
+    assert.ok(!(second?.stdout ?? "").includes("stray.txt") && !(second?.stdout ?? "").includes("injected"), "an earlier check must not plant files in a later check's extraction");
+    const secondRoot = path.dirname(second?.cwd ?? "");
+    assert.notEqual(path.dirname(first?.cwd ?? ""), secondRoot, "each check must run under its own root");
+    assert.ok(!(first?.stdout ?? "").includes(path.basename(secondRoot)), "a later check's root must not exist while an earlier check runs");
+    assert.ok(!existsSync(path.dirname(first?.cwd ?? "")) && !existsSync(secondRoot), "each check root must be removed");
+
     const noChecks = runDeclaredChecks({ repo: dir, candidate, checks: [] });
     assert.ok(!noChecks.ok);
     assert.equal(noChecks.problem, "no-checks-declared");
