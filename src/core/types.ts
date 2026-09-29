@@ -291,13 +291,15 @@ export interface MutationCheck {
   reason?: string;
 }
 
-// Receipt 1.4: which critic policy judged the packet. Content hashes of the
-// critic prompt and judgment schema actually read for this cycle; null when
-// the cycle stopped before both were read. Verification checks shape only:
-// an older policy is not invalid, only different.
+// Receipt 1.4: which critic policy judged the packet. sha256 of the exact
+// prompt and output schema the selected runtime handed the reviewer, after
+// adapter transformation. In the prompt, the packet's own packetSha256 is
+// replaced by the literal "<packetSha256>" so one policy hashes the same
+// across packets. null when no reviewer invocation was built. Verification
+// checks shape only: an older policy is not invalid, only different.
 export interface PolicyIdentity {
-  criticPromptSha256: string;
-  judgmentSchemaSha256: string;
+  effectiveCriticPromptSha256: string;
+  effectiveJudgmentSchemaSha256: string;
 }
 
 export interface ReviewReceipt {

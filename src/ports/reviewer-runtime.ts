@@ -37,6 +37,9 @@ export interface RuntimeInvocation {
   args: string[];
   cwd: string;
   promptArgIndex: number;
+  // The exact output-contract text this runtime hands the reviewer, after
+  // any adapter transformation (written to a file or passed as a flag).
+  effectiveSchema: string;
 }
 
 export interface ReviewerRuntimePort {

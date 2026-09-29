@@ -168,7 +168,8 @@ export function createCodexRuntime(options: CodexRuntimeOptions = {}): ReviewerR
         request.outputPath,
         request.promptText
       ];
-      return { command: "codex", args, cwd: request.scratchDir, promptArgIndex: args.length - 1 };
+      // Codex reads the schema file the kernel wrote verbatim at schemaPath.
+      return { command: "codex", args, cwd: request.scratchDir, promptArgIndex: args.length - 1, effectiveSchema: request.schemaContent };
     },
 
     invoke(request: CriticRequest): RuntimeInvocationResult {

@@ -136,6 +136,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
       // --json-schema is emitted unconditionally: an empty or invalid
       // schema makes the CLI reject the run, which surfaces as a BLOCKED
       // receipt - enforcement is never silently dropped.
+      const effectiveSchema = stripMetaSchema(request.schemaContent);
       const args = [
         "--print",
         "--output-format",
@@ -146,10 +147,10 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
         "--restricted",
         "--strict-mcp-config",
         "--json-schema",
-        stripMetaSchema(request.schemaContent),
+        effectiveSchema,
         promptWithPacket(request)
       ];
-      return { command: "claude", args, cwd: request.scratchDir, promptArgIndex: args.length - 1 };
+      return { command: "claude", args, cwd: request.scratchDir, promptArgIndex: args.length - 1, effectiveSchema };
     },
 
     invoke(request: CriticRequest): RuntimeInvocationResult {

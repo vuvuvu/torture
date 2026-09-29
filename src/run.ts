@@ -15,6 +15,7 @@ import { validateJudgment } from "./core/validate-judgment.ts";
 import type {
   CriticJudgment,
   IsolationEvidence,
+  PolicyIdentity,
   ReviewIntent,
   ReviewPacket,
   ReviewReceipt,
@@ -27,7 +28,7 @@ import type {
 } from "./core/types.ts";
 import type { SnapshotReaderPort } from "./ports/snapshot-reader.ts";
 import type { ArtifactStorePort, WriteOutcome } from "./ports/artifact-store.ts";
-import type { CriticRequest, ReviewerRuntimePort, RuntimeInvocationResult } from "./ports/reviewer-runtime.ts";
+import type { CriticRequest, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "./ports/reviewer-runtime.ts";
 import { createGitSnapshotReader } from "./adapters/git-snapshot-reader.ts";
 import { createFsArtifactStore } from "./adapters/fs-artifact-store.ts";
 import { resolveReviewer, type RuntimeResolution } from "./adapters/reviewer/resolve.ts";
@@ -186,8 +187,21 @@ function adapterFailure(error: unknown, previous?: RuntimeInvocationResult): Run
   };
 }
 
-function executeReviewer(runtime: ReviewerRuntimePort, request: CriticRequest): {
+export const PACKET_SHA_PLACEHOLDER = "<packetSha256>";
+
+// The effective policy is what the reviewer actually receives: the final
+// prompt argument and the adapter's output contract, not the source files.
+export function policyIdentityFor(invocation: RuntimeInvocation, packetSha256: string): PolicyIdentity {
+  const prompt = String(invocation.args[invocation.promptArgIndex] ?? "");
+  return {
+    effectiveCriticPromptSha256: sha256Hex(prompt.split(packetSha256).join(PACKET_SHA_PLACEHOLDER)),
+    effectiveJudgmentSchemaSha256: sha256Hex(invocation.effectiveSchema)
+  };
+}
+
+function executeReviewer(runtime: ReviewerRuntimePort, request: CriticRequest, packetSha256: string): {
   invocationFlags: string[];
+  policyIdentity: PolicyIdentity | null;
   invocationResult: RuntimeInvocationResult;
   isolation: IsolationEvidence | null;
   judgment: CriticJudgment | null;
@@ -195,29 +209,32 @@ function executeReviewer(runtime: ReviewerRuntimePort, request: CriticRequest): 
   usage: RuntimeUsageSummary | null;
 } {
   let invocationFlags: string[] = [];
+  let policyIdentity: PolicyIdentity | null = null;
   let isolation: IsolationEvidence | null = null;
   try {
     const invocation = runtime.buildInvocation(request);
     invocationFlags = invocation.args.slice(0, invocation.promptArgIndex);
+    policyIdentity = policyIdentityFor(invocation, packetSha256);
   } catch (error) {
-    return { invocationFlags, invocationResult: adapterFailure(error), isolation, judgment: null, outputBounded: "", usage: null };
+    return { invocationFlags, policyIdentity: null, invocationResult: adapterFailure(error), isolation, judgment: null, outputBounded: "", usage: null };
   }
   try {
     isolation = runtime.isolationEvidence();
   } catch (error) {
-    return { invocationFlags, invocationResult: adapterFailure(error), isolation, judgment: null, outputBounded: "", usage: null };
+    return { invocationFlags, policyIdentity, invocationResult: adapterFailure(error), isolation, judgment: null, outputBounded: "", usage: null };
   }
 
   let invocationResult: RuntimeInvocationResult;
   try {
     invocationResult = runtime.invoke(request);
   } catch (error) {
-    return { invocationFlags, invocationResult: adapterFailure(error), isolation, judgment: null, outputBounded: "", usage: null };
+    return { invocationFlags, policyIdentity, invocationResult: adapterFailure(error), isolation, judgment: null, outputBounded: "", usage: null };
   }
   try {
     const extracted = runtime.extractJudgment(invocationResult, request);
     return {
       invocationFlags,
+      policyIdentity,
       invocationResult,
       isolation,
       judgment: extracted.judgment,
@@ -227,6 +244,7 @@ function executeReviewer(runtime: ReviewerRuntimePort, request: CriticRequest): 
   } catch (error) {
     return {
       invocationFlags,
+      policyIdentity,
       invocationResult: adapterFailure(error, invocationResult),
       isolation,
       judgment: null,
@@ -539,10 +557,6 @@ export function runCycle(options: CycleOptions): CycleOutcome {
       packetPath
     });
   }
-  const policyIdentity = {
-    criticPromptSha256: sha256Hex(criticPrompt),
-    judgmentSchemaSha256: sha256Hex(schemaContent)
-  };
   const scratchDir = mkdtempSync(path.join(tmpdir(), "torture-review-"));
   let attempt: ReturnType<typeof executeReviewer>;
   try {
@@ -562,7 +576,7 @@ export function runCycle(options: CycleOptions): CycleOutcome {
       promptText,
       timeoutMs: reviewerTimeoutMs
     };
-    attempt = executeReviewer(runtime, request);
+    attempt = executeReviewer(runtime, request, packet.packetSha256);
   } finally {
     rmSync(scratchDir, { recursive: true, force: true });
   }
@@ -625,7 +639,7 @@ export function runCycle(options: CycleOptions): CycleOutcome {
     route,
     routeReason,
     mutationCheck,
-    policyIdentity
+    policyIdentity: attempt.policyIdentity
   });
   const receiptPersistence = persistReceipt(store, runDir, receipt);
   if (receiptPersistence.state === "unpersisted") {

@@ -339,10 +339,17 @@ produces a `BLOCKED` receipt with routeReason `schema-unavailable` or
 `prompt-unavailable`.
 
 **Out:** guaranteed-enforceable output shaping, or a recorded refusal.
-The receipt records `policyIdentity`: the sha256 of the prompt and schema
-actually read, so a receipt says which critic policy judged it (null when
-the cycle stopped earlier). `torture verify` checks its shape only; an older
-policy is different, not invalid.
+The receipt records `policyIdentity`, which says which critic policy judged
+it. `effectiveCriticPromptSha256` is the sha256 of the exact prompt the
+selected runtime passes the reviewer, including adapter-added instructions,
+with the packet's own `packetSha256` replaced by the literal `<packetSha256>`
+so one policy hashes the same across packets. `effectiveJudgmentSchemaSha256`
+is the sha256 of the exact schema text the runtime hands the reviewer: for
+Claude the `$schema`/`$id`-stripped JSON passed to `--json-schema`, for Codex
+the schema file written verbatim. It is null when no reviewer invocation was
+built. Runtime version and flags are recorded separately in reviewer
+provenance. `torture verify` checks its shape only; an older policy is
+different, not invalid.
 
 **Why this shape:** the judgment schema is what makes the critic's answer
 machine-checkable. If the schema were missing and the kernel proceeded

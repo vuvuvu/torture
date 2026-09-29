@@ -234,8 +234,8 @@ function validateMutationCheck(value: unknown, violations: Violation[]): void {
 function validatePolicyIdentity(receipt: Record<string, unknown>, violations: Violation[]): void {
   const value = receipt.policyIdentity;
   if (value === null) {
-    if (isPlainObject(receipt.reviewerBoundary) && receipt.reviewerBoundary.runtime !== null) {
-      violations.push(violation("verify.policyIdentity.missing", "a receipt whose critic was invoked must record the critic policy identity"));
+    if (receipt.judgment !== null && receipt.judgment !== undefined) {
+      violations.push(violation("verify.policyIdentity.missing", "a receipt carrying a judgment must record the critic policy identity"));
     }
     return;
   }
@@ -243,7 +243,7 @@ function validatePolicyIdentity(receipt: Record<string, unknown>, violations: Vi
     violations.push(violation("verify.policyIdentity.shape", "policyIdentity must be a JSON object or null"));
     return;
   }
-  for (const key of ["criticPromptSha256", "judgmentSchemaSha256"]) {
+  for (const key of ["effectiveCriticPromptSha256", "effectiveJudgmentSchemaSha256"]) {
     if (typeof value[key] !== "string" || !/^[0-9a-f]{64}$/.test(value[key] as string)) {
       violations.push(violation(`verify.policyIdentity.${key}`, "must be a 64 character lowercase hex sha256"));
     }

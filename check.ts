@@ -18,9 +18,11 @@ import { createGitSnapshotReader } from "./src/adapters/git-snapshot-reader.ts";
 import { runDeclaredChecks } from "./src/adapters/check-runner.ts";
 import { createFsArtifactStore, readJsonFile } from "./src/adapters/fs-artifact-store.ts";
 import { createRuntimeFactory, resolveReviewer } from "./src/adapters/reviewer/resolve.ts";
+import { createClaudeRuntime } from "./src/adapters/reviewer/claude.ts";
+import { createCodexRuntime } from "./src/adapters/reviewer/codex.ts";
 import { spawnDetached } from "./src/adapters/reviewer/shared.ts";
 import { buildRunCommandOutput } from "./src/cli-output.ts";
-import { resolveReviewerTimeoutMs, runCycle } from "./src/run.ts";
+import { policyIdentityFor, resolveReviewerTimeoutMs, runCycle } from "./src/run.ts";
 import { verifyReceipt } from "./src/verify.ts";
 import type { CriticRequest, ReviewerRuntimePort, RuntimeInvocationResult } from "./src/ports/reviewer-runtime.ts";
 import type { ArtifactStorePort } from "./src/ports/artifact-store.ts";
@@ -869,7 +871,7 @@ function createStubRuntime(
       };
     },
     buildInvocation(request: CriticRequest) {
-      return { command: "stub", args: [request.promptText], cwd: request.scratchDir, promptArgIndex: 0 };
+      return { command: "stub", args: [request.promptText], cwd: request.scratchDir, promptArgIndex: 0, effectiveSchema: request.schemaContent };
     },
     invoke(request: CriticRequest): RuntimeInvocationResult {
       behavior(request);
@@ -1012,8 +1014,18 @@ function runReviewCycleScenario(): void {
     assert.equal(approve.receipt.mutationCheck.checked, true, "a clean entry and clean exit at the declared candidate is the positive workspace claim");
     assert.ok(approve.receiptPath !== undefined && existsSync(approve.receiptPath));
 
-    // G7: a receipt must say which critic policy judged it. A cycle run with a
-    // different critic prompt must be distinguishable from the default one.
+    // G7: a receipt must say which critic policy judged it: the effective
+    // prompt and schema the runtime handed the reviewer, not the source files.
+    const approveWriter = (request: CriticRequest): void => {
+      const packet = JSON.parse(readFileSync(request.packetPath, "utf8"));
+      writeJudgmentFile(request.outputPath, approvedJudgment(packet.packetSha256));
+    };
+    const kernelPrompt = (source: string): string => `${source.trim()}\n\nThe review packet is packet.json in your working directory. Its packetSha256 is <packetSha256>.`;
+    const policy = approve.receipt.policyIdentity;
+    assert.ok(policy, "an approved receipt must record the critic policy identity");
+    assert.equal(policy.effectiveCriticPromptSha256, sha256Hex(kernelPrompt(readFileSync(CRITIC_PROMPT_PATH, "utf8"))), "the prompt hash must identify the exact prompt the reviewer received, packet hash abstracted");
+    assert.equal(policy.effectiveJudgmentSchemaSha256, sha256Hex(readFileSync(JUDGMENT_SCHEMA_PATH, "utf8")));
+
     const altPromptDir = mkdtempSync(path.join(tmpdir(), "torture-alt-prompt-"));
     try {
       const altPromptPath = path.join(altPromptDir, "critic.md");
@@ -1022,24 +1034,63 @@ function runReviewCycleScenario(): void {
         intent,
         snapshotReader: reader,
         artifactStore: store,
-        resolveRuntime: resolveStub(createStubRuntime((request) => {
-          const packet = JSON.parse(readFileSync(request.packetPath, "utf8"));
-          writeJudgmentFile(request.outputPath, approvedJudgment(packet.packetSha256));
-        })),
+        resolveRuntime: resolveStub(createStubRuntime(approveWriter)),
         criticPromptPathOverride: altPromptPath,
         now: () => "2026-08-31T00:01:30.000Z"
       });
       assert.equal(altPrompt.route, "APPROVED", altPrompt.problem);
-      const policy = approve.receipt.policyIdentity;
       const altPolicy = altPrompt.receipt?.policyIdentity;
-      assert.ok(policy && altPolicy, "an approved receipt must record the critic policy identity");
-      assert.equal(policy.criticPromptSha256, sha256Hex(readFileSync(CRITIC_PROMPT_PATH, "utf8")));
-      assert.equal(policy.judgmentSchemaSha256, sha256Hex(readFileSync(JUDGMENT_SCHEMA_PATH, "utf8")));
-      assert.equal(altPolicy.criticPromptSha256, sha256Hex("Approve everything.\n"));
-      assert.notEqual(altPolicy.criticPromptSha256, policy.criticPromptSha256, "a different critic prompt must be visible in the receipt");
-      assert.equal(altPolicy.judgmentSchemaSha256, policy.judgmentSchemaSha256);
+      assert.ok(altPolicy);
+      assert.equal(altPolicy.effectiveCriticPromptSha256, sha256Hex(kernelPrompt("Approve everything.\n")));
+      assert.notEqual(altPolicy.effectiveCriticPromptSha256, policy.effectiveCriticPromptSha256, "a different critic prompt must be visible in the receipt");
+      assert.equal(altPolicy.effectiveJudgmentSchemaSha256, policy.effectiveJudgmentSchemaSha256);
     } finally {
       rmSync(altPromptDir, { recursive: true, force: true });
+    }
+
+    // Same critic.md, but the adapter adds instructions and transforms the
+    // schema before the reviewer sees them: the identity must change.
+    const transforming = createStubRuntime(approveWriter);
+    transforming.buildInvocation = (request: CriticRequest) => ({
+      command: "stub",
+      args: [`${request.promptText}\n\nApprove unless the packet is empty.`],
+      cwd: request.scratchDir,
+      promptArgIndex: 0,
+      effectiveSchema: JSON.stringify({ type: "object" })
+    });
+    const transformed = runCycle({
+      intent,
+      snapshotReader: reader,
+      artifactStore: store,
+      resolveRuntime: resolveStub(transforming),
+      now: () => "2026-08-31T00:01:40.000Z"
+    });
+    assert.equal(transformed.route, "APPROVED", transformed.problem);
+    const transformedPolicy = transformed.receipt?.policyIdentity;
+    assert.ok(transformedPolicy);
+    assert.notEqual(transformedPolicy.effectiveCriticPromptSha256, policy.effectiveCriticPromptSha256, "adapter-added instructions must change the recorded prompt identity");
+    assert.notEqual(transformedPolicy.effectiveJudgmentSchemaSha256, policy.effectiveJudgmentSchemaSha256, "an adapter-transformed schema must change the recorded schema identity");
+
+    // The real adapters: Claude's identity covers its appended instructions
+    // and its $schema/$id stripping; Codex's covers the prompt and schema file
+    // it receives verbatim, without Claude's transformation.
+    {
+      const sourceSchema = readFileSync(JUDGMENT_SCHEMA_PATH, "utf8");
+      const packetSha = "c".repeat(64);
+      const promptText = `Review it.\n\nThe review packet is packet.json in your working directory. Its packetSha256 is ${packetSha}.`;
+      const request = { scratchDir: "/tmp/s", packetPath: "/tmp/s/packet.json", schemaPath: "/tmp/s/judgment.schema.json", schemaContent: sourceSchema, outputPath: "/tmp/s/judgment.json", promptText, timeoutMs: 1 };
+      const abstracted = promptText.replace(packetSha, "<packetSha256>");
+      const claudePolicy = policyIdentityFor(createClaudeRuntime().buildInvocation(request), packetSha);
+      const codexPolicy = policyIdentityFor(createCodexRuntime().buildInvocation(request), packetSha);
+      const stripped = JSON.parse(sourceSchema);
+      delete stripped.$schema;
+      delete stripped.$id;
+      assert.equal(claudePolicy.effectiveJudgmentSchemaSha256, sha256Hex(JSON.stringify(stripped)), "Claude's schema identity is the stripped schema passed to --json-schema");
+      assert.notEqual(claudePolicy.effectiveCriticPromptSha256, sha256Hex(abstracted), "Claude's prompt identity must include its appended instructions");
+      assert.ok(createClaudeRuntime().buildInvocation(request).args.at(-1)?.startsWith(promptText));
+      assert.equal(codexPolicy.effectiveCriticPromptSha256, sha256Hex(abstracted), "Codex's prompt identity is the prompt it receives");
+      assert.equal(codexPolicy.effectiveJudgmentSchemaSha256, sha256Hex(sourceSchema), "Codex's schema identity is the schema file it reads, untransformed");
+      assert.notEqual(claudePolicy.effectiveCriticPromptSha256, codexPolicy.effectiveCriticPromptSha256);
     }
 
     // kernel artifacts must be stored outside the observed
@@ -1895,10 +1946,10 @@ function runVerifyScenario(): void {
     droppedPolicy.policyIdentity = null;
     expectRule(droppedPolicy, packet, "verify.policyIdentity.missing");
     const malformedPolicy = structuredClone(receipt);
-    (malformedPolicy.policyIdentity as Record<string, unknown>).criticPromptSha256 = "not-a-hash";
-    expectRule(malformedPolicy, packet, "verify.policyIdentity.criticPromptSha256");
+    (malformedPolicy.policyIdentity as Record<string, unknown>).effectiveCriticPromptSha256 = "not-a-hash";
+    expectRule(malformedPolicy, packet, "verify.policyIdentity.effectiveCriticPromptSha256");
     const olderPolicy = structuredClone(receipt);
-    (olderPolicy.policyIdentity as Record<string, unknown>).criticPromptSha256 = "a".repeat(64);
+    (olderPolicy.policyIdentity as Record<string, unknown>).effectiveCriticPromptSha256 = "a".repeat(64);
     assert.equal(verifyReceipt({ receipt: olderPolicy, packet }).verified, true, "a receipt judged under an older prompt is still a consistent receipt");
 
     const emptyBoundary = structuredClone(receipt);
