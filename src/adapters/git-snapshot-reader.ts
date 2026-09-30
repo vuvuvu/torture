@@ -56,7 +56,7 @@ export function createGitSnapshotReader(): SnapshotReaderPort {
       // diff.ignoreSubmodules or diff.submodule configuration.
       const submoduleDiff = [...EVIDENCE_DIFF_OPTIONS, "--ignore-submodules=none", "--submodule=short"];
       const changed = runGit(["diff", ...submoduleDiff, "--name-only", request.base, request.candidate], repoPath);
-      const diff = runGit(["diff", ...submoduleDiff, request.base, request.candidate], repoPath);
+      const diff = runGit(["diff", ...submoduleDiff, "--unified=3", request.base, request.candidate], repoPath);
       const diffStat = runGit(["diff", ...submoduleDiff, "--stat", request.base, request.candidate], repoPath);
       if (changed.exitStatus !== 0 || diff.exitStatus !== 0 || diffStat.exitStatus !== 0) {
         return { ok: false, problem: "diff-capture-failed" };

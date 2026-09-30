@@ -1,0 +1,49 @@
+{
+  "packageType": "torture-packet",
+  "version": "1.1",
+  "canonicalization": "packetSha256 is the SHA-256 of the UTF-8 JSON serialization of this packet with object keys recursively sorted and the self-referential packetSha256 and packetBytes fields excluded; packetBytes is the byte length of that canonical form, not of the pretty-printed file",
+  "packetSha256": "63f5e31d8aeb7e582f5167b6565241a54f8732717ce47003a1e0a933da0e23f8",
+  "packetBytes": 1822,
+  "maxPacketBytes": 180000,
+  "createdAt": "2026-09-29T00:00:08.000Z",
+  "repo": "/tmp/fx-36Dgwn",
+  "base": "4697f932e49fd08eedf42d001718622e21c9495a",
+  "candidate": "94d84f5babbe3520e033dea8febfff0ddffcdf58",
+  "mission": "Change a.txt from one to two and add b.txt.",
+  "acceptanceCriteria": [
+    "a.txt contains two",
+    "b.txt exists"
+  ],
+  "intentSource": "verbatim-request",
+  "callerRequest": "Change a.txt from one to two and add b.txt.",
+  "workerClaims": [
+    "Changed a.txt to two",
+    "Added b.txt"
+  ],
+  "candidateTree": "dba244cab4c434a8ae73b8fa14c7fde50f86bb5f",
+  "diff": "diff --git a/a.txt b/a.txt\nindex 5626abf..f719efd 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\ndiff --git a/b.txt b/b.txt\nnew file mode 100644\nindex 0000000..d5f7fc3\n--- /dev/null\n+++ b/b.txt\n@@ -0,0 +1 @@\n+added\n",
+  "diffStat": " a.txt | 2 +-\n b.txt | 1 +\n 2 files changed, 2 insertions(+), 1 deletion(-)\n\ndiff --git a/a.txt b/a.txt\nindex 5626abf..f719efd 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\ndiff --git a/b.txt b/b.txt\nnew file mode 100644\nindex 0000000..d5f7fc3\n--- /dev/null\n+++ b/b.txt\n@@ -0,0 +1 @@\n+added\n",
+  "changedFiles": [
+    "a.txt",
+    "b.txt"
+  ],
+  "checkEvidence": [
+    {
+      "command": "cat a.txt b.txt",
+      "commit": "94d84f5babbe3520e033dea8febfff0ddffcdf58",
+      "cwd": "/tmp/torture-checks-kZU8Wj/tree",
+      "exitStatus": 0,
+      "timedOut": false,
+      "durationMs": 4,
+      "stdout": "two\nadded\n",
+      "stderr": ""
+    }
+  ],
+  "supportingContents": [],
+  "knownRisks": [],
+  "omittedEvidence": [],
+  "reviewInstructions": {
+    "doNotEditFiles": true,
+    "outputFormat": "ReviewJudgment"
+  }
+}

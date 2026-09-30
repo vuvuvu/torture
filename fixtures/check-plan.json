@@ -51,7 +51,7 @@
     { "name": "review cycle scenario (stub critic)", "kind": "review-cycle-scenario", "fixture": null },
     { "name": "artifact-store cycle scenario (packet read-back, receipt persist-or-return, zero replay)", "kind": "memory-store-cycle-scenario", "fixture": null },
     { "name": "verify re-derives a receipt from its artifacts", "kind": "verify-scenario", "fixture": null },
-    { "name": "receipts written by kernel 0.1.3 still verify", "kind": "receipt-compat", "fixture": null },
+    { "name": "frozen receipts from earlier kernels still verify", "kind": "receipt-compat", "fixture": null },
     { "name": "reviewer resolution and authentication scenario (fake PATH)", "kind": "resolver-scenario", "fixture": null },
     { "name": "reviewer timeout input validation", "kind": "reviewer-timeout-input", "fixture": null }
   ]

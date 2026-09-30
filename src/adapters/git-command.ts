@@ -24,7 +24,9 @@ function sanitizedGitEnv(): NodeJS.ProcessEnv {
 
 // Repository-local configuration still applies, so diff output is pinned by
 // explicit options: no color, no external renderer or textconv, fixed a/ b/
-// prefixes, fixed context and markers, whole-repository paths.
+// prefixes, fixed markers, whole-repository paths. The context width is pinned
+// where the patch is read, because --unified implies --patch and would append
+// the whole patch to --stat output.
 export const EVIDENCE_DIFF_OPTIONS: readonly string[] = [
   "--no-color",
   "--no-ext-diff",
@@ -32,7 +34,6 @@ export const EVIDENCE_DIFF_OPTIONS: readonly string[] = [
   "--no-relative",
   "--src-prefix=a/",
   "--dst-prefix=b/",
-  "--unified=3",
   "--output-indicator-new=+",
   "--output-indicator-old=-",
   "--output-indicator-context= ",

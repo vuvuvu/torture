@@ -1,0 +1,52 @@
+{
+  "packageType": "torture-receipt",
+  "version": "1.4",
+  "kernelVersion": "0.1.3+repair.1",
+  "receiptId": "5adf1e9b321753b9432e23a00f7dc338",
+  "createdAt": "2026-09-29T00:00:15.000Z",
+  "subject": {
+    "repo": "/tmp/fx-36Dgwn",
+    "base": "4697f932e49fd08eedf42d001718622e21c9495a",
+    "candidate": "94d84f5babbe3520e033dea8febfff0ddffcdf58",
+    "mission": "Change a.txt from one to two and add b.txt.",
+    "acceptanceCriteria": [
+      "a.txt contains two",
+      "b.txt exists"
+    ],
+    "candidateTree": "dba244cab4c434a8ae73b8fa14c7fde50f86bb5f",
+    "intentSource": "verbatim-request",
+    "callerRequest": "Change a.txt from one to two and add b.txt.",
+    "workerClaims": [
+      "Changed a.txt to two",
+      "Added b.txt"
+    ]
+  },
+  "evidenceIdentity": {
+    "packetSha256": "162c6b0aca745b6d0d4c177e0b7b1e31557156d3e154b48de1b8758ec8ae3617",
+    "packetBytes": 1822
+  },
+  "reviewerBoundary": {
+    "runtime": null,
+    "isolation": null,
+    "usage": null,
+    "skipReason": "prompt-unavailable"
+  },
+  "judgment": null,
+  "validation": {
+    "valid": false,
+    "violations": [
+      {
+        "rule": "run.prompt.unavailable",
+        "detail": "ENOENT: no such file or directory, open '/tmp/no-such-critic-prompt.md'"
+      }
+    ]
+  },
+  "route": "BLOCKED",
+  "routeReason": "prompt-unavailable",
+  "mutationCheck": {
+    "checked": false,
+    "changed": false,
+    "reason": "review-not-launched"
+  },
+  "policyIdentity": null
+}

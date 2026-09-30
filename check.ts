@@ -13,7 +13,7 @@ import { deriveRoute } from "./src/core/derive-route.ts";
 import { validatePacket } from "./src/core/packet-schema.ts";
 import { validateJudgment } from "./src/core/validate-judgment.ts";
 import { validateIntent } from "./src/core/validate-intent.ts";
-import type { ReviewPacket, ReviewReceipt, RuntimeExecution, RuntimeFailureReason } from "./src/core/types.ts";
+import type { ReviewPacket, ReviewReceipt, RuntimeExecution, RuntimeFailureReason, ValidationResult, Violation } from "./src/core/types.ts";
 import { createGitSnapshotReader } from "./src/adapters/git-snapshot-reader.ts";
 import { runDeclaredChecks } from "./src/adapters/check-runner.ts";
 import { createFsArtifactStore, readJsonFile } from "./src/adapters/fs-artifact-store.ts";
@@ -455,6 +455,8 @@ function runGitEvidenceScenario(): void {
     if (evidence.ok) {
       assert.deepEqual([...evidence.evidence.changedFiles].sort(), ["a.txt", "b.txt"]);
       assert.ok(evidence.evidence.diff.includes("+line2 changed"));
+      assert.ok(evidence.evidence.diffStat.includes("2 files changed"));
+      assert.ok(!evidence.evidence.diffStat.includes("diff --git"), "the diff stat must not repeat the patch, which would count it twice against the packet budget");
       assert.equal(evidence.evidence.checkEvidence[0]?.exitStatus, 0);
       assert.equal(evidence.evidence.supportingContents[0]?.content, "line2 changed\nline3");
     }
@@ -2150,11 +2152,20 @@ function runVerifyScenario(): void {
     changedValidation.routeReason = "invalid-judgment";
     const invalidVerification = verifyReceipt({ receipt: changedValidation, packet });
     assert.equal(invalidVerification.verified, true, JSON.stringify(invalidVerification.violations));
-    invalidValidation.violations[0] = {
-      ...invalidValidation.violations[0] as { rule: string; detail: string },
-      detail: "The recorded validation detail was edited."
-    };
-    expectRule(changedValidation, packet, "verify.judgment.validation");
+    // Diagnostic wording is not part of what verify binds (governance lists
+    // it as a non-goal): a receipt whose recorded detail differs from this
+    // kernel's wording still verifies. The validity flag and the ordered rule
+    // ids stay bound, so editing a rule id or adding a violation still fails.
+    const recordedViolations = (candidate: Record<string, unknown>): Violation[] => (candidate.validation as ValidationResult).violations;
+    const rewordedDetail = structuredClone(changedValidation);
+    recordedViolations(rewordedDetail)[0] = { ...recordedViolations(rewordedDetail)[0] as Violation, detail: "Worded differently by another kernel release." };
+    assert.deepEqual(verifyReceipt({ receipt: rewordedDetail, packet }).violations, [], "a receipt must not fail verify because a violation message was reworded");
+    const editedRule = structuredClone(changedValidation);
+    recordedViolations(editedRule)[0] = { ...recordedViolations(editedRule)[0] as Violation, rule: "judgment.contradiction.approvedWithUnsupportedClaim" };
+    expectRule(editedRule, packet, "verify.judgment.validation");
+    const extraViolation = structuredClone(changedValidation);
+    recordedViolations(extraViolation).push({ rule: "judgment.contradiction.approvedWithUnsupportedClaim", detail: "An extra recorded violation." });
+    expectRule(extraViolation, packet, "verify.judgment.validation");
 
     const tamperedPacket = { ...packet, mission: "A different mission than the one that was reviewed." };
     const packetTampered = verifyReceipt({ receipt, packet: tamperedPacket });
@@ -2181,24 +2192,37 @@ function runVerifyScenario(): void {
 }
 
 // Receipts written by earlier kernels must keep verifying as rules evolve.
-// These fixtures were produced by kernel 0.1.3 (receipt 1.3, packet 1.0)
-// before the intent/claims and obligation-coverage changes; any new rule
-// must be scoped so these receipts still re-derive exactly.
+// fixtures/receipt-compat/README.md names the kernel that wrote each case;
+// the files are never regenerated, so any new or stricter rule must be
+// scoped to a newer artifact version for these receipts to re-derive.
 function runReceiptCompatScenario(): void {
   const compatRoot = path.join(root, "fixtures", "receipt-compat");
   const cases: string[] = [];
-  for (const version of readdirSync(compatRoot)) {
+  for (const version of readdirSync(compatRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name)) {
     for (const name of readdirSync(path.join(compatRoot, version))) {
       cases.push(path.join(compatRoot, version, name));
     }
   }
   assert.ok(cases.length >= 2, "receipt compatibility fixtures are missing");
+  const recordedRules = new Set<string>();
   for (const caseDir of cases) {
     const receipt = loadJson(path.join(caseDir, "receipt.json"));
     const packet = loadJson(path.join(caseDir, "packet.json"));
     const outcome = verifyReceipt({ receipt, packet });
     assert.deepEqual(outcome.violations, [], `${path.relative(root, caseDir)} must still verify`);
+    for (const entry of (receipt.validation as ValidationResult).violations) {
+      recordedRules.add(entry.rule);
+    }
   }
+
+  // Every rule the judgment validator can emit must be recorded by at least
+  // one frozen receipt, so adding a rule means freezing a receipt for it
+  // under the newest version directory while the older ones keep verifying.
+  const validatorSource = readFileSync(path.join(root, "src", "core", "validate-judgment.ts"), "utf8");
+  const declaredRules = new Set([...validatorSource.matchAll(/(?:rule: |violation\()"(judgment\.[A-Za-z0-9.]+)"/g)].map((match) => match[1] as string));
+  assert.ok(declaredRules.size >= 15, `expected the judgment validator's rule ids, found ${declaredRules.size}`);
+  const unrecorded = [...declaredRules].filter((rule) => !recordedRules.has(rule));
+  assert.deepEqual(unrecorded, [], "every judgment rule needs a frozen receipt that records it (fixtures/receipt-compat/README.md)");
 }
 
 function loadJson(filePath: string): Record<string, unknown> {

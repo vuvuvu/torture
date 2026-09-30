@@ -196,16 +196,30 @@ semantic review.
 Versioned interpretation avoids inventing facts that older receipts never
 recorded while keeping rule disagreement visible.
 
+For a recorded judgment, verification binds the validity flag and the ordered
+rule ids of the recorded violations. Violation `detail` text is diagnostic
+wording and is not compared, so rewording a message never makes an older
+receipt look altered. Judgment rules are gated by artifact version: a new or
+stricter rule applies only to packets or receipts of a version created after
+it, as the obligation-coverage rules apply only to packet 1.1. Current rules
+therefore re-derive older receipts as their own kernel did.
+
 Enforced by:
 
 - `src/verify.ts` re-derives packet, subject, evidence, judgment, and route
   consistency;
 - `src/core/receipt-schema.ts` admits supported receipt versions and rejects
   unknown versions; and
-- `src/cli.ts` exposes zero-model verification and its exit code.
+- `src/cli.ts` exposes zero-model verification and its exit code; and
+- `check.ts` verifies the frozen receipts in `fixtures/receipt-compat/`,
+  written by earlier kernels, and requires every judgment rule id to be
+  recorded by one of them.
 
 Boundary: no separate validation-policy version exists. Verification checks
-consistency under current rules; it is not an authenticity proof.
+consistency under current rules, and version gating keeps those rules from
+changing the outcome for existing receipts; the frozen receipts detect a
+breach only for the judgments they contain. Verification is not an
+authenticity proof.
 
 ### GOV-09: deterministic core behind ports
 
@@ -303,6 +317,7 @@ work. Crossing one requires a new decision.
    retention are explicitly not promised. A concrete consumer requiring one
    of them needs a new decision.
 4. **Separate validation-policy versioning.** Receipt schema versions exist,
-   but the installed kernel revalidates judgments under current rules. A
-   second policy-version system is deferred until an actual rule migration
-   shows why schema versioning is insufficient.
+   and new or stricter judgment rules are gated to newer artifact versions,
+   so the installed kernel's current rules re-derive older receipts. A
+   second policy-version system is deferred until a rule change must apply
+   to artifact versions that already exist, which gating cannot express.
