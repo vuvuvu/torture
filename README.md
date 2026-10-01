@@ -80,7 +80,7 @@ The skill identifies the requested source state and creates a disposable review 
 
 The kernel requires the repository named by `intent.repo` to be Git-clean and checked out at the exact candidate. That requirement applies to the **review repository**, not your active source worktree. It captures the base-to-candidate Git evidence, runs declared checks on a clean extraction, builds and binds the packet, invokes one fresh non-editing critic, validates the structured judgment, derives the route, and writes a receipt. Receipt verification checks recorded artifact consistency; it does not prove software correctness.
 
-The `torture` CLI is the low-level integration mechanism for harness authors and programmatic callers. See the [CLI integration contract](docs/calling-torture.md) for `intent.json`, invocation, and artifact details. For the full prepare-to-cleanup sequence, retry boundary, and error model, see the [integration lifecycle contract](docs/integration-lifecycle.md).
+The `torture` CLI is the low-level integration mechanism for harness authors and programmatic callers. See the [CLI integration contract](docs/calling-torture.md) for `intent.json`, invocation, and artifact details. The [integration protocol](docs/integration-protocol.md) states what every integration must preserve, from preparation to cleanup.
 
 ## Documentation
 
@@ -90,7 +90,7 @@ The [GitHub wiki](https://github.com/vuvuvu/torture/wiki) is the main documentat
 - [Walkthrough](docs/walkthrough.md) follows one kernel cycle.
 - [Architecture](docs/architecture.md) describes the skill, kernel, and adapters.
 - [Routes](docs/routes.md) defines route derivation and exit codes.
-- [Integration lifecycle](docs/integration-lifecycle.md) fixes the phase order, retry boundary, and error model for programmatic callers.
+- [Integration protocol](docs/integration-protocol.md) defines actors, lifecycle, retry authority, and invariants for every integration.
 - [Governance](docs/governance.md) records product guarantees and boundaries.
 - [npm packaging and CI](docs/npm-packaging-and-ci.md) is for maintainers.
 
