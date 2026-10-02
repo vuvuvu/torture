@@ -1,18 +1,26 @@
 # TORTURE Integration Protocol
 
+Status: normative baseline. The current implementation does not yet conform
+in every respect; known non-conformance is listed under
+[Conformance](#conformance).
+
 ## Purpose and scope
 
-This document is normative. It defines what every integration of TORTURE must
-preserve, whether that integration is the bundled skill, a harness, a CI job,
-or another agent workflow. "Must" and "must not" state protocol requirements.
+This document defines what a conforming TORTURE review lifecycle means: who
+owns meaning, who owns mechanics, what state must exist before review, the
+order of the lifecycle, where retry authority ends, what counts as a critic
+invocation, what the four routes mean, when a review result becomes
+actionable, what is handed back to the caller, and who owns surviving
+disposable state. "Must" and "must not" are protocol requirements.
 
-The protocol covers one TORTURE operation: preparing one review subject,
-running one review cycle on it, verifying the result, handing it off, and
-cleaning up. It does not cover what happens after handoff.
+It applies to every integration: the bundled skill, a harness, a CI job, or
+an external caller that does not know the conventions in `SKILL.md`, the
+scripts, or past discussion.
 
-The protocol states requirements, not encodings. Command names, flags, JSON
-fields, exit codes and file layouts are defined elsewhere and may change
-without changing this protocol as long as the requirements hold:
+The protocol specifies **required states and authority**. It prescribes a
+mechanism only where interoperability or safety depends on that mechanism.
+Commands, flags, JSON fields, exit codes and file layouts live elsewhere and
+may change while these requirements hold:
 
 - CLI mechanics, `intent.json` and exit codes: [calling-torture.md](calling-torture.md);
 - product guarantees and their enforcement: [governance.md](governance.md);
@@ -20,255 +28,299 @@ without changing this protocol as long as the requirements hold:
 - route derivation: [routes.md](routes.md);
 - executable rules: the source, schemas and fixtures.
 
-Where this document and an executable rule disagree, the executable rule
-describes what TORTURE does today and the disagreement is a defect to be
-resolved, not a licence to follow either silently.
+Where this document and executable behaviour disagree, the executable
+behaviour is what TORTURE does today and the disagreement is a defect to
+resolve, not a licence to follow either silently.
 
 ## Actors and authority
 
-The governing rule: **the caller chooses meaning; TORTURE owns mechanics.**
+**Caller owns meaning; TORTURE owns review mechanics.**
 
-| Actor | Owns | Has no authority to |
+| Actor | Owns | Must not silently |
 | --- | --- | --- |
-| Human or authorized owner | The originating request, and every decision after handoff: repair, re-review, merge, deploy | — |
-| Caller (agent or harness invoking TORTURE) | Subject selection, base choice, mission and acceptance criteria, declared checks, supporting files, disclosures, the scope gate, and the decision to request a review | Narrow the owner's obligation; treat a route as workflow permission |
-| Worker (produced the change; may be the same agent as the caller) | Its explicit claims about what it did | Approve its own work; narrow caller obligations through its claims |
-| TORTURE preparation, verification and cleanup tooling | Mechanical construction of the review subject, zero-model verification, and removal of TORTURE-owned disposable state | Choose meaning; run a review |
-| TORTURE kernel | One bounded review cycle: evidence capture, declared checks, packet, one critic invocation, judgment validation, route, receipt | Prepare, clean, repair or delete the review workspace; retry the critic |
-| Critic | A proposed semantic judgment of the packet | Validate its own judgment; see anything outside the packet; edit the candidate |
-| Deterministic validator (part of the kernel) | Admissibility of the judgment and the final route | Make the semantic judgment |
+| Surrounding task or authorised human | Ultimate task authority, including what happens after handoff | Be impersonated by TORTURE |
+| Caller | The caller obligation, subject selection, the scope gate, and continuation and replay authority | Delegate semantic authority implicitly |
+| Worker | The work product, worker claims, and evidence supplied for those claims | Redefine the caller obligation |
+| TORTURE tooling | Mechanical preparation, invocation and artifact operations | Decide project meaning |
+| Kernel | Review mechanics, deterministic admission and route derivation | Repair work, replay itself, merge or deploy |
+| Critic | Judgment over the authorised evidence boundary | Edit the work, orchestrate another review, or alter intent |
+| Validator and verifier | Deterministic structural and receipt verification | Make model-based judgments |
 
 Caller obligation and worker claims are different authority classes. Worker
-claims are required and recorded, but untrusted, and cannot narrow the
-caller's obligation. A worker's restatement of the requirement keeps its
-provenance and never silently becomes the original intent.
+claims are required and recorded, but untrusted, and cannot narrow the caller
+obligation. A worker's restatement of the requirement keeps its provenance
+and never silently becomes the caller obligation.
+
+A harness or agent may perform caller duties, including the scope gate, when
+that authority has actually been delegated to it. **No component may silently
+accept an omission or change task meaning without delegated authority.**
 
 ## Protocol artifacts
 
-These are the things that cross the review boundary. Each has one producer,
-and its authority is limited to what it records.
-
-| Artifact | Producer | What it establishes | What it does not establish |
+| Artifact | Producer | Establishes | Does not establish |
 | --- | --- | --- | --- |
-| Source state | Human or worker | The work the human wants reviewed | Anything about the review subject until preparation binds it |
-| Prepared review subject | Preparation | An exact `(base, candidate)` pair and candidate tree in a disposable repository outside the source, plus what was included and what was omitted | That the scope matches the request; the caller decides that |
-| Intent | Caller | The question: caller obligation, worker claims, requested evidence, disclosures, and their declared provenance | Who actually wrote the obligation; TORTURE records the declaration only |
-| Packet | Kernel | Exactly what the critic was shown, bound by its hash | That the selected evidence is complete |
-| Judgment | Critic | The critic's proposed findings, verdicts and route | Its own admissibility |
-| Receipt | Kernel | The bounded review that occurred under a named kernel, including how far it got and why it stopped | That the candidate is correct; that a critic necessarily ran |
-| Command result | TORTURE tooling | The operational state of one command, including state that has no durable artifact | Anything durable by itself |
-| Verification result | Verifier | That a persisted receipt is consistent with its packet under the verifier's rules | Authenticity, semantic correctness, or authority to replay |
-| Handoff | Caller | The review state, reported to the owner | Any authority beyond the route's information |
+| Source state | Human or worker | The work the human wants reviewed | Anything about the review subject until a prepared subject binds it |
+| Prepared review subject | TORTURE preparation or an equivalent mechanism | An exact, clean, disposable subject outside the source, with what was included and the omissions observable under the preparation rules | That the scope matches the request; the caller decides that |
+| Intent | Caller | The question: caller obligation, worker claims, requested evidence, disclosures, and declared provenance | Who actually wrote the obligation; TORTURE records the declaration only |
+| Packet | Kernel | Exactly the evidence the critic was authorised to use, bound by its hash | That the selected evidence is complete |
+| Judgment | Critic | Proposed findings, verdicts and route | Its own admissibility |
+| Receipt | Kernel | The bounded review cycle that occurred under a named kernel, including how far it got | That the candidate is correct; that a critic necessarily ran |
+| Command result | TORTURE tooling | Operational state of one operation, including state with no durable artifact | Anything durable by itself |
+| Verification result | Verifier | That persisted artifacts are consistent under the verifier's rules | Authenticity, semantic correctness, or authority to replay |
+| Handoff | Caller | The disposition of the operation, reported to the surrounding task | Any authority beyond the route's information |
 
-The packet is the critic's evidence boundary. Evidence outside the packet was
-not reviewed, and a review is bounded to deliberately admitted evidence.
+### Critic evidence boundary
+
+The **normative boundary**: the packet defines the evidence the critic is
+authorised to use for its judgment. Evidence outside the packet was not
+reviewed.
+
+The **enforcement boundary**: whether the critic can technically observe
+anything else depends on the reviewer adapter, and must be recorded or
+described honestly. Where an adapter's read isolation has not been
+established, packet-only visibility is not a verified runtime guarantee and
+must not be presented as one.
 
 ## Canonical lifecycle
 
-One TORTURE operation proceeds in this order. A stage may stop the operation;
-it may not be skipped or reordered.
+The successful progression is:
 
-| # | Stage | Owner | Requirement |
+| # | Stage | Owner | Required state or action |
 | --- | --- | --- | --- |
-| 1 | Select subject | Caller | Choose the source state, current work or a committed candidate, and a base that represents the intended comparison. No TORTURE state changes. |
-| 2 | Prepare | Preparation | Create an exact, clean, disposable review subject outside the source. Never modify the source workspace. Report what was included and what was omitted. |
-| 3 | Scope gate | Caller | Accept the prepared scope, prepare a different subject, or narrow the claim. Never present omitted or unrelated material as reviewed. Never automated. |
-| 4 | Construct intent | Caller | Write the obligation, worker claims, requested evidence and disclosures, outside the review subject, with truthful provenance and every reported omission carried forward. |
-| 5 | Review cycle | Kernel | Check what can be checked before work with side effects, capture evidence and run declared checks, build and persist the packet, invoke at most one critic, validate the judgment, derive the route, persist the receipt. |
-| 6 | Verify | Caller, using the verifier | Verify every persisted receipt against its packet before treating it as a handoff. |
-| 7 | Hand off | Caller | Report the review state to the owner. |
-| 8 | Clean up | Caller, using cleanup tooling | Remove TORTURE-owned disposable state only after stages 6 and 7. |
+| 1 | Select subject | Caller | Source state, current work or a committed candidate, and a base that represents the intended comparison. |
+| 2 | Establish prepared review subject | TORTURE preparation or an equivalent mechanism | A subject that is exact, clean, disposable, outside the source workspace, unambiguously identified, and accompanied by enough preparation information for the caller to see what was included and which omissions were observable. Preparation reports what it included and every omission it can observe under its preparation rules. The source workspace is never modified. |
+| 3 | Scope gate | Caller | Accept the prepared scope; narrow worker claims or claimed coverage to match the evidence; or reject the preparation and start again. The caller obligation itself is never silently narrowed or altered; changing it needs authority from the surrounding task. |
+| 4 | Establish intent | Caller | Caller obligation, worker claims, requested evidence and disclosures, with truthful provenance, every reported omission carried forward, and placement outside the prepared subject. |
+| 5 | Review cycle | Kernel | Preflight, capture evidence and run declared checks, build and persist the packet, invoke zero or one critic, validate the judgment, derive the route, persist the receipt. |
+| 6 | Verify | Caller, using the verifier | Verify every persisted packet and receipt that exists. |
+| 7 | Hand off | Caller | Report the disposition to the surrounding task. |
+| 8 | Dispose of the prepared subject | Caller, using a cleanup mechanism | Dispose of the surviving prepared subject when safe. |
 
-Within stage 5:
+**Terminal diagnostic progression.** A failure at any stage prevents the
+review work that depends on it. It does not remove the need to report what
+happened, retain appropriate diagnostics, hand control back to the caller,
+and dispose of caller-owned disposable state when safe. Verification applies
+when persisted artifacts exist. A failure before any receipt exists still
+produces a handoff, marked incomplete or unverified, and still permits
+cleanup; successful verification is not required for either.
 
-- Work whose failure is already knowable must fail before declared checks run
-  or a reviewer is paid for.
-- A declared check that exits non-zero, times out, or cannot find its program
-  is evidence. It is recorded and the critic sees it. It can make approval
-  inadmissible; it does not stop the cycle.
-- A failure that prevents a trustworthy packet (the candidate cannot be
-  extracted, the diff cannot be captured, requested supporting content
-  cannot be read, the packet exceeds its budget or cannot be persisted and
-  re-read intact) stops the cycle before the critic.
-- The review workspace is observed before evidence capture and again after
-  the critic boundary. An unacceptable or unavailable observation prevents
-  approval.
+**Prepare-only.** A prepare-only operation produces preparation artifacts
+only. It invokes no critic, derives no route, is not a TORTURE review, and
+must not be handed off as though a review occurred.
 
-## Route vs lifecycle semantics
+### Within the review cycle
 
-A **route** answers: what did the bounded review conclude? There are exactly
-four: `APPROVED`, `LOOP`, `BLOCKED`, `ESCALATE`. There is no fifth route.
+- **Preflight ordering.** Failures that are deterministically knowable
+  before repository-controlled checks must be resolved before those checks
+  execute. Where knowable at that point, this includes malformed
+  configuration, strict parsing of required numeric inputs, invalid artifact
+  destinations, resolution of required supporting content, reviewer
+  availability and admission, and prompt and schema availability. Failures
+  that inherently depend on check output, such as the final packet size, are
+  not required to occur earlier. *This is a new protocol requirement, not a
+  recovered historical invariant, and the current implementation does not
+  fully meet it.*
+- **Checks are evidence.** A repository-controlled check that exits
+  non-zero, times out, or cannot find its program is review evidence, not a
+  preflight failure. It is recorded, the critic sees it, and it can make
+  approval inadmissible.
+- **Untrustworthy packet.** A failure that prevents a trustworthy packet
+  (the candidate cannot be extracted, the diff cannot be captured, required
+  supporting content cannot be read, the packet exceeds its budget or cannot
+  be persisted and re-read intact) stops the cycle before any critic
+  invocation.
+- **Workspace observation.** The prepared subject is observed before
+  evidence capture and again after the critic boundary. An unacceptable or
+  unavailable observation prevents approval.
 
-A **lifecycle state** answers: how far did the operation get, what stopped it,
-and what remains? Usage errors, preparation failures, scope decisions,
-storage failures, verification failures and cleanup are lifecycle facts. They
-are never encoded as new routes and never as `ESCALATE`.
+## Routes and operational failure
+
+TORTURE has exactly four review routes: `APPROVED`, `LOOP`, `BLOCKED`,
+`ESCALATE`. They describe admitted review outcomes and are never a generic
+error enum.
 
 - `APPROVED`: the bounded approval contract held for this intent, these
-  claims, this evidence and this critic invocation. It grants no authority to
-  merge or land.
-- `LOOP`: concrete, repairable findings. It grants no authority to repair or
-  to re-review.
-- `BLOCKED`: an admissible normal decision could not be reached. Useful
-  critic content may still be present.
+  claims, this evidence and this critic invocation. No authority to merge or
+  land.
+- `LOOP`: concrete, repairable findings. No authority to repair or re-review.
+- `BLOCKED`: the review could not reach an admissible normal decision under
+  the required evidence or execution state, as defined in
+  [routes.md](routes.md). Useful critic content may still be present.
 - `ESCALATE`: a material human-owned decision (architecture, policy, safety
-  or specification) belongs to a human or authorized owner. Missing binaries, permission errors, malformed
-  input and unsupported options are not escalations.
+  or specification) belongs to an authorised owner.
 
-The route and the persistence of the receipt are separate facts. A receipt
-whose persistence failed keeps its route (it may still read `APPROVED`), but
-the operation is not actionable until that exact receipt is durably stored
-and verifies against its packet.
+Failures in CLI usage, preparation, configuration, storage, verification,
+handoff mechanics and cleanup are **operational or lifecycle failures**. They
+are not additional routes and are never collapsed into `ESCALATE`. A failure
+before a valid route exists produces a diagnostic handoff, not a fabricated
+review route.
 
-## Retry and re-review authority
+Route derivation, receipt persistence and receipt verification are separate
+operations. A receipt whose persistence failed keeps its route (it may still
+read `APPROVED`); no further critic is invoked because of the failure.
 
-**One admitted critic invocation is one semantic review cycle.** TORTURE never
-retries, re-reviews, repairs, merges or deploys on its own.
+## Invocation and retry authority
 
-- **Before the critic is invoked,** no semantic review has happened. A
-  correctable operational failure may be fixed and the operation run again
-  as the same authorized review, provided the subject, intent, scope and
-  reviewer authority are materially unchanged.
-- **After the critic is invoked,** another critic call is another review. It
-  needs authority from outside TORTURE, whatever the cause: timeout, process
-  failure, unusable or invalid judgment, workspace observation failure,
-  receipt persistence failure.
+**A review cycle invokes zero or one critic.**
+
+- **Before critic invocation begins,** retry of the same authorised review is
+  permitted when the subject, intent, scope and reviewer authority are
+  materially unchanged.
+- **Once invocation has crossed the invocation boundary,** TORTURE must not
+  invoke another critic for that cycle. Another invocation is another review
+  and needs authority from outside the cycle, whatever the cause: timeout,
+  process failure, unusable or invalid judgment, workspace observation
+  failure, persistence failure.
+- **It must be possible to determine** whether critic invocation definitely
+  did not occur, definitely occurred, or cannot safely be determined. An
+  undeterminable state is never treated as permission to retry.
 - **A changed candidate or changed admitted evidence needs a new review.** An
   earlier receipt does not transfer.
-- **Verification never authorizes replay.** A failed verification means the
-  artifacts are not a valid handoff; it is not a reason to call the critic
-  again.
+- **Verification never authorises replay.**
 
 ## Verification and handoff
 
-A persisted receipt becomes a valid TORTURE handoff only after zero-model
-verification against its packet succeeds. Verification checks consistency;
-it does not repeat the review, authenticate the reviewer, or prove the
-candidate correct.
+Verification is deterministic and model-free. It checks consistency; it does
+not repeat the review, authenticate the reviewer, or prove the candidate
+correct.
 
-A handoff reports, from structured results and artifacts rather than
-inference: the source state requested; base, candidate and candidate tree;
-whether the candidate commit was temporary; route and its reason; findings or
-blocker; declared check outcomes; omissions and known risks; the reviewer
-runtime and whether the critic was invoked; the kernel that produced the
-receipt; artifact locations; receipt persistence state; verification state;
-and any TORTURE-owned disposable state still present.
+**A persisted review result is not actionable until its required durable
+artifacts verify successfully.**
 
-A handoff grants no repair, re-review, merge or deploy authority. Those belong
-to the surrounding task.
+A successful handoff makes clear:
 
-## Cleanup
+- the selected subject and its preparation status;
+- the scope-gate outcome: prepared scope accepted as is, or worker claims or
+  claimed coverage narrowed;
+- the caller obligation or a reference to the intent available to the caller;
+- the derived route and its reason, with findings or blocker;
+- packet and receipt identity, and verification status;
+- critic invocation state;
+- relevant kernel and reviewer provenance;
+- remaining disposable state;
+- that TORTURE grants no authority to repair, replay, merge, deploy or
+  otherwise continue the surrounding workflow.
 
-- Cleanup happens only after verification and handoff, because the review
-  subject may still be needed for diagnosis.
-- Cleanup acts only on state positively identified as created by TORTURE
-  preparation. Location, name or naming pattern alone is not identification.
-- Cleanup never touches the source workspace, and never removes packets or
-  receipts.
-- The kernel never cleans or deletes the review workspace. Cleanup is a
-  lifecycle operation outside the kernel.
+On a failure path where some of these do not exist, the handoff carries the
+subset that is actually known and is explicitly marked **incomplete or
+unverified**.
+
+## Disposal of the prepared subject
+
+- The lifecycle cleanup stage concerns the **surviving prepared review
+  subject**. Internal scratch resources (check extraction directories,
+  critic scratch directories, failed partial preparation state) have
+  implementation-local lifetimes and may be disposed of earlier by the
+  component that created them.
+- The caller owns disposition of a successfully prepared subject after
+  verification and handoff. Disposition may be delayed where diagnostic
+  retention is required.
+- The kernel must not delete the prepared subject.
+- Any cleanup mechanism acts only on positively identified, owned disposable
+  state. It must not infer ownership from a naming convention, path shape or
+  directory location alone.
+- Packets and receipts are durable artifacts and survive subject cleanup.
+  The source workspace is never touched.
 
 ## Protocol invariants
 
-Every integration must preserve all of these.
-
 1. **I1 Source untouched.** Preparation and review never change the source
-   branch, index, HEAD or working files. The reviewed subject is a disposable
-   copy.
+   branch, index, HEAD or working files.
 2. **I2 Exact subject.** A review concerns one exact `(base, candidate)` pair
-   and candidate tree. A changed candidate or changed admitted evidence needs
-   a new review.
-3. **I3 Admitted evidence only.** The packet is the critic's evidence
-   boundary. Omissions are disclosed, never silent.
-4. **I4 Separate authorities.** Caller obligation and worker claims are
-   different authority classes. Worker claims are untrusted and cannot narrow
-   the obligation. Provenance of the obligation is declared truthfully.
-5. **I5 Separate judgment and admission.** The critic proposes; deterministic
-   code decides admissibility and the route.
-6. **I6 One invocation, one cycle.** Nothing retries a critic. After
-   invocation, another call needs outside authority.
-7. **I7 Four routes, no authority.** Routes are review information only.
-   Operational state is reported separately from the route.
-8. **I8 Durable before actionable.** A route is actionable only once its
-   exact receipt is persisted and verified. Persistence failure never causes
-   a critic call.
-9. **I9 Artifacts outside the subject.** Intent, packets and receipts never
-   live inside the review subject.
-10. **I10 Knowable invocation state.** A caller can tell from structured
-    results, without parsing free-form stderr, how far the operation got,
-    why it stopped, and whether the critic was invoked.
-11. **I11 Owned cleanup.** Only positively identified TORTURE-owned
-    disposable state is removed, and only after verification and handoff.
+   and candidate tree. Changed candidate or admitted evidence needs a new
+   review.
+3. **I3 Authorised evidence.** The packet is the critic's authorised evidence
+   boundary. Omissions the preparation can observe are disclosed, never
+   silent.
+4. **I4 Separate authorities.** Worker claims cannot narrow the caller
+   obligation; provenance is declared truthfully.
+5. **I5 No silent meaning changes.** No component silently accepts an
+   omission or changes task meaning without delegated authority.
+6. **I6 Separate judgment and admission.** The critic proposes;
+   deterministic code decides admissibility and the route.
+7. **I7 Zero or one invocation.** Nothing invokes a second critic within a
+   cycle. Invocation state is determinable, and an undeterminable state is
+   not permission to retry.
+8. **I8 Four routes, no authority.** Routes are review outcomes only and grant
+   no workflow authority. Operational failures are never routes.
+9. **I9 Verified before actionable.** A persisted review result is actionable
+   only after its required durable artifacts verify. Persistence failure never
+   causes a critic invocation.
+10. **I10 Artifacts outside the subject.** Intent, packets and receipts never
+    live inside the prepared subject, and lifecycle artifacts respect
+    separation from the source workspace.
+11. **I11 Owned disposal.** Only positively identified, owned disposable state
+    is removed, and the prepared subject only after verification and handoff
+    disposition.
 
-## Conformance boundaries
+## Conformance
 
 The protocol does not claim:
 
-- that the caller selected every relevant fact, or chose the right question;
+- that the caller selected every relevant fact or chose the right question;
 - that the critic reasoned correctly;
-- that reviewer isolation is stronger than what the adapter records;
+- reviewer isolation stronger than what the adapter records;
 - structured output after a catastrophic host or process failure;
 - immutable storage, transactions or crash recovery.
 
-Known places where the current implementation does not yet meet a protocol
-requirement. Each is a defect against this protocol; how to fix it is left to
-separate design.
+Green CI on the existing test suite demonstrates current implementation
+behaviour. It is **not** evidence of conformance to the requirements above.
+Protocol-conformance tests do not exist yet.
 
-- **Stage 5 ordering.** Some failures that are knowable before checks are
-  discovered only after declared checks have run (for example artifact
-  location, reviewer admission, prompt and schema availability, supporting
-  file resolution).
-- **I10.** Whether the critic was invoked cannot always be read from the
-  result; a receipt can carry runtime provenance for a call that never
-  started. Some expected failures (preparation errors, artifact directory
-  creation failures) surface as stack traces. Equivalent invalid inputs
-  reach different outcomes depending on the path (a rejected flag, a
-  `BLOCKED` result after checks, or silent acceptance).
-- **Preparation** is reachable only through the bundled skill script.
-- **I11.** No cleanup mechanism exists; prepared subjects are left behind.
+Known non-conformance of the current implementation:
+
+| Gap | Status |
+| --- | --- |
+| Preflight ordering | Some repository-controlled checks execute before failures this protocol requires to be resolved earlier. |
+| Invocation-state reporting | Current outputs do not reliably distinguish every pre-launch, attempted-launch and post-launch failure state. |
+| Operational failure vs route | Some configuration and input failures (for example an unreadable or invalid intent, or an invalid timeout or budget from the environment) are reported with route `BLOCKED` rather than as operational failures distinguishable from a review outcome. |
+| Preparation interface | Preparation is packaged and directly executable through the bundled script, but there is no supported public TORTURE command or interface for it. |
+| Prepared-subject cleanup | No supported cleanup operation exists for surviving successfully prepared subjects. |
+| Intent placement | Intent outside the subject is caller-enforced; the kernel cannot fully enforce it because it does not know the source-workspace boundary. |
+| Artifact placement | Packet and receipt containment is enforced against the prepared subject, where the kernel has the path information. Separation of caller-selected lifecycle artifact locations from the source workspace remains the caller's responsibility. |
+| Critic isolation | Packet-only evidence use is normative. Technical enforcement differs by adapter, and Codex read isolation remains unproven. |
+| Preparation omissions | Current preparation does not enumerate every class of omitted material; ignored files are not reported. |
+
+## What this protocol does not introduce
+
+An orchestration framework, an autonomous repair loop, a workflow engine,
+model-routing policy, new packet or receipt schemas, cloud execution, formal
+proof claims, or merge and deployment authority. Commands are not protocol
+primitives where a state contract is sufficient.
 
 ## Open owner decisions
 
-These are unresolved. Nothing in this protocol decides them, and no
+These remain unresolved. Nothing in this protocol decides them, and no
 integration may act as if it had.
 
 ### D1 Intent provenance
 
-Three different requests can stand behind one review:
+Established: caller and worker authority are separate, and a caller
+obligation cannot be silently replaced by worker claims. The request that
+originated a change, the request to review it, and a caller reconstruction
+made when the original is unavailable are different things.
 
-- the originating request that caused the change;
-- the current request to review it, which may be a dogfood or check-up
-  request rather than a statement of what the change had to do;
-- a caller reconstruction, when the originating request is unavailable.
-
-Intent records a provenance label and, optionally, a verbatim caller request,
-but it does not say which of these that request is, and the labels do not
-distinguish a caller reconstruction from a worker reformulation. Open:
-whether a reconstructed obligation is allowed; how it is labelled; and
-whether a review of a reconstructed obligation can support an actionable
-`APPROVED`.
+Unresolved: **can a reconstructed caller obligation support an actionable
+approval, and under what disclosure or confirmation conditions?** Packet
+schemas and approval policy do not change until this is decided. Meanwhile,
+a reconstruction must not be represented as original caller authority.
 
 ### D2 Reviewer and policy identity
 
-Today the receipt identifies the reviewer by runtime, version, invocation
-flags and the hashes of the effective prompt and output schema. Adapters pass
-no model or reasoning-effort setting (GOV-04). Allowing a caller to select a
-model or reasoning effort raises a semantic question this protocol leaves
-open: whether runtime, model, reasoning effort, prompt and schema each form
-part of the reviewer or policy identity that a receipt attests to, and so
-whether two receipts that differ in any of them are reviews by the same
-reviewer. Changing or documenting a hash does not settle it, and adding
-caller selection would also revisit GOV-04.
+Established: the effective prompt and schema hashes identify important review
+configuration; they do not prove which model a remote runtime actually used.
+Governance (GOV-04) currently keeps model and reasoning-effort selection out
+of the adapters.
+
+Unresolved: **what reviewer identity, selection and attestation information
+belongs in TORTURE's trust claim?** Existing governance stands until this is
+deliberately decided.
 
 ### D3 TORTURE reviewing TORTURE
 
-Two cases give different evidence:
+Established: a candidate TORTURE reviewing itself must be disclosed as a
+self-review and must not be represented as independent evidence. A released
+TORTURE reviewing a candidate TORTURE is a different case.
 
-- a trusted, released TORTURE reviewing a candidate TORTURE;
-- a candidate TORTURE reviewing itself, where the kernel, validator and
-  verifier under review also produce and check the receipt.
-
-They are not equivalent. Open: what claims each may support, and whether a
-self-review can support an actionable route at all. Until decided, a handoff
-must identify which kernel produced the receipt and must not present a
-self-review as independent.
+Unresolved: **under what conditions, if any, may a self-review contribute to
+an actionable acceptance decision?**
