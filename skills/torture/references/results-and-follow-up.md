@@ -19,7 +19,7 @@ When a receipt persisted, verify it against its packet with the same installed e
 torture verify --receipt /absolute/path/to/receipt-ID.json --packet /absolute/path/to/packet.json
 ```
 
-Verification uses no critic call. It confirms supported artifact invariants, not semantic correctness or the current source state. A valid receipt may record any route. If persistence fails, report the completed route separately from the lack of a verified durable receipt; do not buy another critic call automatically.
+Verification uses no critic call. It confirms supported artifact invariants, not semantic correctness or the current source state. A valid receipt may record any route. If persistence fails, report the completed route separately from the lack of a verified durable receipt; do not buy another critic call automatically. Report `packetPath` and the persisted receipt path as the durable artifact locations; they stay in one run directory after the review repository is removed.
 
 Report which source state was requested, the original base, the exact candidate ID, whether that candidate is a temporary review commit, and that it was created only in the review repository. Report any material omissions and the declared check outcomes. For a committed historical candidate, make clear that current dirty source files were outside the review.
 
