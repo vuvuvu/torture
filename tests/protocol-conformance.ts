@@ -149,6 +149,11 @@ const cases: Record<string, () => void> = {
     const { status, json } = runCli(["run", "--intent", path.join(work, "missing-intent.json")]);
     assertOperational(json, "file-unreadable", "R1");
     assert.equal(status, 21);
+    const unparseable = path.join(work, "unparseable-intent.json");
+    writeFileSync(unparseable, "{ not json\n");
+    const second = runCli(["run", "--intent", unparseable]);
+    assertOperational(second.json, "file-unparseable", "R1 unparseable");
+    assert.equal(second.status, 21);
   },
 
   // R2, I8: an invalid intent is an input failure, not BLOCKED.

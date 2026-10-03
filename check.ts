@@ -773,7 +773,8 @@ function runPrepareCycleScenario(): void {
       snapshotReader: reader,
       artifactStore: store
     });
-    assert.equal(noVersion.route, "BLOCKED");
+    // An operational failure, not a route (integration protocol I8).
+    assert.equal(noVersion.route, null);
     assert.equal(noVersion.problem, "kernel-version-unavailable");
     assert.equal(noVersion.prepared, false);
     assert.equal(noVersion.receipt, undefined);
@@ -1764,7 +1765,8 @@ function runMemoryStoreCycleScenario(): void {
       },
       now: () => "2026-08-31T00:37:00.000Z"
     });
-    assert.equal(preConstruction.route, "BLOCKED");
+    assert.equal(preConstruction.route, null, "an invalid intent is an operational failure, not a route");
+    assert.equal(preConstruction.problem, "invalid-intent");
     assert.equal(preConstruction.receipt, undefined);
     assert.equal(preConstruction.receiptPersistence, undefined);
     assert.equal(preConstructionWrites, 0);

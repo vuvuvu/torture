@@ -14,5 +14,5 @@
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*.ts", "check.ts", "scripts/**/*.ts"]
+  "include": ["src/**/*.ts", "check.ts", "scripts/**/*.ts", "tests/protocol-conformance.ts"]
 }
