@@ -80,7 +80,8 @@ export interface CycleOptions {
 // returned a classified result; the external critic did not necessarily
 // start (spawn-failed is invoked). `indeterminate`: invoke was entered but
 // threw before the external execution state could be determined. Only
-// not-invoked can preserve retry authority.
+// not-invoked may preserve retry authority, under the protocol's same-review
+// conditions; invoked and indeterminate never do.
 export type ReviewerInvocationState = "not-invoked" | "invoked" | "indeterminate";
 
 interface CycleOutcomeFields {
@@ -194,13 +195,17 @@ const INTERNAL_ERROR_EXIT_CODE = 1;
 const INTERNAL_ERROR_DETAIL_LIMIT = 200;
 
 // What the cycle has established so far, so a recoverable unexpected
-// exception can still be reported with the invocation state and any packet
-// already persisted.
+// exception can still be reported with the invocation state, any packet
+// already persisted, and any review route already derived. A later failure
+// never erases an established route; it stays non-actionable because no
+// receipt was persisted or verified.
 interface CycleProgress {
   reviewerInvocation: ReviewerInvocationState;
   prepared: boolean;
   packetSha256?: string;
   packetPath?: string;
+  route?: Route;
+  routeReason?: string;
 }
 
 export function readKernelVersion(): string {
@@ -358,9 +363,10 @@ export function runCycle(options: CycleOptions): CycleOutcome {
     return {
       prepared: progress.prepared,
       prepareOnly: false,
-      route: null,
+      route: progress.route ?? null,
       reviewerInvocation: progress.reviewerInvocation,
       exitCode: INTERNAL_ERROR_EXIT_CODE,
+      routeReason: progress.routeReason,
       problem: "internal-error",
       detail: detail.length > 0 ? detail : undefined,
       packetSha256: progress.packetSha256,
@@ -537,7 +543,8 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
           detail: summarizeProbes(resolution)
         }
       ],
-      packetPath
+      packetPath,
+      progress
     });
   }
   // Admission fails closed before spend: the resolution must carry an
@@ -559,7 +566,8 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
             : summarizeProbes(resolution)
         }
       ],
-      packetPath
+      packetPath,
+      progress
     });
   }
   if (reviewerTimeoutMs === null) {
@@ -589,7 +597,8 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
       kernelVersion,
       routeReason: "schema-unavailable",
       violations: [{ rule: "run.schema.unavailable", detail: String((error as Error).message) }],
-      packetPath
+      packetPath,
+      progress
     });
   }
   if (schemaContent.trim().length === 0) {
@@ -601,7 +610,8 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
       kernelVersion,
       routeReason: "schema-unavailable",
       violations: [{ rule: "run.schema.unavailable", detail: "judgment schema content is empty; output-shape enforcement cannot be guaranteed" }],
-      packetPath
+      packetPath,
+      progress
     });
   }
   try {
@@ -615,7 +625,8 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
       kernelVersion,
       routeReason: "schema-unavailable",
       violations: [{ rule: "run.schema.unavailable", detail: "judgment schema content is not parseable JSON; output-shape enforcement cannot be guaranteed" }],
-      packetPath
+      packetPath,
+      progress
     });
   }
   let criticPrompt: string;
@@ -630,7 +641,8 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
       kernelVersion,
       routeReason: "prompt-unavailable",
       violations: [{ rule: "run.prompt.unavailable", detail: String((error as Error).message) }],
-      packetPath
+      packetPath,
+      progress
     });
   }
   const scratchDir = mkdtempSync(path.join(tmpdir(), "torture-review-"));
@@ -679,6 +691,8 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
     mutationCheck
   });
   const { route, routeReason, exitCode } = derived;
+  progress.route = route;
+  progress.routeReason = routeReason;
 
   const provenance: RuntimeProvenance = {
     runtime: runtime.name,
@@ -767,7 +781,8 @@ function writeBlockedReceipt({
   kernelVersion,
   routeReason,
   violations,
-  packetPath
+  packetPath,
+  progress
 }: {
   packet: ReviewPacket;
   runDir: string;
@@ -777,6 +792,7 @@ function writeBlockedReceipt({
   routeReason: string;
   violations: Violation[];
   packetPath: string;
+  progress: CycleProgress;
 }): CycleOutcome {
   const createdAt = now();
   const receiptId = sha256Hex(
@@ -797,6 +813,8 @@ function writeBlockedReceipt({
     mutationCheck,
     skipReason: routeReason
   });
+  progress.route = derived.route;
+  progress.routeReason = derived.routeReason;
   const receipt = buildReceipt({
     receiptId,
     createdAt,
