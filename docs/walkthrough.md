@@ -592,10 +592,12 @@ shape when it persists: a receipt with a null reviewer boundary carrying an
 explicit `skipReason`, a null judgment, `validation.valid: false` with named
 violations, and `mutationCheck` marked `checked: false` with reason
 `review-not-launched`. Refusals *before* the packet exists (invalid
-intent, invalid range, kernel-version loss, and the prepared-workspace
-entry refusals) produce a plain BLOCKED outcome with nothing on disk; a
-persistence failure reports `unpersisted` instead, and an unexpected
-exception can still escape without a stored receipt. The
+range and the prepared-workspace entry refusals) produce a plain BLOCKED
+outcome with nothing on disk; a persistence failure reports `unpersisted`
+instead. Configuration and input failures (invalid intent, an invalid budget
+or timeout from the environment, kernel-version loss) are not in this family
+at all: they are operational failures with `route: null` and no receipt, and
+a recoverable unexpected exception reports `internal-error` the same way. The
 family members and their guard sites:
 
 | routeReason | guarded at | meaning |
@@ -605,7 +607,6 @@ family members and their guard sites:
 | `workspace-observation-unavailable` | entry and exit observation in `src/run.ts` | the workspace could not be observed; at exit this blocks approval and outranks reviewer failure |
 | `artifact-dir-inside-review-workspace` | run-dir containment check in `src/run.ts` | the artifact directory lies inside the review repository (Git-ignored ones included) |
 | `no-admitted-reviewer` | reviewer resolution | no runtime passed probe; no kernel critic was invoked |
-| `invalid-reviewer-timeout` | env validation | timeout env is not a positive integer |
 | `schema-unavailable` | contract guards | judgment schema missing, empty, or unparseable |
 | `prompt-unavailable` | contract guards | critic prompt unreadable |
 | `invalid-judgment` | deterministic validation | the critic answered, but the answer failed validation |

@@ -46,6 +46,27 @@ torture run --intent /absolute/path/to/intent.json --out /absolute/path/outside/
 
 Use `--reviewer codex` or `--reviewer claude` when the runtime must be explicit. `--prepare-only` builds a packet and runs declared checks without a critic; it is not approval. The CLI returns structured JSON, including the route and artifact paths. `APPROVED`, `LOOP`, `BLOCKED`, and `ESCALATE` are review routes, never workflow commands.
 
+### Operational failures and invocation state
+
+`route` is non-null only when a review route was derived. Two other cases report `route: null`:
+
+- **Prepare-only:** `prepareOnly: true`, exit `0`.
+- **Operational failure:** a configuration or input failure that is not a review outcome, named by `problem`, with no `routeReason` and no receipt. It exits `21`, as these failures did before. The current set is an unreadable or unparseable intent file (`file-unreadable`, `file-unparseable`), an invalid intent (`invalid-intent`, with `violations`), an invalid `TORTURE_MAX_PACKET_BYTES` (`invalid-budget-limit`), an invalid `TORTURE_REVIEWER_TIMEOUT_MS` (`invalid-reviewer-timeout`), and a kernel that cannot read its own version (`kernel-version-unavailable`). If the packet was already written, `packetPath` and `packetSha256` are reported.
+
+A recoverable unexpected exception reports `problem: "internal-error"` with a one-line bounded `detail`, and exits `1` as an uncaught exception did. A host or process failure that stops TORTURE itself produces no structured result.
+
+This set is the bounded classification for this kernel, not the final taxonomy. An unadmitted reviewer, an unavailable prompt or schema, and workspace, range, evidence and packet failures still report route `BLOCKED`. Usage errors print help to stderr and exit `64` with no JSON.
+
+Every structured `run` result carries `reviewerInvocation`, set at the TORTURE invocation boundary (`runtime.invoke`):
+
+| Value | Meaning |
+| --- | --- |
+| `not-invoked` | `runtime.invoke` was never entered. Retry of the same authorised review keeps the protocol's conditions. |
+| `invoked` | The boundary was crossed and the adapter returned a classified result. This does not mean the external critic definitely started: `spawn-failed` is `invoked`. |
+| `indeterminate` | `runtime.invoke` was entered but threw before TORTURE could determine the external execution state. Never treat this as permission to retry. |
+
+Only `not-invoked` can preserve retry authority. Receipts do not carry this field. A receipt whose reviewer execution reads `failed`/`adapter-error` cannot by itself say whether the adapter failed before or inside `runtime.invoke`; the run result can.
+
 When a receipt persisted, verify it without another critic call:
 
 ```sh
