@@ -18,6 +18,7 @@ import { verifyReceipt } from "../src/verify.ts";
 import { createFsArtifactStore } from "../src/adapters/fs-artifact-store.ts";
 import { createGitSnapshotReader } from "../src/adapters/git-snapshot-reader.ts";
 import type { RuntimeResolution } from "../src/adapters/reviewer/resolve.ts";
+import type { CriticJudgment } from "../src/core/types.ts";
 import type { CriticRequest, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "../src/ports/reviewer-runtime.ts";
 import type { SnapshotReaderPort } from "../src/ports/snapshot-reader.ts";
 
@@ -271,6 +272,33 @@ const cases: Record<string, () => void> = {
     assert.equal(status, 1);
   },
 
+  // I8, I9: a recoverable exception after deriveRoute keeps the review
+  // outcome already established, but the result stays non-actionable:
+  // no receipt was built or persisted, so nothing durable verifies.
+  "R8 internal-error after route derivation preserves the route": () => {
+    let nowCalls = 0;
+    const outcome = cycle({
+      resolveRuntime: admitted(stubRuntime({ extractJudgment: (_result, request) => ({ judgment: approvingJudgment(request) as CriticJudgment, outputBounded: "", usage: null }) })),
+      // First call stamps the packet; the second, receipt construction after
+      // deriveRoute, throws.
+      now: () => {
+        nowCalls += 1;
+        if (nowCalls > 1) throw new Error("clock failed after route derivation");
+        return "2026-10-03T00:00:00.000Z";
+      }
+    });
+    assert.equal(outcome.route, "APPROVED", "the derived route is preserved");
+    assert.equal(outcome.routeReason, "valid-judgment", "the derived reason is preserved");
+    assert.equal(outcome.reviewerInvocation, "invoked");
+    assert.equal(outcome.problem, "internal-error");
+    assert.notEqual(outcome.exitCode, 0, "an unpersisted, unverified approval is not actionable");
+    assert.equal(outcome.receipt, undefined, "no receipt was constructed");
+    assert.equal(outcome.receiptPath, undefined);
+    assert.equal(outcome.receiptPersistence, undefined);
+    assert.deepEqual(receiptFiles(outcome), [], "no receipt on disk");
+    assert.ok(outcome.packetPath !== undefined && existsSync(outcome.packetPath), "the persisted packet is still reported");
+  },
+
   // Compatibility: verify is unchanged, so every frozen receipt, including
   // the prompt-unavailable skip receipt, still verifies.
   "Frozen receipts still verify": () => {
@@ -300,6 +328,24 @@ function observeThenThrow(): SnapshotReaderPort["observeWorkspace"] {
     calls += 1;
     if (calls > 1) throw new Error("exit observation exploded");
     return real.observeWorkspace(dir);
+  };
+}
+
+function approvingJudgment(request: CriticRequest): unknown {
+  const packet = JSON.parse(readFileSync(request.packetPath, "utf8")) as { packetSha256: string };
+  return {
+    packageType: "torture-judgment",
+    version: "1.0",
+    packetSha256: packet.packetSha256,
+    status: "APPROVED",
+    findings: [],
+    evidenceChecked: [{ label: "cat a.txt", result: "PASS", notes: "exit 0" }],
+    unsupportedOrAmbiguousClaims: [],
+    obligationVerdicts: [
+      { obligation: "criterion", index: 0, result: "PASS", evidence: "diff changes a.txt to two" },
+      { obligation: "claim", index: 0, result: "PASS", evidence: "diff changes a.txt" }
+    ],
+    criticRouting: { returnTo: "Landing", reason: "no material findings" }
   };
 }
 
