@@ -7,7 +7,7 @@
 // emitted dist/ layout (src/run.ts resolves all three via ../ from its own
 // module URL).
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -224,8 +224,28 @@ try {
   const packet = JSON.parse(readFileSync(outcome.packetPath as string, "utf8")) as { packetSha256?: string; packageType?: string };
   assert.equal(typeof packet.packetSha256, "string", "written packet must be readable and bound");
   assert.equal(packet.packageType, "torture-packet", "serialized packet identity must be torture-packet");
+
+  // 7. Without --out the installed bin resolves the durable default root
+  // ($TORTURE_HOME/runs, else ~/.torture/runs), not the consumer's working
+  // directory.
+  const consumerEntries = readdirSync(consumerDir).sort();
+  const tortureHome = path.join(work, "torture-home");
+  const fakeHome = path.join(work, "home");
+  mkdirSync(fakeHome);
+  const defaultRoots: Array<[NodeJS.ProcessEnv, string]> = [
+    [{ ...process.env, TORTURE_HOME: tortureHome }, path.join(tortureHome, "runs")],
+    [{ ...process.env, TORTURE_HOME: "", HOME: fakeHome, USERPROFILE: fakeHome }, path.join(fakeHome, ".torture", "runs")]
+  ];
+  for (const [env, expectedRoot] of defaultRoots) {
+    const defaulted = runCommand(installedBin, ["run", "--intent", intentPath, "--prepare-only"], { cwd: consumerDir, env });
+    assert.equal(defaulted.status, 0, `installed default-root prepare-only failed: ${defaulted.stdout}${defaulted.stderr}`);
+    const defaultedOutcome = JSON.parse(defaulted.stdout) as { packetPath?: string };
+    assert.equal(path.dirname(path.dirname(defaultedOutcome.packetPath as string)), expectedRoot, "installed default artifact root must not depend on the working directory");
+    assert.ok(existsSync(defaultedOutcome.packetPath as string), "installed default-root packet must exist");
+  }
+  assert.deepEqual(readdirSync(consumerDir).sort(), consumerEntries, "installed run without --out must not write to the working directory");
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
 
-console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, prepare-only asset resolution)");
+console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, prepare-only asset resolution, default artifact root)");

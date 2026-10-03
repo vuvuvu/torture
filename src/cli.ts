@@ -14,14 +14,19 @@ usage:
 run options:
   --reviewer <name>       reviewer runtime to use (codex, claude); default: auto-resolve
   --prepare-only          stop after writing packet.json; no kernel critic call
-  --out <dir>             base directory for run artifacts (default: torture-runs)
+  --out <dir>             base directory for run artifacts
+                          (default: $TORTURE_HOME/runs, else ~/.torture/runs)
   --max-packet-bytes <n>  packet byte budget (default: 180000, env TORTURE_MAX_PACKET_BYTES)
   --reviewer-timeout-ms <n>  critic call timeout (default: 1800000, env TORTURE_REVIEWER_TIMEOUT_MS)
   --help                  show this help
   --version               print the package version
 
 Preparation runs declared checks, which may have their own costs and effects.
-Keep --out outside the prepared review repository.
+Each run writes packet.json and its receipt to one new run directory. The
+default root does not depend on the working directory. Packets contain
+source, diffs and check output; run directories are retained, owner-only,
+and never pruned by TORTURE. Keep --out outside the source and the prepared
+review repository.
 
 verify re-derives a receipt from its artifacts - packet self-identity, hash
 binding, judgment validity under current rules, and the route - with zero
@@ -32,7 +37,7 @@ The run exit code is normally the route: APPROVED=0 LOOP=20 BLOCKED=21
 ESCALATE=22. An unpersisted completed receipt always exits 21 while preserving
 its review route in the structured receipt value. An operational failure
 (unreadable or invalid intent, invalid budget or timeout configuration,
-kernel version unavailable) is not a route: it reports route null with the
+kernel version unavailable, relative TORTURE_HOME) is not a route: it reports route null with the
 cause in problem and exits 21. An unexpected internal error reports
 problem internal-error and exits 1. reviewerInvocation reports not-invoked,
 invoked or indeterminate on every run result.

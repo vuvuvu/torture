@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { buildRunCommandOutput } from "../src/cli-output.ts";
 import { runCycle, type CycleOptions, type CycleOutcome } from "../src/run.ts";
 import { verifyReceipt } from "../src/verify.ts";
-import { createFsArtifactStore } from "../src/adapters/fs-artifact-store.ts";
+import { createFsArtifactStore, resolveDefaultArtifactRoot } from "../src/adapters/fs-artifact-store.ts";
 import { createGitSnapshotReader } from "../src/adapters/git-snapshot-reader.ts";
 import type { RuntimeResolution } from "../src/adapters/reviewer/resolve.ts";
 import type { CriticJudgment } from "../src/core/types.ts";
@@ -447,6 +447,18 @@ const cases: Record<string, () => void> = {
     assert.equal(second.route, "BLOCKED", JSON.stringify(second));
     assert.equal(second.problem, "packet-exists");
     assert.equal(readFileSync(first.packetPath as string, "utf8"), before, "D8: the first packet is not overwritten");
+  },
+
+  // D9: root resolution. An empty TORTURE_HOME means unset; a home
+  // directory that cannot be determined or is not absolute is refused
+  // rather than silently falling back to the working directory.
+  "D9 default root resolution never falls back to the working directory": () => {
+    const home = path.join(work, "home-d9");
+    assert.deepEqual(resolveDefaultArtifactRoot({ TORTURE_HOME: "" }, () => home), { ok: true, path: path.join(home, ".torture", "runs") });
+    assert.deepEqual(resolveDefaultArtifactRoot({ TORTURE_HOME: path.join(work, "th") }, () => home), { ok: true, path: path.join(work, "th", "runs") });
+    assert.equal(resolveDefaultArtifactRoot({}, () => { throw new Error("no passwd entry"); }).ok, false);
+    assert.equal(resolveDefaultArtifactRoot({}, () => "relative-home").ok, false);
+    assert.equal(resolveDefaultArtifactRoot({ TORTURE_HOME: "." }, () => home).ok, false);
   },
 
   // Compatibility: verify is unchanged, so every frozen receipt, including
