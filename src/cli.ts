@@ -2,7 +2,7 @@
 import path from "node:path";
 import { readJsonFile } from "./adapters/fs-artifact-store.ts";
 import { buildRunCommandOutput } from "./cli-output.ts";
-import { readKernelVersion, runCycle } from "./run.ts";
+import { operationalFailure, readKernelVersion, runCycle } from "./run.ts";
 import { verifyReceipt } from "./verify.ts";
 
 const USAGE = `torture: one bounded review cycle - explicit evidence, one fresh non-editing critic, one decision receipt
@@ -30,7 +30,12 @@ to packet.json beside the receipt.
 
 The run exit code is normally the route: APPROVED=0 LOOP=20 BLOCKED=21
 ESCALATE=22. An unpersisted completed receipt always exits 21 while preserving
-its review route in the structured receipt value.
+its review route in the structured receipt value. An operational failure
+(unreadable or invalid intent, invalid budget or timeout configuration,
+kernel version unavailable) is not a route: it reports route null with the
+cause in problem and exits 21. An unexpected internal error reports
+problem internal-error and exits 1. reviewerInvocation reports not-invoked,
+invoked or indeterminate on every run result.
 The verify exit code is 0 when the receipt re-derives, 21 when it does not.
 `;
 
@@ -118,8 +123,9 @@ if (command === "run") {
   } else {
     const loaded = readJsonFile(flags.intent as string);
     if (!loaded.ok) {
-      printJson({ route: "BLOCKED", exitCode: 21, routeReason: loaded.problem, detail: loaded.detail });
-      process.exitCode = 21;
+      const outcome = operationalFailure({ problem: loaded.problem, detail: loaded.detail });
+      printJson(buildRunCommandOutput(outcome));
+      process.exitCode = outcome.exitCode;
     } else {
       const outcome = runCycle({
         intent: loaded.value,

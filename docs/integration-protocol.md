@@ -265,15 +265,18 @@ The protocol does not claim:
 
 Green CI on the existing test suite demonstrates current implementation
 behaviour. It is **not** evidence of conformance to the requirements above.
-Protocol-conformance tests do not exist yet.
+Protocol-conformance evidence lives only in
+[`tests/protocol-conformance.ts`](../tests/protocol-conformance.ts), and
+each case there names the requirement it proves. It covers only the rows
+narrowed below.
 
 Known non-conformance of the current implementation:
 
 | Gap | Status |
 | --- | --- |
 | Preflight ordering | Some repository-controlled checks execute before failures this protocol requires to be resolved earlier. |
-| Invocation-state reporting | Current outputs do not reliably distinguish every pre-launch, attempted-launch and post-launch failure state. |
-| Operational failure vs route | Some configuration and input failures (for example an unreadable or invalid intent, or an invalid timeout or budget from the environment) are reported with route `BLOCKED` rather than as operational failures distinguishable from a review outcome. |
+| Invocation-state reporting | Narrowed. Every structured `run` result reports `reviewerInvocation` (`not-invoked`, `invoked` or `indeterminate`) at the `runtime.invoke` boundary. Remaining: receipts do not carry it, so a receipt alone cannot distinguish an adapter failure before `runtime.invoke` from a throw inside it; no structured result survives a host or process failure. |
+| Operational failure vs route | Narrowed. An unreadable or invalid intent, an invalid budget or timeout configuration, and an unavailable kernel version report `route: null` as operational failures with no receipt. Remaining: this is a bounded classification, not the final taxonomy; an unadmitted reviewer, an unavailable prompt or schema, and workspace, range and evidence failures still report route `BLOCKED`, and operational failures share exit code 21 with `BLOCKED`. |
 | Preparation interface | Preparation is packaged and directly executable through the bundled script, but there is no supported public TORTURE command or interface for it. |
 | Prepared-subject cleanup | No supported cleanup operation exists for surviving successfully prepared subjects. |
 | Intent placement | Intent outside the subject is caller-enforced; the kernel cannot fully enforce it because it does not know the source-workspace boundary. |

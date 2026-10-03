@@ -11,6 +11,13 @@ The route is derived from execution facts, deterministic validation, required wo
 | `BLOCKED` | `21` | TORTURE could not reach an admissible review decision under the required evidence or execution state. |
 | `ESCALATE` | `22` | A human-owned architecture, policy, safety, or specification decision is required. |
 
+Routes are review outcomes only. An operational failure (an unreadable or invalid intent, an invalid budget or timeout configuration, an unavailable kernel version, or an internal error) is never itself a review route:
+
+- if it occurs before route derivation, `route` is `null`;
+- if it occurs after a review route has already been derived, that `route` and `routeReason` are preserved, but the result remains non-actionable because the required durable receipt was not persisted and verified.
+
+See [calling-torture.md](calling-torture.md#operational-failures-and-invocation-state).
+
 Receipt persistence is a separate operational fact. If a completed receipt cannot be persisted, the receipt's review route is preserved, but the command exits `21` until the same receipt is durably persisted and verifies against its packet.
 
 ## Route derivation

@@ -7,6 +7,7 @@ export function buildRunCommandOutput(outcome: CycleOutcome): Record<string, unk
     prepared: outcome.prepared,
     prepareOnly: outcome.prepareOnly,
     route: outcome.route,
+    reviewerInvocation: outcome.reviewerInvocation,
     exitCode: outcome.exitCode,
     routeReason: outcome.routeReason,
     problem: outcome.problem,

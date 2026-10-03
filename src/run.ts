@@ -75,10 +75,22 @@ export interface CycleOptions {
   kernelVersionReader?: () => string;
 }
 
+// Where the cycle stood relative to the TORTURE invocation boundary,
+// runtime.invoke. `not-invoked`: invoke was never entered. `invoked`: invoke
+// returned a classified result; the external critic did not necessarily
+// start (spawn-failed is invoked). `indeterminate`: invoke was entered but
+// threw before the external execution state could be determined. Only
+// not-invoked may preserve retry authority, under the protocol's same-review
+// conditions; invoked and indeterminate never do.
+export type ReviewerInvocationState = "not-invoked" | "invoked" | "indeterminate";
+
 interface CycleOutcomeFields {
   prepared: boolean;
   prepareOnly: boolean;
+  // null when no review route was derived: prepare-only, or an operational
+  // failure named by `problem`.
   route: Route | null;
+  reviewerInvocation: ReviewerInvocationState;
   exitCode: number;
   routeReason?: string;
   problem?: string;
@@ -147,15 +159,53 @@ function persistReceipt(store: ArtifactStorePort, runDir: string, receipt: Revie
   return { state: "persisted", path: written.path };
 }
 
+// Every BLOCKED stop built here precedes the invocation boundary.
 function blockedOutcome(partial: Partial<CycleOutcomeFields> & { problem?: string; detail?: string }): CycleOutcome {
   return {
     prepared: false,
     prepareOnly: false,
     route: "BLOCKED",
+    reviewerInvocation: "not-invoked",
     exitCode: ROUTE_EXIT_CODES.BLOCKED,
     routeReason: partial.problem ?? "blocked",
     ...partial
   };
+}
+
+// Operational failure: configuration or input the protocol baseline names
+// (unreadable or invalid intent, invalid budget or timeout configuration,
+// kernel version unavailable). It is not a review route, writes no receipt,
+// and keeps the existing exit code. Workspace, range, evidence, admission and
+// contract stops remain BLOCKED routes for now.
+export const OPERATIONAL_FAILURE_EXIT_CODE = ROUTE_EXIT_CODES.BLOCKED;
+
+export function operationalFailure(partial: Partial<CycleOutcomeFields> & { problem: string }): CycleOutcome {
+  return {
+    prepared: false,
+    prepareOnly: false,
+    route: null,
+    reviewerInvocation: "not-invoked",
+    exitCode: OPERATIONAL_FAILURE_EXIT_CODE,
+    ...partial
+  };
+}
+
+// An unexpected exception keeps the exit status an uncaught one had.
+const INTERNAL_ERROR_EXIT_CODE = 1;
+const INTERNAL_ERROR_DETAIL_LIMIT = 200;
+
+// What the cycle has established so far, so a recoverable unexpected
+// exception can still be reported with the invocation state, any packet
+// already persisted, and any review route already derived. A later failure
+// never erases an established route; it stays non-actionable because no
+// receipt was persisted or verified.
+interface CycleProgress {
+  reviewerInvocation: ReviewerInvocationState;
+  prepared: boolean;
+  packetSha256?: string;
+  packetPath?: string;
+  route?: Route;
+  routeReason?: string;
 }
 
 export function readKernelVersion(): string {
@@ -199,7 +249,7 @@ export function policyIdentityFor(invocation: RuntimeInvocation, packetSha256: s
   };
 }
 
-function executeReviewer(runtime: ReviewerRuntimePort, request: CriticRequest, packetSha256: string): {
+function executeReviewer(runtime: ReviewerRuntimePort, request: CriticRequest, packetSha256: string, progress: CycleProgress): {
   invocationFlags: string[];
   policyIdentity: PolicyIdentity | null;
   invocationResult: RuntimeInvocationResult;
@@ -227,11 +277,15 @@ function executeReviewer(runtime: ReviewerRuntimePort, request: CriticRequest, p
   }
 
   let invocationResult: RuntimeInvocationResult;
+  // The invocation boundary: entering invoke makes the state indeterminate
+  // until it returns a classified result.
+  progress.reviewerInvocation = "indeterminate";
   try {
     invocationResult = runtime.invoke(request, invocation);
   } catch (error) {
     return { invocationFlags, policyIdentity, invocationResult: adapterFailure(error), isolation, judgment: null, outputBounded: "", usage: null };
   }
+  progress.reviewerInvocation = "invoked";
   try {
     const extracted = runtime.extractJudgment(invocationResult, request);
     return {
@@ -298,11 +352,35 @@ function isInsideDirectory(candidateDir: string, directory: string): boolean {
 // The single cycle: K1 prepare -> K2 authorize -> K3 one fresh critic ->
 // K4 validate judgment and provenance -> K5 emit one decision receipt.
 export function runCycle(options: CycleOptions): CycleOutcome {
+  const progress: CycleProgress = { reviewerInvocation: "not-invoked", prepared: false };
+  try {
+    return runCycleSteps(options, progress);
+  } catch (error) {
+    // Recoverable unexpected exceptions only: a host or process failure that
+    // prevents this code from running produces no structured result.
+    const message = error instanceof Error ? error.message : String(error);
+    const detail = (message.split("\n")[0] ?? "").slice(0, INTERNAL_ERROR_DETAIL_LIMIT);
+    return {
+      prepared: progress.prepared,
+      prepareOnly: false,
+      route: progress.route ?? null,
+      reviewerInvocation: progress.reviewerInvocation,
+      exitCode: INTERNAL_ERROR_EXIT_CODE,
+      routeReason: progress.routeReason,
+      problem: "internal-error",
+      detail: detail.length > 0 ? detail : undefined,
+      packetSha256: progress.packetSha256,
+      packetPath: progress.packetPath
+    };
+  }
+}
+
+function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOutcome {
   const now = options.now ?? (() => new Date().toISOString());
 
   const intentViolations = validateIntent(options.intent);
   if (intentViolations.length > 0) {
-    return blockedOutcome({ problem: "invalid-intent", violations: intentViolations });
+    return operationalFailure({ problem: "invalid-intent", violations: intentViolations });
   }
   const intent = options.intent as ReviewIntent;
 
@@ -313,7 +391,7 @@ export function runCycle(options: CycleOptions): CycleOutcome {
   try {
     kernelVersion = (options.kernelVersionReader ?? readKernelVersion)();
   } catch {
-    return blockedOutcome({
+    return operationalFailure({
       problem: "kernel-version-unavailable",
       detail: "the kernel cannot determine its own version; receipts must record which kernel produced them"
     });
@@ -365,7 +443,7 @@ export function runCycle(options: CycleOptions): CycleOutcome {
 
   const maxPacketBytes = options.maxPacketBytes ?? resolveMaxPacketBytes();
   if (maxPacketBytes === null) {
-    return blockedOutcome({ problem: "invalid-budget-limit", detail: "TORTURE_MAX_PACKET_BYTES is not a positive integer" });
+    return operationalFailure({ problem: "invalid-budget-limit", detail: "TORTURE_MAX_PACKET_BYTES is not a positive integer" });
   }
   const assembled = assemblePacket({
     subject: {
@@ -429,11 +507,16 @@ export function runCycle(options: CycleOptions): CycleOutcome {
     });
   }
 
+  progress.prepared = true;
+  progress.packetSha256 = packet.packetSha256;
+  progress.packetPath = packetPath;
+
   if (options.prepareOnly === true) {
     return {
       prepared: true,
       prepareOnly: true,
       route: null,
+      reviewerInvocation: "not-invoked",
       exitCode: 0,
       packetSha256: packet.packetSha256,
       packetPath
@@ -460,7 +543,8 @@ export function runCycle(options: CycleOptions): CycleOutcome {
           detail: summarizeProbes(resolution)
         }
       ],
-      packetPath
+      packetPath,
+      progress
     });
   }
   // Admission fails closed before spend: the resolution must carry an
@@ -482,18 +566,16 @@ export function runCycle(options: CycleOptions): CycleOutcome {
             : summarizeProbes(resolution)
         }
       ],
-      packetPath
+      packetPath,
+      progress
     });
   }
   if (reviewerTimeoutMs === null) {
-    return writeBlockedReceipt({
-      packet,
-      runDir,
-      store,
-      now,
-      kernelVersion,
-      routeReason: "invalid-reviewer-timeout",
-      violations: [{ rule: "run.env.reviewerTimeout", detail: "TORTURE_REVIEWER_TIMEOUT_MS is not a positive integer" }],
+    return operationalFailure({
+      prepared: true,
+      problem: "invalid-reviewer-timeout",
+      detail: "TORTURE_REVIEWER_TIMEOUT_MS is not a positive integer",
+      packetSha256: packet.packetSha256,
       packetPath
     });
   }
@@ -515,7 +597,8 @@ export function runCycle(options: CycleOptions): CycleOutcome {
       kernelVersion,
       routeReason: "schema-unavailable",
       violations: [{ rule: "run.schema.unavailable", detail: String((error as Error).message) }],
-      packetPath
+      packetPath,
+      progress
     });
   }
   if (schemaContent.trim().length === 0) {
@@ -527,7 +610,8 @@ export function runCycle(options: CycleOptions): CycleOutcome {
       kernelVersion,
       routeReason: "schema-unavailable",
       violations: [{ rule: "run.schema.unavailable", detail: "judgment schema content is empty; output-shape enforcement cannot be guaranteed" }],
-      packetPath
+      packetPath,
+      progress
     });
   }
   try {
@@ -541,7 +625,8 @@ export function runCycle(options: CycleOptions): CycleOutcome {
       kernelVersion,
       routeReason: "schema-unavailable",
       violations: [{ rule: "run.schema.unavailable", detail: "judgment schema content is not parseable JSON; output-shape enforcement cannot be guaranteed" }],
-      packetPath
+      packetPath,
+      progress
     });
   }
   let criticPrompt: string;
@@ -556,7 +641,8 @@ export function runCycle(options: CycleOptions): CycleOutcome {
       kernelVersion,
       routeReason: "prompt-unavailable",
       violations: [{ rule: "run.prompt.unavailable", detail: String((error as Error).message) }],
-      packetPath
+      packetPath,
+      progress
     });
   }
   const scratchDir = mkdtempSync(path.join(tmpdir(), "torture-review-"));
@@ -578,7 +664,7 @@ export function runCycle(options: CycleOptions): CycleOutcome {
       promptText,
       timeoutMs: reviewerTimeoutMs
     };
-    attempt = executeReviewer(runtime, request, packet.packetSha256);
+    attempt = executeReviewer(runtime, request, packet.packetSha256, progress);
   } finally {
     rmSync(scratchDir, { recursive: true, force: true });
   }
@@ -605,6 +691,8 @@ export function runCycle(options: CycleOptions): CycleOutcome {
     mutationCheck
   });
   const { route, routeReason, exitCode } = derived;
+  progress.route = route;
+  progress.routeReason = routeReason;
 
   const provenance: RuntimeProvenance = {
     runtime: runtime.name,
@@ -649,6 +737,7 @@ export function runCycle(options: CycleOptions): CycleOutcome {
       prepared: true,
       prepareOnly: false,
       route,
+      reviewerInvocation: progress.reviewerInvocation,
       exitCode: RECEIPT_UNPERSISTED_EXIT_CODE,
       routeReason,
       problem: receiptPersistence.problem,
@@ -665,6 +754,7 @@ export function runCycle(options: CycleOptions): CycleOutcome {
     prepared: true,
     prepareOnly: false,
     route,
+    reviewerInvocation: progress.reviewerInvocation,
     exitCode,
     routeReason,
     violations: route === "BLOCKED" && routeReason === "invalid-judgment" ? outcomeViolations : undefined,
@@ -691,7 +781,8 @@ function writeBlockedReceipt({
   kernelVersion,
   routeReason,
   violations,
-  packetPath
+  packetPath,
+  progress
 }: {
   packet: ReviewPacket;
   runDir: string;
@@ -701,6 +792,7 @@ function writeBlockedReceipt({
   routeReason: string;
   violations: Violation[];
   packetPath: string;
+  progress: CycleProgress;
 }): CycleOutcome {
   const createdAt = now();
   const receiptId = sha256Hex(
@@ -721,6 +813,8 @@ function writeBlockedReceipt({
     mutationCheck,
     skipReason: routeReason
   });
+  progress.route = derived.route;
+  progress.routeReason = derived.routeReason;
   const receipt = buildReceipt({
     receiptId,
     createdAt,
@@ -739,6 +833,7 @@ function writeBlockedReceipt({
     prepared: true,
     prepareOnly: false,
     route: derived.route,
+    reviewerInvocation: "not-invoked",
     exitCode: receiptPersistence.state === "persisted" ? derived.exitCode : RECEIPT_UNPERSISTED_EXIT_CODE,
     routeReason: derived.routeReason,
     violations,

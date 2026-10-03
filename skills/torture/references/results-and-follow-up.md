@@ -1,6 +1,10 @@
 # Results and follow-up
 
-Read the structured CLI result, including `route`, `routeReason`, `problem`, `detail`, `violations`, `packetPath`, `receiptPath`, and `receiptPersistence` where present. A nonzero exit or an early failure may still produce useful structured information. Missing or malformed output is an execution problem, never approval.
+Read the structured CLI result, including `route`, `routeReason`, `reviewerInvocation`, `problem`, `detail`, `violations`, `packetPath`, `receiptPath`, and `receiptPersistence` where present. A nonzero exit or an early failure may still produce useful structured information. Missing or malformed output is an execution problem, never approval.
+
+`route: null` without `prepareOnly: true` is an operational failure, not `BLOCKED` and not a review: report `problem` and `detail`, fix the configuration or input, and do not present it as a review outcome. `problem: "internal-error"` (exit 1) is an unexpected kernel failure; if it carries a route, that route was derived but never persisted or verified, so it is not actionable.
+
+`reviewerInvocation` says whether a critic was called: `not-invoked`, `invoked` (the adapter returned a result, even if the process never started), or `indeterminate`. Only `not-invoked` may preserve retry authority, under the protocol's same-review conditions; `invoked` and `indeterminate` never do.
 
 | Route | Exit | Meaning |
 | --- | --- | --- |

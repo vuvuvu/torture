@@ -1,6 +1,6 @@
 ---
 name: torture
-skillVersion: "0.1.3+repair.2"
+skillVersion: "0.1.3+repair.3"
 description: Review current or committed code through an isolated temporary Git candidate, one evidence-bound critic cycle, and a verified receipt. Use when the user asks for a TORTURE review.
 ---
 
@@ -17,7 +17,7 @@ The worker made or handles the change. You are the caller; you may also be the w
 3. Create an isolated temporary review repository with [the bundled preparation script](scripts/prepare-review.mjs). For current changes it clones the source, applies the tracked state, copies non-ignored untracked files, and commits the resulting candidate only in the temporary repository. For a committed candidate it checks out that commit there. Check `prepared` and `omittedEvidence` in the structured result before using the candidate, and copy every `omittedEvidence` entry into the intent verbatim. The caller decides whether a reported exclusion matters to the requested review. Check the result against the requested scope, including any unrelated work swept into a current-state candidate. Do not claim a partial candidate covers more than it does.
 4. Prepare standalone intent using [intent preparation](references/intent-preparation.md): the caller's obligation (mission and criteria, with a truthful `intentSource` and the human's request verbatim as `callerRequest` when you have it) separate from the worker's explicit `workerClaims`. Put intent and output outside the review repository. Declare meaningful checks. The candidate and base in intent must be the script's full commit IDs; `intent.repo` must be its clean review repository.
 5. Invoke one TORTURE cycle with the installed executable. Confirm the executable and reviewer runtime are available; do not silently download or substitute one. Keep the review candidate unchanged. Do not pass your conversation or reasoning to the critic.
-6. Consume the structured result even on a nonzero exit. Verify persisted artifacts with `torture verify` when a receipt exists. Use [results and follow-up](references/results-and-follow-up.md) to report the route, findings or blocker, check outcomes, exact base and candidate, temporary-commit status, omissions, receipt verification, and artifact locations.
+6. Consume the structured result even on a nonzero exit. A `route: null` result that is not prepare-only is an operational failure, not a review. Verify persisted artifacts with `torture verify` when a receipt exists. Use [results and follow-up](references/results-and-follow-up.md) to report the route, findings or blocker, check outcomes, exact base and candidate, temporary-commit status, omissions, receipt verification, and artifact locations.
 
 Preparation failures before critic invocation may be corrected within the same authorized review if the candidate, scope, claims, and reviewer authority remain the same. Once the critic has been invoked, another live call is another review and needs independent authority.
 

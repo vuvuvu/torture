@@ -592,11 +592,19 @@ shape when it persists: a receipt with a null reviewer boundary carrying an
 explicit `skipReason`, a null judgment, `validation.valid: false` with named
 violations, and `mutationCheck` marked `checked: false` with reason
 `review-not-launched`. Refusals *before* the packet exists (invalid
-intent, invalid range, kernel-version loss, and the prepared-workspace
-entry refusals) produce a plain BLOCKED outcome with nothing on disk; a
-persistence failure reports `unpersisted` instead, and an unexpected
-exception can still escape without a stored receipt. The
-family members and their guard sites:
+range and the prepared-workspace entry refusals) produce a plain BLOCKED
+outcome with nothing on disk; a persistence failure reports `unpersisted`
+instead. Configuration and input failures (invalid intent, an invalid budget
+or timeout from the environment, kernel-version loss) are not in this family
+at all: they are operational failures with no receipt. A recoverable
+unexpected exception reports `internal-error`, also an operational failure.
+An operational failure is never itself a review route. Before route
+derivation it reports `route: null`; after a review route has already been
+derived, that `route` and `routeReason` are preserved, but the result stays
+non-actionable because the required durable receipt was not persisted and
+verified. The configuration and input failures above all occur before route
+derivation, so they always report `route: null`. The family members and
+their guard sites:
 
 | routeReason | guarded at | meaning |
 | --- | --- | --- |
@@ -605,7 +613,6 @@ family members and their guard sites:
 | `workspace-observation-unavailable` | entry and exit observation in `src/run.ts` | the workspace could not be observed; at exit this blocks approval and outranks reviewer failure |
 | `artifact-dir-inside-review-workspace` | run-dir containment check in `src/run.ts` | the artifact directory lies inside the review repository (Git-ignored ones included) |
 | `no-admitted-reviewer` | reviewer resolution | no runtime passed probe; no kernel critic was invoked |
-| `invalid-reviewer-timeout` | env validation | timeout env is not a positive integer |
 | `schema-unavailable` | contract guards | judgment schema missing, empty, or unparseable |
 | `prompt-unavailable` | contract guards | critic prompt unreadable |
 | `invalid-judgment` | deterministic validation | the critic answered, but the answer failed validation |
