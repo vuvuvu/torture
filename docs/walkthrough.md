@@ -596,9 +596,15 @@ range and the prepared-workspace entry refusals) produce a plain BLOCKED
 outcome with nothing on disk; a persistence failure reports `unpersisted`
 instead. Configuration and input failures (invalid intent, an invalid budget
 or timeout from the environment, kernel-version loss) are not in this family
-at all: they are operational failures with `route: null` and no receipt, and
-a recoverable unexpected exception reports `internal-error` the same way. The
-family members and their guard sites:
+at all: they are operational failures with no receipt. A recoverable
+unexpected exception reports `internal-error`, also an operational failure.
+An operational failure is never itself a review route. Before route
+derivation it reports `route: null`; after a review route has already been
+derived, that `route` and `routeReason` are preserved, but the result stays
+non-actionable because the required durable receipt was not persisted and
+verified. The configuration and input failures above all occur before route
+derivation, so they always report `route: null`. The family members and
+their guard sites:
 
 | routeReason | guarded at | meaning |
 | --- | --- | --- |
