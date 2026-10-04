@@ -10,10 +10,14 @@
 // disposal of the subject and of internal scratch state. The P cases cover
 // preflight ordering: failures knowable before repository-controlled checks
 // are found before those checks execute, proved with a marker check rather
-// than by the returned values alone.
+// than by the returned values alone. The S cases cover the supported
+// preparation interface: a public command, backed by importable logic, that
+// establishes the prepared review subject (lifecycle stage 2) with a
+// positive ownership record, never fabricates a review route, and reports
+// expected and unexpected preparation failures as structured results.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -158,6 +162,41 @@ function runCli(args: string[], env: NodeJS.ProcessEnv = process.env, cwd: strin
 interface Marked {
   intent: typeof intent;
   marker: string;
+}
+
+const packageVersion = (JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version: string }).version;
+const prepareScript = path.join(root, "skills", "torture", "scripts", "prepare-review.mjs");
+
+// The preparation module is loaded by name so that, before it exists, only
+// the S cases that need it fail rather than the whole file.
+interface PrepareModule {
+  prepareSubject(request: { source: string; base: string; candidate?: string; current?: boolean; tempParent?: string },
+    dependencies?: { runGit?: (cwd: string, args: string[], input?: Buffer) => Buffer }): { exitCode: number; result: Record<string, unknown> };
+  runGit(cwd: string, args: string[], input?: Buffer): Buffer;
+}
+const prepareModuleUrl = new URL("../src/prepare-subject.ts", import.meta.url).href;
+const prepareModule = (await import(prepareModuleUrl).catch(() => null)) as PrepareModule | null;
+
+// Preparation results are not run results, so they stay out of the
+// reviewerInvocation sweep.
+function runPrepare(args: string[], options: { script?: boolean } = {}): { status: number | null; json: Record<string, unknown> | null; stderr: string } {
+  const result = spawnSync(process.execPath, [options.script ? prepareScript : cli, ...args], { cwd: work, encoding: "utf8" });
+  let json: Record<string, unknown> | null = null;
+  try {
+    json = JSON.parse(result.stdout) as Record<string, unknown>;
+  } catch {
+    json = null;
+  }
+  return { status: result.status, json, stderr: result.stderr };
+}
+
+function sourceState(dir: string): unknown {
+  return {
+    head: git(dir, ["rev-parse", "HEAD"]),
+    branch: git(dir, ["symbolic-ref", "-q", "HEAD"]),
+    status: git(dir, ["status", "--porcelain", "--untracked-files=all", "--ignored"]),
+    index: readFileSync(path.join(dir, ".git", "index")).toString("base64")
+  };
 }
 
 function marked(label: string, subject: { dir: string; base: string; candidate: string } = repo, extraCommand = ""): Marked {
@@ -753,6 +792,218 @@ const cases: Record<string, () => void> = {
     const prepared = cycle({ intent: { ...readable.intent, supportingFiles: [{ path: "a.txt" }] }, prepareOnly: true });
     assert.equal(prepared.prepared, true, JSON.stringify(prepared));
     assert.equal(existsSync(readable.marker), true, "P10: checks run when supporting content resolves");
+  },
+
+  // S1, lifecycle stage 2: preparation is reachable through a supported
+  // public command, not only a bundled script, and its structured result
+  // names the preparation, the kernel, the source and prepared-subject
+  // paths and the Git identities. Preparation is not a review: no route.
+  "S1 prepare-subject is a public command with an identified structured result": () => {
+    const source = buildRepo();
+    const parent = mkdtempSync(path.join(work, "s1-parent-"));
+    const { status, json } = runPrepare(["prepare-subject", "--source", source.dir, "--base", source.base, "--candidate", source.candidate, "--temp-parent", parent]);
+    assert.equal(status, 0, JSON.stringify(json));
+    assert.ok(json, "S1: prepare-subject prints a structured result");
+    assert.equal(json.prepared, true);
+    assert.equal(json.exitCode, 0);
+    assert.equal(json.kernelVersion, packageVersion, "S1: the result names the kernel that prepared the subject");
+    assert.equal(typeof json.preparationId, "string");
+    assert.ok((json.preparationId as string).length > 0);
+    assert.equal(json.source, realpathSync(source.dir));
+    assert.ok(isWithin(json.temp as string, realpathSync(parent)), "S1: the prepared subject is under the temporary parent");
+    assert.ok(isWithin(json.repo as string, json.temp as string), "S1: the prepared repository is inside the prepared subject");
+    assert.ok(!isWithin(json.repo as string, source.dir), "S1: the prepared subject is outside the source");
+    assert.equal(json.base, source.base);
+    assert.equal(json.originalCandidate, source.candidate);
+    assert.equal(json.candidate, source.candidate);
+    assert.equal(json.candidateTree, git(source.dir, ["rev-parse", `${source.candidate}^{tree}`]));
+    assert.equal(json.sourceHead, git(source.dir, ["rev-parse", "HEAD"]));
+    assert.equal(json.temporaryCommit, false);
+    assert.equal(git(json.repo as string, ["rev-parse", "HEAD"]), source.candidate);
+    assert.equal(git(json.repo as string, ["status", "--porcelain", "--untracked-files=all"]), "");
+    for (const key of ["route", "routeReason", "reviewerInvocation"]) {
+      assert.equal(key in json, false, `S1: preparation reports no ${key}`);
+    }
+  },
+
+  // S2, I11: the prepared subject carries a positive ownership record, so a
+  // later cleanup never has to infer ownership from a name, a path shape or
+  // a location. The record sits beside the prepared repository, never in
+  // it, and each preparation gets its own identity and token.
+  "S2 the prepared subject carries a positive ownership record": () => {
+    const source = buildRepo();
+    const parent = mkdtempSync(path.join(work, "s2-parent-"));
+    const args = ["prepare-subject", "--source", source.dir, "--base", source.base, "--candidate", source.candidate, "--temp-parent", parent];
+    const first = runPrepare(args).json;
+    const second = runPrepare(args).json;
+    assert.ok(first && second);
+    const ownership = first.ownership as { marker?: string; token?: string; root?: string } | undefined;
+    assert.ok(ownership, "S2: a prepared result carries an ownership record");
+    assert.equal(ownership.root, first.temp, "S2: the record names the owned subject root");
+    assert.match(ownership.token ?? "", /^[0-9a-f]{64}$/, "S2: the token is 256 random bits");
+    assert.ok(typeof ownership.marker === "string" && existsSync(ownership.marker), "S2: the marker exists on disk");
+    assert.ok(isWithin(ownership.marker, first.temp as string), "S2: the marker is inside the prepared subject root");
+    assert.ok(!isWithin(ownership.marker, first.repo as string), "S2: the marker is not in the prepared repository");
+    const marker = JSON.parse(readFileSync(ownership.marker, "utf8")) as Record<string, unknown>;
+    assert.equal(marker.token, ownership.token);
+    assert.equal(marker.preparationId, first.preparationId);
+    assert.equal(marker.root, first.temp);
+    assert.equal(marker.source, first.source);
+    assert.equal(marker.kernelVersion, packageVersion);
+    if (posixModes) assert.equal(mode(ownership.marker) & 0o077, 0, "S2: the marker is owner-only");
+    const secondOwnership = second.ownership as { token?: string };
+    assert.notEqual(second.preparationId, first.preparationId, "S2: each preparation has its own identity");
+    assert.notEqual(secondOwnership.token, ownership.token, "S2: each preparation has its own token");
+    assert.equal(git(first.repo as string, ["status", "--porcelain", "--untracked-files=all", "--ignored"]), "", "S2: the record does not dirty the prepared repository");
+  },
+
+  // S3, I1: preparing current work through the public command leaves the
+  // source branch, index, HEAD and working files untouched.
+  "S3 current-state preparation leaves the source untouched": () => {
+    const source = buildRepo();
+    writeFileSync(path.join(source.dir, "a.txt"), "three\n");
+    writeFileSync(path.join(source.dir, "new.txt"), "untracked\n");
+    const before = sourceState(source.dir);
+    const { status, json } = runPrepare(["prepare-subject", "--source", source.dir, "--base", source.base, "--current", "--temp-parent", mkdtempSync(path.join(work, "s3-parent-"))]);
+    assert.equal(status, 0, JSON.stringify(json));
+    assert.ok(json);
+    assert.equal(json.prepared, true);
+    assert.equal(json.temporaryCommit, true);
+    assert.deepEqual(json.includedUntracked, ["new.txt"]);
+    assert.equal(readFileSync(path.join(json.repo as string, "a.txt"), "utf8"), "three\n");
+    assert.deepEqual(sourceState(source.dir), before, "S3: the source is untouched");
+  },
+
+  // S4: when the only current change is dirty submodule state that the
+  // superproject candidate cannot carry, preparation is a successful no-op:
+  // prepared false, exit 0, the omission disclosed, and no subject left.
+  "S4 no reviewable superproject change is a successful prepared:false no-op": () => {
+    const sub = buildRepo();
+    const superRepo = mkdtempSync(path.join(work, "s4-super-"));
+    git(superRepo, ["init", "-q"]);
+    writeFileSync(path.join(superRepo, "ordinary.txt"), "ordinary\n");
+    git(superRepo, ["add", "ordinary.txt"]);
+    git(superRepo, ["-c", "protocol.file.allow=always", "submodule", "add", "-q", sub.dir, "sub"]);
+    git(superRepo, ["-c", "user.email=t@conformance", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "super"]);
+    const superBase = git(superRepo, ["rev-parse", "HEAD"]);
+    writeFileSync(path.join(superRepo, "sub", "nested.txt"), "dirty nested\n");
+    const parent = mkdtempSync(path.join(work, "s4-parent-"));
+    const before = sourceState(superRepo);
+    const { status, json } = runPrepare(["prepare-subject", "--source", superRepo, "--base", superBase, "--current", "--temp-parent", parent]);
+    assert.equal(status, 0, JSON.stringify(json));
+    assert.ok(json);
+    assert.equal(json.prepared, false);
+    assert.equal(json.problem, "no-reviewable-superproject-change");
+    assert.equal(json.exitCode, 0);
+    assert.equal(json.kernelVersion, packageVersion);
+    assert.equal(typeof json.preparationId, "string");
+    assert.deepEqual(json.omittedEvidence, ['dirty working state in submodule "sub" is excluded from the superproject candidate']);
+    for (const key of ["repo", "temp", "candidate", "ownership", "route"]) {
+      assert.equal(key in json, false, `S4: a no-op reports no ${key}`);
+    }
+    assert.deepEqual(readdirSync(parent), [], "S4: no prepared subject survives a no-op");
+    assert.deepEqual(sourceState(superRepo), before, "S4: the source is untouched");
+  },
+
+  // S5, operational failure vs route: an expected preparation failure is a
+  // structured operational failure (exit 21), never a stack trace and never
+  // a review route, and it leaves neither a subject nor a source change.
+  "S5 expected preparation failures are structured operational failures": () => {
+    const source = buildRepo();
+    const notRepo = mkdtempSync(path.join(work, "s5-not-repo-"));
+    mkdirSync(path.join(source.dir, "nested"));
+    const before = sourceState(source.dir);
+    const valid = (extra: string[] = []) => ["--source", source.dir, "--base", source.base, "--candidate", source.candidate, ...extra];
+    const failures: Array<[string, string[]]> = [
+      ["source-unavailable", ["--source", path.join(work, "s5-missing"), "--base", "HEAD", "--current"]],
+      ["source-not-repository", ["--source", notRepo, "--base", "HEAD", "--current"]],
+      ["source-not-repository-root", ["--source", path.join(source.dir, "nested"), "--base", source.base, "--current"]],
+      ["invalid-base", ["--source", source.dir, "--base", "no-such-base", "--current"]],
+      ["invalid-candidate", ["--source", source.dir, "--base", source.base, "--candidate", "no-such-candidate"]],
+      ["invalid-range", ["--source", source.dir, "--base", source.candidate, "--candidate", source.base]],
+      ["temp-parent-inside-source", valid(["--temp-parent", path.join(source.dir, "nested")])],
+      ["invalid-temp-parent", valid(["--temp-parent", path.join(work, "s5-no-such-parent")])],
+      ["no-reviewable-change", ["--source", source.dir, "--base", source.base, "--current"]]
+    ];
+    for (const [problem, args] of failures) {
+      const parent = mkdtempSync(path.join(work, "s5-parent-"));
+      const withParent = args.includes("--temp-parent") ? args : [...args, "--temp-parent", parent];
+      const { status, json, stderr } = runPrepare(["prepare-subject", ...withParent]);
+      assert.equal(status, 21, `S5 ${problem}: exit 21 (${JSON.stringify(json)} ${stderr})`);
+      assert.ok(json, `S5 ${problem}: a structured result`);
+      assert.equal(json.prepared, false, `S5 ${problem}`);
+      assert.equal(json.problem, problem, `S5 ${problem}: ${JSON.stringify(json)}`);
+      assert.equal(json.exitCode, 21, `S5 ${problem}`);
+      assert.equal(typeof json.detail, "string", `S5 ${problem}: detail`);
+      assert.equal("route" in json, false, `S5 ${problem}: no route`);
+      assert.doesNotMatch(stderr, /^\s+at /m, `S5 ${problem}: no stack trace`);
+      assert.deepEqual(readdirSync(parent), [], `S5 ${problem}: no prepared subject survives`);
+    }
+    assert.deepEqual(sourceState(source.dir), before, "S5: the source is untouched");
+  },
+
+  // S6: usage errors are distinguishable from operational failures.
+  "S6 usage errors exit 64": () => {
+    const source = buildRepo();
+    for (const args of [
+      [],
+      ["--source", source.dir],
+      ["--source", source.dir, "--base", source.base],
+      ["--source", source.dir, "--base", source.base, "--candidate", source.candidate, "--current"],
+      ["--source", source.dir, "--base", source.base, "--current", "--bogus"],
+      ["--source", source.dir, "--base", source.base, "--candidate"],
+      ["--source", source.dir, "--source", source.dir, "--base", source.base, "--current"]
+    ]) {
+      const { status, stderr } = runPrepare(["prepare-subject", ...args]);
+      assert.equal(status, 64, `S6 ${args.join(" ")}: exit 64`);
+      assert.match(stderr, /prepare-subject/, "S6: usage names the command");
+    }
+  },
+
+  // S7: preparation logic is importable, and an unexpected failure is a
+  // bounded internal-error result (exit 1) that leaves no subject behind.
+  "S7 unexpected preparation failures are internal-error and leave no subject": () => {
+    assert.ok(prepareModule, "S7: the preparation logic is importable from src/prepare-subject.ts");
+    const source = buildRepo();
+    const parent = mkdtempSync(path.join(work, "s7-parent-"));
+    const before = sourceState(source.dir);
+    const outcome = prepareModule.prepareSubject(
+      { source: source.dir, base: source.base, candidate: source.candidate, tempParent: parent },
+      { runGit: (cwd, args, input) => {
+        if (args[0] === "checkout") throw new Error("checkout exploded");
+        return prepareModule.runGit(cwd, args, input);
+      } }
+    );
+    assert.equal(outcome.exitCode, 1);
+    assert.equal(outcome.result.prepared, false);
+    assert.equal(outcome.result.problem, "internal-error");
+    assert.match(String(outcome.result.detail), /checkout exploded/);
+    assert.equal("route" in outcome.result, false);
+    assert.deepEqual(readdirSync(parent), [], "S7: no prepared subject survives");
+    assert.deepEqual(sourceState(source.dir), before, "S7: the source is untouched");
+    const ok = prepareModule.prepareSubject({ source: source.dir, base: source.base, candidate: source.candidate, tempParent: parent });
+    assert.equal(ok.exitCode, 0);
+    assert.equal(ok.result.prepared, true);
+  },
+
+  // S8: the bundled skill script stays as a thin wrapper over the public
+  // command: same result, same exit codes.
+  "S8 the bundled skill script is a thin wrapper over prepare-subject": () => {
+    const source = buildRepo();
+    const parent = mkdtempSync(path.join(work, "s8-parent-"));
+    const args = ["--source", source.dir, "--base", source.base, "--candidate", source.candidate, "--temp-parent", parent];
+    const viaCommand = runPrepare(["prepare-subject", ...args]);
+    const viaScript = runPrepare(args, { script: true });
+    assert.equal(viaScript.status, 0, viaScript.stderr);
+    assert.ok(viaCommand.json && viaScript.json);
+    assert.deepEqual(Object.keys(viaScript.json).sort(), Object.keys(viaCommand.json).sort(), "S8: the same result fields");
+    assert.equal(viaScript.json.kernelVersion, packageVersion);
+    assert.equal(viaScript.json.candidateTree, viaCommand.json.candidateTree);
+    const notRepo = mkdtempSync(path.join(work, "s8-not-repo-"));
+    const failed = runPrepare(["--source", notRepo, "--base", "HEAD", "--current"], { script: true });
+    assert.equal(failed.status, 21);
+    assert.equal(failed.json?.problem, "source-not-repository");
+    assert.equal(runPrepare(["--source", source.dir], { script: true }).status, 64);
   },
 
   // Compatibility: verify is unchanged, so every frozen receipt, including

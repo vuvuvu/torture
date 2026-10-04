@@ -2,7 +2,7 @@
 
 TORTURE implements one bounded review cycle for one Git change, one mission, and one evidence set.
 
-The public product includes the bundled `skills/torture` directory. In normal use a coding agent follows that skill to prepare an isolated temporary review repository, then invokes the CLI. The source workspace may contain uncommitted work. The kernel observes the clean review repository, not the user's active source worktree.
+The public product includes the bundled `skills/torture` directory. In normal use a coding agent follows that skill to prepare an isolated temporary review repository with `torture prepare-subject`, then invokes the CLI to review it. The source workspace may contain uncommitted work. The kernel observes the clean review repository, not the user's active source worktree.
 
 The kernel design separates three different jobs:
 
@@ -127,12 +127,15 @@ It does not repair a failed candidate and it does not automatically start anothe
 
 ## CLI
 
-`src/cli.ts` exposes two public operations:
+`src/cli.ts` exposes three public operations:
 
 ```text
+torture prepare-subject
 torture run
 torture verify
 ```
+
+`prepare-subject` creates the disposable review repository outside the source, with a positive ownership record. Its logic is `src/prepare-subject.ts`, which the bundled skill script also runs. It is not part of the review cycle: it derives no route and the kernel does not read its result.
 
 `run` executes or prepares one review cycle.
 
@@ -209,6 +212,7 @@ src/ports/                  kernel-owned interfaces
 src/adapters/               Git, reviewer, check, and storage adapters
 src/run.ts                  one-cycle composition
 src/verify.ts               zero-model receipt verification
+src/prepare-subject.ts      review-subject preparation
 src/cli.ts                  CLI
 
 schemas/                    machine-readable public contracts

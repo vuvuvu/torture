@@ -1,6 +1,6 @@
 # Low-level CLI and kernel integration contract
 
-This page is for harness authors and programmatic callers. The bundled [TORTURE skill](../skills/torture/SKILL.md) is the normal human-facing workflow. The CLI runs one bounded review cycle; it does not prepare the subject or decide what happens afterward.
+This page is for harness authors and programmatic callers. The bundled [TORTURE skill](../skills/torture/SKILL.md) is the normal human-facing workflow. The CLI prepares the review subject (`prepare-subject`) and runs one bounded review cycle (`run`); it does not decide what happens afterward.
 
 ## Prepared review repository
 
@@ -9,6 +9,28 @@ The kernel requires the Git repository supplied in `intent.repo` to be clean and
 This requirement applies to the **review workspace**. It does not mean the user's active **source workspace** must be clean or committed. Normal skill use satisfies it by preparing an isolated temporary Git repository, including an ephemeral candidate commit there for current uncommitted work. The source workspace stays untouched.
 
 Choose `base` as an actual ancestor that represents the requested comparison. Do not assume `HEAD~1`. The base and candidate must be full commit IDs, and the candidate must change the base.
+
+### Preparing the subject
+
+`torture prepare-subject` creates that review repository:
+
+```sh
+torture prepare-subject --source <repo> --base <commit> (--candidate <commit> | --current) [--temp-parent <dir>]
+```
+
+This is lifecycle stage 2 only: it reads no intent, runs no declared checks, invokes no critic and derives no route. `torture run --prepare-only` is a different operation on an existing subject: it captures evidence, runs the declared checks and builds and persists the packet without a critic.
+
+`--source` must be the source repository root. `--candidate` checks out an existing commit; `--current` reproduces the source's current tracked state and non-ignored untracked files and commits it as a temporary candidate in the review repository only. The subject is created under the OS temporary directory, or under `--temp-parent`, which must exist and lie outside the source. The source branch, index, HEAD and working files are never changed. The bundled skill script `prepare-review.mjs` is a thin wrapper over this command with the same arguments, result and exit codes.
+
+The result is structured JSON on stdout. Preparation is not a review: it derives no route and invokes no critic.
+
+- **Prepared**, exit `0`: `prepared: true`, `preparationId`, `kernelVersion`, `source`, `sourceHead`, `temp` (the prepared subject) and `repo` (the review repository inside it, for `intent.repo`), `base`, `originalCandidate`, `candidate`, `candidateTree`, `temporaryCommit`, `includedUntracked`, `omittedEvidence`, `ownership` and `exitCode`. Copy every `omittedEvidence` entry into the intent.
+- **Nothing reviewable**, exit `0`: when the only current change is dirty submodule state the superproject candidate cannot carry, `prepared: false`, `problem: "no-reviewable-superproject-change"` and the omission; no subject is kept.
+- **Preparation failure**, exit `21`: `prepared: false`, `problem` and `detail`, with no subject kept. Problems: `source-unavailable`, `source-not-repository`, `source-not-repository-root`, `source-head-unavailable`, `invalid-base`, `invalid-candidate`, `invalid-range` (base not an ancestor of the candidate), `invalid-temp-parent`, `temp-parent-inside-source`, `no-reviewable-change` (`--current` with nothing changed from HEAD), `unrepresentable-source-state`, and `kernel-version-unavailable`.
+- **Internal error**, exit `1`: `problem: "internal-error"` with `detail`, for an unexpected failure such as a failed Git or filesystem operation; no subject is kept.
+- **Usage error**, exit `64`: usage on stderr, no JSON.
+
+`ownership` is `{ marker, token, root }`. Before anything else is written into the subject, preparation creates `root` and writes the marker file `torture-ownership.json` in it, beside `repo`, owner-only, holding the same `token` (256 random bits) with the `preparationId`, `root`, `source`, `kernelVersion` and creation time. Once the marker has been written, it positively identifies `root` as this preparation's subject, so disposal never has to infer ownership from the `torture-review-` name, which the kernel's own scratch directories also use. A process or host failure between creating `root` and writing the marker can leave an unmarked directory; such a leftover is not identifiable as TORTURE-owned and must never be treated as owned because its name or location resembles a prepared subject. The subject belongs to the caller, who disposes of it after verification and handoff; TORTURE has no cleanup command yet. `preparation.json` beside `repo` repeats the result. `run` does not read either file.
 
 ## Intent
 
@@ -55,7 +77,7 @@ Each run writes `packet.json` and, when a receipt is persisted, `receipt-<id>.js
 
 The default does not depend on the working directory, so starting TORTURE inside the source workspace or the prepared review repository does not put artifacts there. A relative `TORTURE_HOME`, or a home directory that cannot be determined, is the operational failure `invalid-artifact-root`; TORTURE never falls back to the working directory. `--out <dir>` remains an explicit override for CI, harnesses and tests, with its existing meaning (a relative `--out` is relative to the working directory); keep it outside both the source and the prepared review repository. Packet and receipt paths in the structured result are the authoritative locations.
 
-The prepared review repository, check extraction directories and critic scratch are disposable and live in OS temporary storage. Run directories are durable and retained: packets contain source, diffs, check output and project information, so TORTURE creates new artifact directories owner-only (`0700`) and writes packets and receipts owner-only (`0600`) where the platform supports it; existing directories keep their permissions. Disposing of the prepared subject never deletes run directories. TORTURE has no listing or pruning command and never deletes run directories itself; removing old ones is the operator's decision.
+The prepared subject, check extraction directories and critic scratch are disposable and live in OS temporary storage. Run directories are durable and retained: packets contain source, diffs, check output and project information, so TORTURE creates new artifact directories owner-only (`0700`) and writes packets and receipts owner-only (`0600`) where the platform supports it; existing directories keep their permissions. Disposing of the prepared subject never deletes run directories. TORTURE has no listing or pruning command and never deletes run directories itself; removing old ones is the operator's decision.
 
 ### Operational failures and invocation state
 
