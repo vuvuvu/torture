@@ -25,7 +25,7 @@ Report from the handoff output, not from your own reading of the run result:
 
 - `lifecycle.state`: `verified`, `unverified` (nothing contradicts it, but a check could not be made, such as no TORTURE preparation result) or `incomplete`, with `lifecycle.reasons`. Exit 21 means incomplete. Do not describe an `unverified` or `incomplete` lifecycle as verified.
 - `review.route`, `routeReason`, `findings` and `blocker`. The route comes from the persisted receipt and is never rewritten by a verification or persistence failure. A verified BLOCKED review is still BLOCKED.
-- `verification.state`: only `verified` makes a persisted review result usable. `packet-only` with `review.occurred: false` is prepare-only, not a review. `packet-only` with `unpersistedReceipt` is a completed review whose receipt was not persisted: report the route separately from the missing durable receipt, and do not buy another critic call.
+- `verification.state`: only `verified` makes a persisted review result usable. `packet-only` with `review.occurred: false` is prepare-only, not a review. `packet-only` with `unpersistedReceipt` is a completed review whose receipt was not persisted (`receiptPersistence` names the storage failure): report the route separately from the missing durable receipt, and do not buy another critic call. `none` with `packetViolations` means a named packet could not be read or does not validate.
 - `invocation.state`, `preparation.continuity`, `runResult.continuity` and `provenance`.
 - `verification.packetPath` and `receiptPath` as the durable artifact locations; they stay in one run directory after the review repository is removed. `remainingState.preparedSubject` is the subject still yours to dispose of.
 
