@@ -7,7 +7,7 @@
 // emitted dist/ layout (src/run.ts resolves all three via ../ from its own
 // module URL).
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -244,8 +244,35 @@ try {
     assert.ok(existsSync(defaultedOutcome.packetPath as string), "installed default-root packet must exist");
   }
   assert.deepEqual(readdirSync(consumerDir).sort(), consumerEntries, "installed run without --out must not write to the working directory");
+
+  // 8. Subject preparation through the installed public command, through
+  // the bundled skill script inside the installed package, and through a
+  // skill directory copied out of the package (the documented install),
+  // which reaches the installed executable on PATH.
+  const prepareParent = path.join(work, "prepare-parent");
+  mkdirSync(prepareParent);
+  const prepareArgs = ["--source", subjectDir, "--base", base, "--candidate", candidate, "--temp-parent", prepareParent];
+  const copiedSkill = path.join(work, "agent-skills", "torture");
+  mkdirSync(path.dirname(copiedSkill));
+  cpSync(path.join(installedPackage, "skills", "torture"), copiedSkill, { recursive: true });
+  const binPath = { ...process.env, PATH: `${path.dirname(installedBin)}${path.delimiter}${process.env.PATH ?? ""}` };
+  const preparations: Array<[string, CommandResult]> = [
+    ["installed prepare-subject", runCommand(installedBin, ["prepare-subject", ...prepareArgs], { cwd: consumerDir })],
+    ["installed skill script", runCommand(process.execPath, [path.join(installedPackage, "skills", "torture", "scripts", "prepare-review.mjs"), ...prepareArgs], { cwd: consumerDir })],
+    ["copied-out skill script", runCommand(process.execPath, [path.join(copiedSkill, "scripts", "prepare-review.mjs"), ...prepareArgs], { cwd: consumerDir, env: binPath })]
+  ];
+  for (const [label, prepared] of preparations) {
+    assert.equal(prepared.status, 0, `${label} failed: ${prepared.stdout}${prepared.stderr}`);
+    const preparation = JSON.parse(prepared.stdout) as { prepared?: boolean; candidate?: string; kernelVersion?: string; ownership?: { marker?: string } };
+    assert.equal(preparation.prepared, true, `${label} must prepare the subject`);
+    assert.equal(preparation.candidate, candidate, `${label} must check out the candidate`);
+    assert.equal(preparation.kernelVersion, expectedVersion, `${label} must name the installed kernel`);
+    assert.ok(existsSync(preparation.ownership?.marker ?? ""), `${label} must write the ownership marker`);
+  }
+  const usage = runCommand(installedBin, ["prepare-subject"], { cwd: consumerDir });
+  assert.equal(usage.status, 64, "installed prepare-subject usage error must exit 64");
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
 
-console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, prepare-only asset resolution, default artifact root)");
+console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, prepare-only asset resolution, default artifact root, prepare-subject via bin, packaged and copied-out skill script)");
