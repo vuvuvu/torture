@@ -48,7 +48,7 @@ flowchart TD
     ADM -- "no" --> B1
     ADM -- "yes" --> CG{"Judgment schema and critic<br/>prompt available?"}
     CG -- "no" --> B1
-    CG -- "yes" --> EV["Evidence capture:<br/>diff, declared checks, supporting files"]
+    CG -- "yes" --> EV["Evidence capture:<br/>diff, supporting files,<br/>then declared checks"]
     PO -- "yes" --> EV
     EV -- "failure" --> B1
     EV -- "ok" --> PA["Packet assembly:<br/>canonical self-hash, byte budget,<br/>self-validation"]
@@ -161,7 +161,9 @@ working tree:
    is refused: there is nothing to review.
 3. **Supporting contents** — each requested file is read with
    `git show <candidate>:<path>`, either whole or as a validated line
-   range, and every embedded content blob is hashed on the spot.
+   range, and every embedded content blob is hashed on the spot. This
+   happens before Stage 3 runs any declared check, so a missing file or an
+   unusable range (`supporting-content`) costs no check.
 
 **Out:** an evidence set (diff, diffStat, changedFiles, check evidence,
 supporting contents with content hashes) — or a problem label that ends
