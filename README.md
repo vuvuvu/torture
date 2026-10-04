@@ -80,7 +80,7 @@ The skill identifies the requested source state and creates a disposable review 
 
 The kernel requires the repository named by `intent.repo` to be Git-clean and checked out at the exact candidate. That requirement applies to the **review repository**, not your active source worktree. It captures the base-to-candidate Git evidence, runs declared checks on a clean extraction, builds and binds the packet, invokes one fresh non-editing critic, validates the structured judgment, derives the route, and writes a receipt. Receipt verification checks recorded artifact consistency; it does not prove software correctness.
 
-The `torture` CLI is the low-level integration mechanism for harness authors and programmatic callers: `torture prepare-subject` prepares the review subject and `torture run` reviews it. See the [CLI integration contract](docs/calling-torture.md) for `intent.json`, invocation, and artifact details. The [integration protocol](docs/integration-protocol.md) states what every integration must preserve, from preparation to cleanup.
+The `torture` CLI is the low-level integration mechanism for harness authors and programmatic callers: `torture prepare-subject` prepares the review subject, `torture run` reviews it, and `torture handoff` assembles the verified lifecycle handoff. See the [CLI integration contract](docs/calling-torture.md) for `intent.json`, invocation, and artifact details. The [integration protocol](docs/integration-protocol.md) states what every integration must preserve, from preparation to cleanup.
 
 ## Documentation
 

@@ -1,6 +1,6 @@
 # Low-level CLI and kernel integration contract
 
-This page is for harness authors and programmatic callers. The bundled [TORTURE skill](../skills/torture/SKILL.md) is the normal human-facing workflow. The CLI prepares the review subject (`prepare-subject`) and runs one bounded review cycle (`run`); it does not decide what happens afterward.
+This page is for harness authors and programmatic callers. The bundled [TORTURE skill](../skills/torture/SKILL.md) is the normal human-facing workflow. The CLI prepares the review subject (`prepare-subject`), runs one bounded review cycle (`run`), verifies its artifacts (`verify`) and assembles the lifecycle handoff (`handoff`); it does not decide what happens afterward.
 
 ## Prepared review repository
 
@@ -30,7 +30,7 @@ The result is structured JSON on stdout. Preparation is not a review: it derives
 - **Internal error**, exit `1`: `problem: "internal-error"` with `detail`, for an unexpected failure such as a failed Git or filesystem operation; no subject is kept.
 - **Usage error**, exit `64`: usage on stderr, no JSON.
 
-`ownership` is `{ marker, token, root }`. Before anything else is written into the subject, preparation creates `root` and writes the marker file `torture-ownership.json` in it, beside `repo`, owner-only, holding the same `token` (256 random bits) with the `preparationId`, `root`, `source`, `kernelVersion` and creation time. Once the marker has been written, it positively identifies `root` as this preparation's subject, so disposal never has to infer ownership from the `torture-review-` name, which the kernel's own scratch directories also use. A process or host failure between creating `root` and writing the marker can leave an unmarked directory; such a leftover is not identifiable as TORTURE-owned and must never be treated as owned because its name or location resembles a prepared subject. The subject belongs to the caller, who disposes of it after verification and handoff; TORTURE has no cleanup command yet. `preparation.json` beside `repo` repeats the result. `run` does not read either file.
+`ownership` is `{ marker, token, root }`. Before anything else is written into the subject, preparation creates `root` and writes the marker file `torture-ownership.json` in it, beside `repo`, owner-only, holding the same `token` (256 random bits) with the `preparationId`, `root`, `source`, `kernelVersion` and creation time. Once the marker has been written, it positively identifies `root` as this preparation's subject, so disposal never has to infer ownership from the `torture-review-` name, which the kernel's own scratch directories also use. A process or host failure between creating `root` and writing the marker can leave an unmarked directory; such a leftover is not identifiable as TORTURE-owned and must never be treated as owned because its name or location resembles a prepared subject. The subject belongs to the caller, who disposes of it after verification and handoff (`torture handoff` reports it under `remainingState`); TORTURE has no cleanup command yet. `preparation.json` beside `repo` repeats the result. `run` does not read either file.
 
 ## Intent
 
@@ -111,3 +111,37 @@ torture verify --receipt /absolute/path/to/receipt-ID.json
 ```
 
 Verification checks artifact consistency, not semantic correctness. A changed candidate or materially changed intent needs a new review. Repair, another reviewer call, merge, and deployment require independent authority.
+
+## Handoff
+
+`torture handoff` assembles one lifecycle handoff from what the caller kept: the `prepare-subject` result, the caller's scope-gate disposition, the `run` result, and the persisted packet and receipt. It verifies the receipt itself, so a separate `verify` is not needed first.
+
+```sh
+torture handoff --scope <accepted|claims-narrowed|rejected|not-reached> \
+  [--preparation prepare-subject-result.json] [--run-result run-result.json] \
+  [--packet packet.json] [--receipt receipt-ID.json]
+```
+
+- `--scope` is required and is the caller's declaration, recorded as such: `accepted`, `claims-narrowed` (worker claims or claimed coverage narrowed to the evidence), `rejected`, or `not-reached` when the lifecycle stopped before a scope existed, such as a preparation failure.
+- `--preparation` is the JSON `prepare-subject` printed. Omit it when an equivalent preparation mechanism was used.
+- `--run-result` is the JSON `run` printed. Without it, invocation state is unavailable; the handoff never reconstructs it.
+- The packet and receipt default to the run result's `packetPath` and `receiptPath`, and the packet to `packet.json` beside the receipt.
+
+The handoff is a command result on stdout. It writes nothing, invokes no critic, and is not a durable artifact. It reports each dimension separately:
+
+| Field | Meaning |
+| --- | --- |
+| `preparation.continuity` | `verified`: the preparation's base, candidate, candidate tree and repository match the persisted packet, and every `omittedEvidence` entry appears in the packet's `omittedEvidence` exactly. `not-checked`: no preparation result (`notCheckedReason: "no-preparation-result"`) or no reviewed packet (`"no-reviewed-subject"`). `failed`: a mismatch, named in `violations`. Ignored files are not enumerated, so continuity covers only omissions preparation reports. |
+| `preparation.subjectRecord` | While the prepared subject exists, the supplied result must match its `torture-ownership.json` and `preparation.json` (`matched`, else `mismatch`). After the subject is removed it is `absent`: not a failure, but no longer evidence. |
+| `verification.state` | `none` (no packet), `packet-only` (a packet but no persisted receipt), `receipt-unverified` (a receipt or its packet could not be read, so the verifier did not run), `verification-failed`, `verified`. |
+| `receiptPersistence` | `atRun` is what the run recorded (`persisted`, `unpersisted`, `no-receipt`). It is history and is never rewritten. A receipt the run returned unpersisted and the caller persisted later is accepted only if it canonically equals the returned value (`persistedLater: true`). |
+| `review` | `route` and `routeReason` come from the persisted receipt, verbatim (`routeSource: "receipt"`), else from the run result (`"run-result"`). Verification failure never rewrites them. `occurred` is true when a live run produced a review route, false for prepare-only or a `route: null` operational failure, and null when no run result or receipt says. It does not mean a critic was invoked. |
+| `runResult.continuity` | `consistent`, `failed` (the run result disagrees with the artifacts: another attempt's paths, packet hash, receipt value or route), or `unavailable`. A disagreement never changes the receipt's route. |
+| `invocation.state` | The run result's `reviewerInvocation` when the run result is consistent, else `unavailable`. |
+| `provenance` | Preparation and review kernel versions (a difference is reported, not failed), reviewer runtime, isolation contract and policy identity from the receipt. |
+| `remainingState.preparedSubject` | The prepared subject root, whether it still exists, and its ownership record, for disposal. |
+| `authority` | Always: nothing granted; no authority to repair, replay, re-review, commit source changes, merge, deploy or continue the workflow. |
+
+`lifecycle.state` summarises without replacing them. `verified` needs preparation continuity `verified` with `subjectRecord: "matched"`, scope `accepted` or `claims-narrowed`, verification `verified` and a consistent run result. `unverified` means nothing contradicts the lifecycle but a check could not be made: no TORTURE preparation result, or its subject record is gone. Anything else is `incomplete`, and `lifecycle.reasons` names every shortfall. A verified lifecycle with route `BLOCKED` is a verified BLOCKED review: lifecycle state is about consistency, not the outcome, and never about authority. There is no `actionable` flag.
+
+Exit `0`: verified or unverified. Exit `21`: incomplete. Exit `64`: usage. Exit `1`: an unexpected internal error.
