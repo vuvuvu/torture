@@ -35,24 +35,28 @@ Orientation facts that shape everything below:
 
 ```mermaid
 flowchart TD
-    CLI["CLI entry<br/>src/cli.ts"] --> IV{"Intent valid?"}
-    IV -- "no" --> B1["BLOCKED outcome, exit 21<br/>(no artifacts yet)"]
+    CLI["CLI entry<br/>src/cli.ts"] --> IV{"Intent and configuration valid?<br/>(budget; live: reviewer timeout)"}
+    IV -- "no" --> OF["Operational failure, route null,<br/>exit 21 (no artifacts)"]
     IV -- "yes" --> RV{"Commit range valid?"}
-    RV -- "no" --> B1
+    RV -- "no" --> B1["BLOCKED outcome, exit 21<br/>(no artifacts yet)"]
     RV -- "yes" --> WS{"Review workspace clean at the<br/>declared candidate?<br/>(prepared workspace rule)"}
     WS -- "no" --> B1
-    WS -- "yes" --> EV["Evidence capture:<br/>diff, declared checks, supporting files"]
+    WS -- "yes" --> AP{"Artifact base outside the<br/>review repository?"}
+    AP -- "no" --> B1
+    AP -- "yes" --> PO{"--prepare-only?"}
+    PO -- "no" --> ADM{"Admitted reviewer runtime?<br/>probe gate"}
+    ADM -- "no" --> B1
+    ADM -- "yes" --> CG{"Judgment schema and critic<br/>prompt available?"}
+    CG -- "no" --> B1
+    CG -- "yes" --> EV["Evidence capture:<br/>diff, declared checks, supporting files"]
+    PO -- "yes" --> EV
     EV -- "failure" --> B1
     EV -- "ok" --> PA["Packet assembly:<br/>canonical self-hash, byte budget,<br/>self-validation"]
     PA -- "over budget / invalid" --> B1
     PA -- "ok" --> WP["Create-only packet.json,<br/>re-read and re-validated from disk"]
-    WP --> PO{"--prepare-only?"}
-    PO -- "yes" --> EXIT0["exit 0 — no kernel critic call"]
-    PO -- "no" --> ADM{"Admitted reviewer runtime?<br/>probe gate"}
-    ADM -- "no" --> BR1["BLOCKED receipt<br/>no-admitted-reviewer"]
-    ADM -- "yes" --> CG{"Judgment schema and critic<br/>prompt available?"}
-    CG -- "no" --> BR2["BLOCKED receipt<br/>schema/prompt-unavailable"]
-    CG -- "yes" --> FC["One fresh critic from a<br/>scratch directory"]
+    WP --> PO2{"--prepare-only?"}
+    PO2 -- "yes" --> EXIT0["exit 0 — no kernel critic call"]
+    PO2 -- "no" --> FC["One fresh critic from a<br/>scratch directory,<br/>using the preflight reviewer,<br/>prompt and schema"]
     FC --> DV["Deterministic validation:<br/>shape, hash binding,<br/>logical contradictions"]
     DV --> MC{"Workspace changed or<br/>unobservable during<br/>the critic call?"}
     MC -- "changed" --> BR3["BLOCKED receipt<br/>critic-time-source-mutation"]
@@ -61,6 +65,10 @@ flowchart TD
     RC -- "no" --> BR4["BLOCKED receipt<br/>reviewer failure"]
     RC -- "yes" --> RR["Route = valid judgment status<br/>or BLOCKED if invalid;<br/>create-only receipt"]
 ```
+
+Everything above evidence capture is preflight: it runs before any
+declared, repository-controlled check executes, so a failure there costs no
+check and leaves nothing on disk.
 
 Two failure shapes exist, and the distinction matters. Before a packet
 exists, a failure produces a plain `BLOCKED` **outcome** (exit 21, a JSON
@@ -269,12 +277,13 @@ resolution, containment check, write, and re-read in `src/run.ts`
 the creation timestamp plus the first eight hex characters of
 `packetSha256` — under the caller's `--out` or, without it, the durable
 default root (`$TORTURE_HOME/runs`, else `~/.torture/runs`; never the
-working directory), and, before anything is written, the kernel checks on
-resolved (realpath-normalized) paths that the directory does **not** lie
-inside the observed review repository, including inside a Git-ignored
-directory; a violation refuses with `artifact-dir-inside-review-workspace`
-and no packet on disk (kernel writes must neither dirty the workspace nor
-become review evidence). The packet is then written with a **create-only application-level guard**: if
+working directory). The kernel checks on resolved (realpath-normalized)
+paths that artifacts do **not** land inside the observed review repository,
+including inside a Git-ignored directory: the artifact base in preflight,
+before any declared check runs, and the run directory again here before
+anything is written. A violation refuses with
+`artifact-dir-inside-review-workspace` and no packet on disk (kernel writes
+must neither dirty the workspace nor become review evidence). The packet is then written with a **create-only application-level guard**: if
 `packet.json` already exists at that path the write is refused. After
 writing, the kernel re-reads the JSON from disk and re-validates the
 *persisted artifact value*, not merely the in-memory object it intended to
@@ -300,7 +309,12 @@ any reviewer is paid.
 
 **Source:** `src/adapters/reviewer/resolve.ts` (resolution order) and
 the probes in `src/adapters/reviewer/claude.ts` and
-`src/adapters/reviewer/codex.ts`, invoked from `src/run.ts`
+`src/adapters/reviewer/codex.ts`, invoked from `admitLiveReview` in
+`src/run.ts`
+
+**When:** in preflight, after the workspace entry gate and before Stage 2's
+evidence capture, so before any declared check runs. Prepare-only skips
+this stage and Stage 7 entirely.
 
 **In:** an optional reviewer preference (default: try `codex`, then
 `claude`).
@@ -313,10 +327,11 @@ later at invocation. Probes are cheap local commands with a 15-second timeout
 — no model calls. The first
 admitted runtime wins; every probe result (including failures) is kept.
 
-**Out:** a resolved, admitted runtime — or a **`BLOCKED` receipt** with
+**Out:** a resolved, admitted runtime, kept for the one critic call and
+never resolved or probed again — or a plain **`BLOCKED` outcome** with
 routeReason `no-admitted-reviewer` and every probe summarized in its
-violations. A misconfigured timeout environment likewise produces a
-`BLOCKED` receipt before any invocation.
+violations, with no packet and no receipt. An invalid reviewer timeout is
+caught earlier still, as the operational failure `invalid-reviewer-timeout`.
 
 **Why this shape:** this is the kernel's spend gate. A reviewer that is
 absent or explicitly reports it is logged out is refused before a live call;
@@ -335,9 +350,11 @@ level: the kernel reviews *an agent's* judgment, not a specific model's.
 **In:** the admitted runtime and the kernel's own assets — the judgment
 schema and the critic prompt.
 
-**Computed:** the judgment schema file must be readable, non-empty, and
-parseable JSON; the critic prompt file must be readable. Each failure
-produces a `BLOCKED` receipt with routeReason `schema-unavailable` or
+**Computed:** in preflight, right after admission: the judgment schema file
+must be readable, non-empty, and parseable JSON; the critic prompt file must
+be readable. The loaded text is what the critic receives; neither file is
+read again after the checks. Each failure produces a plain `BLOCKED`
+outcome, with no packet or receipt, and routeReason `schema-unavailable` or
 `prompt-unavailable`.
 
 **Out:** guaranteed-enforceable output shaping, or a recorded refusal.
@@ -589,14 +606,16 @@ never the kernel's.
 **Source:** `writeBlockedReceipt` and the guard sites in `src/run.ts`
 listed below
 
-Every pre-invocation refusal after the packet exists produces the same
-shape when it persists: a receipt with a null reviewer boundary carrying an
-explicit `skipReason`, a null judgment, `validation.valid: false` with named
-violations, and `mutationCheck` marked `checked: false` with reason
-`review-not-launched`. Refusals *before* the packet exists (invalid
-range and the prepared-workspace entry refusals) produce a plain BLOCKED
-outcome with nothing on disk; a persistence failure reports `unpersisted`
-instead. Configuration and input failures (invalid intent, an invalid budget
+Refusals before the packet exists (invalid range, the prepared-workspace
+entry refusals, and the preflight refusals for artifact placement, reviewer
+admission, schema and prompt) produce a plain BLOCKED outcome with nothing
+on disk. Kernels before `0.1.3+repair.5` found admission, schema and prompt
+failures after the packet and wrote a skip receipt for them: a null reviewer
+boundary carrying an explicit `skipReason`, a null judgment,
+`validation.valid: false` with named violations, and `mutationCheck` marked
+`checked: false` with reason `review-not-launched`. Those receipts still
+verify; this kernel no longer writes them. After a receipt is built, a
+persistence failure reports `unpersisted` instead. Configuration and input failures (invalid intent, an invalid budget
 or timeout from the environment, an invalid default artifact-root
 configuration, kernel-version loss) are not in this family
 at all: they are operational failures with no receipt. A recoverable
@@ -614,10 +633,10 @@ their guard sites:
 | `workspace-not-clean` | entry gate in `src/run.ts` | the review workspace carries Git-visible changes — refused before evidence, packet, or spend |
 | `workspace-candidate-mismatch` | entry gate in `src/run.ts` | workspace `HEAD` is not the declared candidate |
 | `workspace-observation-unavailable` | entry and exit observation in `src/run.ts` | the workspace could not be observed; at exit this blocks approval and outranks reviewer failure |
-| `artifact-dir-inside-review-workspace` | run-dir containment check in `src/run.ts` | the artifact directory lies inside the review repository (Git-ignored ones included) |
-| `no-admitted-reviewer` | reviewer resolution | no runtime passed probe; no kernel critic was invoked |
-| `schema-unavailable` | contract guards | judgment schema missing, empty, or unparseable |
-| `prompt-unavailable` | contract guards | critic prompt unreadable |
+| `artifact-dir-inside-review-workspace` | preflight artifact-base check and run-dir containment check in `src/run.ts` | the artifact directory lies inside the review repository (Git-ignored ones included) |
+| `no-admitted-reviewer` | preflight reviewer resolution | no runtime passed probe; no kernel critic was invoked |
+| `schema-unavailable` | preflight contract guards | judgment schema missing, empty, or unparseable |
+| `prompt-unavailable` | preflight contract guards | critic prompt unreadable |
 | `invalid-judgment` | deterministic validation | the critic answered, but the answer failed validation |
 | `critic-time-source-mutation` | exit observation | the workspace changed during the review window (dirty tree or changed `HEAD`) |
 | `reviewer-nonzero-exit` | reviewer execution | the process returned a nonzero status |
