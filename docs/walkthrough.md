@@ -267,7 +267,9 @@ resolution, containment check, write, and re-read in `src/run.ts`
 
 **Computed:** the run directory is named from the packet's own identity —
 the creation timestamp plus the first eight hex characters of
-`packetSha256` — and, before anything is written, the kernel checks on
+`packetSha256` — under the caller's `--out` or, without it, the durable
+default root (`$TORTURE_HOME/runs`, else `~/.torture/runs`; never the
+working directory), and, before anything is written, the kernel checks on
 resolved (realpath-normalized) paths that the directory does **not** lie
 inside the observed review repository, including inside a Git-ignored
 directory; a violation refuses with `artifact-dir-inside-review-workspace`
@@ -595,7 +597,8 @@ violations, and `mutationCheck` marked `checked: false` with reason
 range and the prepared-workspace entry refusals) produce a plain BLOCKED
 outcome with nothing on disk; a persistence failure reports `unpersisted`
 instead. Configuration and input failures (invalid intent, an invalid budget
-or timeout from the environment, kernel-version loss) are not in this family
+or timeout from the environment, an invalid default artifact-root
+configuration, kernel-version loss) are not in this family
 at all: they are operational failures with no receipt. A recoverable
 unexpected exception reports `internal-error`, also an operational failure.
 An operational failure is never itself a review route. Before route
@@ -632,11 +635,15 @@ system's way of saying *undecided*, out loud, with evidence.
 ## After the cycle — verify the result
 
 Under normal TORTURE operation, the artifact store grows by adding run
-directories under `torture-runs/`: one directory per cycle, named by creation
-time and packet-hash prefix, holding `packet.json` and, for reviewed cycles,
-one `receipt-<id>.json`. TORTURE refuses to overwrite an existing artifact
-path, but it does not make the surrounding filesystem append-only or
-immutable.
+directories under the durable default root (`$TORTURE_HOME/runs`, else
+`~/.torture/runs`) or the caller's `--out`: one owner-only directory per
+cycle, named by creation time and packet-hash prefix, holding `packet.json`
+and, for reviewed cycles, one `receipt-<id>.json`. Packet and receipt stay
+together because verifying the receipt needs the packet. Run directories
+are retained after the disposable review repository, check extractions and
+critic scratch are gone; TORTURE never prunes them. TORTURE refuses to
+overwrite an existing artifact path, but it does not make the surrounding
+filesystem append-only or immutable.
 Two tracked zero-model checks cover the release path:
 
 1. **The behavioral oracle** — `check.ts` runs the maintained

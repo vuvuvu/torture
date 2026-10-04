@@ -87,7 +87,7 @@ For the current review contract, the workspace must be:
 - checked out at the declared candidate;
 - Git-clean under the maintained observation rule.
 
-Run artifacts must be written outside the reviewed repository.
+Run artifacts must be written outside the reviewed repository. Without `--out`, they go to the durable default root (`$TORTURE_HOME/runs`, else `~/.torture/runs`), which does not depend on the working directory.
 
 After the critic boundary, TORTURE observes the workspace again. A relevant source mutation or an unavailable required observation prevents an approval route.
 
@@ -160,7 +160,7 @@ The packet records what was presented for judgment.
 
 The receipt records the bounded review that occurred.
 
-Command-line summaries are convenience output. The stored artifacts are the durable inspection surface.
+Command-line summaries are convenience output. The stored artifacts are the durable inspection surface. Packet and receipt are kept together in one run directory, survive disposal of the prepared review repository, and are retained until an operator removes them. Packets contain source, diffs, check output and project information; TORTURE creates artifact directories and files owner-only where the platform supports it, but it is not a secret store.
 
 If receipt persistence fails after a completed review, the completed receipt value may still be returned in structured output, but it has no durable artifact authority until that same value is persisted and successfully verifies against its packet.
 

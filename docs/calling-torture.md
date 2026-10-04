@@ -41,17 +41,28 @@ Choose `base` as an actual ancestor that represents the requested comparison. Do
 ## Invoke and consume
 
 ```sh
-torture run --intent /absolute/path/to/intent.json --out /absolute/path/outside/review-repo
+torture run --intent /absolute/path/to/intent.json
 ```
 
 Use `--reviewer codex` or `--reviewer claude` when the runtime must be explicit. `--prepare-only` builds a packet and runs declared checks without a critic; it is not approval. The CLI returns structured JSON, including the route and artifact paths. `APPROVED`, `LOOP`, `BLOCKED`, and `ESCALATE` are review routes, never workflow commands.
+
+### Where artifacts go
+
+Each run writes `packet.json` and, when a receipt is persisted, `receipt-<id>.json` into one new run directory. The packet and receipt are one durable bundle: verification of the receipt needs its packet, which `verify` finds beside the receipt by default. Without `--out`, run directories are created under the durable default root:
+
+- `$TORTURE_HOME/runs` when `TORTURE_HOME` is set to a non-empty absolute path;
+- otherwise `~/.torture/runs`.
+
+The default does not depend on the working directory, so starting TORTURE inside the source workspace or the prepared review repository does not put artifacts there. A relative `TORTURE_HOME`, or a home directory that cannot be determined, is the operational failure `invalid-artifact-root`; TORTURE never falls back to the working directory. `--out <dir>` remains an explicit override for CI, harnesses and tests, with its existing meaning (a relative `--out` is relative to the working directory); keep it outside both the source and the prepared review repository. Packet and receipt paths in the structured result are the authoritative locations.
+
+The prepared review repository, check extraction directories and critic scratch are disposable and live in OS temporary storage. Run directories are durable and retained: packets contain source, diffs, check output and project information, so TORTURE creates new artifact directories owner-only (`0700`) and writes packets and receipts owner-only (`0600`) where the platform supports it; existing directories keep their permissions. Disposing of the prepared subject never deletes run directories. TORTURE has no listing or pruning command and never deletes run directories itself; removing old ones is the operator's decision.
 
 ### Operational failures and invocation state
 
 `route` is non-null only when a review route was derived. Two other cases report `route: null`:
 
 - **Prepare-only:** `prepareOnly: true`, exit `0`.
-- **Operational failure:** a configuration or input failure that is not a review outcome, named by `problem`, with no `routeReason` and no receipt. It exits `21`, as these failures did before. The current set is an unreadable or unparseable intent file (`file-unreadable`, `file-unparseable`), an invalid intent (`invalid-intent`, with `violations`), an invalid `TORTURE_MAX_PACKET_BYTES` (`invalid-budget-limit`), an invalid `TORTURE_REVIEWER_TIMEOUT_MS` (`invalid-reviewer-timeout`), and a kernel that cannot read its own version (`kernel-version-unavailable`). If the packet was already written, `packetPath` and `packetSha256` are reported.
+- **Operational failure:** a configuration or input failure that is not a review outcome, named by `problem`, with no `routeReason` and no receipt. It exits `21`, as these failures did before. The current set is an unreadable or unparseable intent file (`file-unreadable`, `file-unparseable`), an invalid intent (`invalid-intent`, with `violations`), an invalid `TORTURE_MAX_PACKET_BYTES` (`invalid-budget-limit`), an invalid `TORTURE_REVIEWER_TIMEOUT_MS` (`invalid-reviewer-timeout`), an invalid default artifact-root configuration (`invalid-artifact-root`), and a kernel that cannot read its own version (`kernel-version-unavailable`). If the packet was already written, `packetPath` and `packetSha256` are reported.
 
 A recoverable unexpected exception reports `problem: "internal-error"` with a one-line bounded `detail`, and exits `1` as an uncaught exception did. If a review route was already derived when it happened, `route` and `routeReason` keep that outcome, but no receipt was persisted or verified, so the result is not actionable. A host or process failure that stops TORTURE itself produces no structured result.
 
@@ -70,7 +81,7 @@ Only `not-invoked` may preserve retry authority, under the protocol's same-revie
 When a receipt persisted, verify it without another critic call:
 
 ```sh
-torture verify --receipt /absolute/path/to/receipt-ID.json --packet /absolute/path/to/packet.json
+torture verify --receipt /absolute/path/to/receipt-ID.json
 ```
 
 Verification checks artifact consistency, not semantic correctness. A changed candidate or materially changed intent needs a new review. Repair, another reviewer call, merge, and deployment require independent authority.

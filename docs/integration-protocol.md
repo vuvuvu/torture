@@ -280,7 +280,7 @@ Known non-conformance of the current implementation:
 | Preparation interface | Preparation is packaged and directly executable through the bundled script, but there is no supported public TORTURE command or interface for it. |
 | Prepared-subject cleanup | No supported cleanup operation exists for surviving successfully prepared subjects. |
 | Intent placement | Intent outside the subject is caller-enforced; the kernel cannot fully enforce it because it does not know the source-workspace boundary. |
-| Artifact placement | Packet and receipt containment is enforced against the prepared subject, where the kernel has the path information. Separation of caller-selected lifecycle artifact locations from the source workspace remains the caller's responsibility. |
+| Artifact placement | Narrowed. Packet and receipt containment is enforced against the prepared subject, where the kernel has the path information. Without `--out`, packet and receipt go together to a durable default root (`$TORTURE_HOME/runs`, else `~/.torture/runs`) that does not depend on the working directory. Remaining: an explicit `--out` or `TORTURE_HOME` is not checked against the source workspace, which the kernel does not know; a source workspace that contains the default root (for example a repository rooted at the home directory) is not detected; the artifact destination is validated only when the packet is written, not in preflight. |
 | Critic isolation | Packet-only evidence use is normative. Technical enforcement differs by adapter, and Codex read isolation remains unproven. |
 | Preparation omissions | Current preparation does not enumerate every class of omitted material; ignored files are not reported. |
 

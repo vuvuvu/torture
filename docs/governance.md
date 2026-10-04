@@ -183,6 +183,8 @@ Enforced by:
 Boundary: successful writes are not immutable storage and do not promise
 protection from another process modifying or deleting an artifact. TORTURE also
 does not promise transactions, `fsync`, crash recovery, or permanent retention.
+Run directories in the default root are kept until something outside TORTURE
+removes them; TORTURE neither prunes nor lists them.
 
 ### GOV-08: zero-model verification is consistency checking, not authentication
 

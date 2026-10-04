@@ -30,7 +30,7 @@ import type { SnapshotReaderPort } from "./ports/snapshot-reader.ts";
 import type { ArtifactStorePort, WriteOutcome } from "./ports/artifact-store.ts";
 import type { CriticRequest, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "./ports/reviewer-runtime.ts";
 import { createGitSnapshotReader } from "./adapters/git-snapshot-reader.ts";
-import { createFsArtifactStore } from "./adapters/fs-artifact-store.ts";
+import { createFsArtifactStore, resolveDefaultArtifactRoot } from "./adapters/fs-artifact-store.ts";
 import { resolveReviewer, type RuntimeResolution } from "./adapters/reviewer/resolve.ts";
 import { boundedStderr } from "./adapters/reviewer/shared.ts";
 
@@ -174,7 +174,7 @@ function blockedOutcome(partial: Partial<CycleOutcomeFields> & { problem?: strin
 
 // Operational failure: configuration or input the protocol baseline names
 // (unreadable or invalid intent, invalid budget or timeout configuration,
-// kernel version unavailable). It is not a review route, writes no receipt,
+// kernel version unavailable, invalid default artifact-root configuration). It is not a review route, writes no receipt,
 // and keeps the existing exit code. Workspace, range, evidence, admission and
 // contract stops remain BLOCKED routes for now.
 export const OPERATIONAL_FAILURE_EXIT_CODE = ROUTE_EXIT_CODES.BLOCKED;
@@ -397,8 +397,22 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
     });
   }
 
+  // Without --out, artifacts go to the durable default root, never to a
+  // directory relative to where TORTURE was started. An invalid default
+  // artifact-root configuration is resolved before any evidence capture.
+  let store = options.artifactStore;
+  if (store === undefined) {
+    let baseDir = options.outDir;
+    if (baseDir === undefined) {
+      const artifactRoot = resolveDefaultArtifactRoot();
+      if (!artifactRoot.ok) {
+        return operationalFailure({ problem: "invalid-artifact-root", detail: artifactRoot.detail });
+      }
+      baseDir = artifactRoot.path;
+    }
+    store = createFsArtifactStore({ baseDir });
+  }
   const reader = options.snapshotReader ?? createGitSnapshotReader();
-  const store = options.artifactStore ?? createFsArtifactStore();
   const resolve = options.resolveRuntime ?? ((preference?: string) => resolveReviewer({ preference }));
 
   const range = reader.validateRange({ repo: intent.repo, base: intent.base, candidate: intent.candidate });

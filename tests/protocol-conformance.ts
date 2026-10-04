@@ -4,10 +4,13 @@
 // here proves one protocol requirement and names the clause it proves.
 // Slice 1 covers operational failure vs route (I8) for the configuration
 // and input failures the protocol baseline names, and invocation-state
-// reporting (I7) on every structured run result.
+// reporting (I7) on every structured run result. The D cases cover the
+// durable artifact root: packets and receipts are durable artifacts kept
+// together outside the source and the prepared subject, and survive
+// disposal of the subject and of internal scratch state.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { buildRunCommandOutput } from "../src/cli-output.ts";
 import { runCycle, type CycleOptions, type CycleOutcome } from "../src/run.ts";
 import { verifyReceipt } from "../src/verify.ts";
-import { createFsArtifactStore } from "../src/adapters/fs-artifact-store.ts";
+import { createFsArtifactStore, resolveDefaultArtifactRoot } from "../src/adapters/fs-artifact-store.ts";
 import { createGitSnapshotReader } from "../src/adapters/git-snapshot-reader.ts";
 import type { RuntimeResolution } from "../src/adapters/reviewer/resolve.ts";
 import type { CriticJudgment } from "../src/core/types.ts";
@@ -132,8 +135,8 @@ function assertOperational(outcome: CycleOutcome | Record<string, unknown>, prob
   assert.equal(outcome.exitCode, 21, `${label}: existing exit code is unchanged`);
 }
 
-function runCli(args: string[], env: NodeJS.ProcessEnv = process.env): { status: number | null; json: Record<string, unknown> } {
-  const result = spawnSync(process.execPath, [cli, ...args], { cwd: work, encoding: "utf8", env });
+function runCli(args: string[], env: NodeJS.ProcessEnv = process.env, cwd: string = work): { status: number | null; json: Record<string, unknown> } {
+  const result = spawnSync(process.execPath, [cli, ...args], { cwd, encoding: "utf8", env });
   let json: Record<string, unknown>;
   try {
     json = JSON.parse(result.stdout) as Record<string, unknown>;
@@ -299,6 +302,165 @@ const cases: Record<string, () => void> = {
     assert.ok(outcome.packetPath !== undefined && existsSync(outcome.packetPath), "the persisted packet is still reported");
   },
 
+  // D1: the default artifact root is a fixed durable location, not the
+  // invocation directory. The same environment from two different working
+  // directories lands in the same root and leaves both directories alone.
+  "D1 default artifact root does not depend on the working directory": () => {
+    const home = path.join(work, "torture-home-d1");
+    const env = envWith({ TORTURE_HOME: home });
+    const runs = path.join(home, "runs");
+    for (const label of ["a", "b"]) {
+      const cwd = mkdtempSync(path.join(work, `cwd-${label}-`));
+      const { status, json } = runCli(["run", "--intent", writeIntentFile(), "--prepare-only"], env, cwd);
+      assert.equal(status, 0, `D1 ${label}: ${JSON.stringify(json)}`);
+      const packetPath = json.packetPath as string;
+      assert.ok(path.isAbsolute(packetPath), `D1 ${label}: the default packet path is absolute, got ${packetPath}`);
+      assert.equal(path.dirname(path.dirname(packetPath)), runs, `D1 ${label}: the run directory sits directly under TORTURE_HOME/runs`);
+      assert.deepEqual(readdirSync(cwd), [], `D1 ${label}: nothing is written to the working directory`);
+    }
+    assert.equal(readdirSync(runs).length, 2, "D1: each run gets its own run directory");
+  },
+
+  // D2: without TORTURE_HOME the root is ~/.torture/runs.
+  "D2 the built-in default root is ~/.torture/runs": () => {
+    const fakeHome = mkdtempSync(path.join(work, "home-d2-"));
+    const { status, json } = runCli(["run", "--intent", writeIntentFile(), "--prepare-only"], envWith({ HOME: fakeHome, USERPROFILE: fakeHome }));
+    assert.equal(status, 0, JSON.stringify(json));
+    assert.equal(path.dirname(path.dirname(json.packetPath as string)), path.join(fakeHome, ".torture", "runs"));
+  },
+
+  // D3, I1, I10: the default lands outside both the source workspace and
+  // the prepared subject, even when TORTURE is invoked from inside either.
+  "D3 default root is outside the source and the prepared subject": () => {
+    const source = buildRepo();
+    const parent = mkdtempSync(path.join(work, "prepared-parent-"));
+    const script = path.join(root, "skills", "torture", "scripts", "prepare-review.mjs");
+    const preparation = spawnSync(process.execPath, [script, "--source", source.dir, "--base", source.base, "--candidate", source.candidate, "--temp-parent", parent], { encoding: "utf8" });
+    assert.equal(preparation.status, 0, preparation.stderr);
+    const prepared = JSON.parse(preparation.stdout) as { repo: string; candidate: string };
+    const intentPath = path.join(work, "intent-d3.json");
+    writeFileSync(intentPath, `${JSON.stringify({ ...intent, repo: prepared.repo, base: source.base, candidate: prepared.candidate })}\n`);
+    const fakeHome = mkdtempSync(path.join(work, "home-d3-"));
+    const env = envWith({ HOME: fakeHome, USERPROFILE: fakeHome });
+    for (const cwd of [source.dir, prepared.repo]) {
+      const { status, json } = runCli(["run", "--intent", intentPath, "--prepare-only"], env, cwd);
+      assert.equal(status, 0, `D3 from ${cwd}: ${JSON.stringify(json)}`);
+      const packetPath = json.packetPath as string;
+      assert.ok(!isWithin(packetPath, source.dir), "D3: the packet is outside the source workspace");
+      assert.ok(!isWithin(packetPath, prepared.repo), "D3: the packet is outside the prepared subject");
+      assert.ok(isWithin(packetPath, path.join(fakeHome, ".torture", "runs")), "D3: the packet is in the durable root");
+      assert.equal(git(source.dir, ["status", "--porcelain", "--untracked-files=all", "--ignored"]), "", "D3: the source workspace is untouched");
+      assert.equal(git(prepared.repo, ["status", "--porcelain", "--untracked-files=all", "--ignored"]), "", "D3: the prepared subject is untouched");
+    }
+  },
+
+  // D4, I9, disposal: packet and persisted receipt form one bundle in one
+  // durable run directory; check extraction and critic scratch are
+  // disposable and gone after the cycle; disposing of the prepared subject
+  // leaves the bundle, and the receipt still verifies from it.
+  "D4 packet and receipt share one durable run directory and survive disposal": () => {
+    const home = path.join(work, "torture-home-d4");
+    const scratch = mkdtempSync(path.join(work, "tmp-d4-"));
+    const subject = buildRepo();
+    const outcome = withEnv("TORTURE_HOME", home, () => withEnv("TMPDIR", scratch, () => record(runCycle({
+      intent: { ...intent, repo: subject.dir, base: subject.base, candidate: subject.candidate },
+      snapshotReader: createGitSnapshotReader(),
+      resolveRuntime: admitted(stubRuntime({ extractJudgment: (_result, request) => ({ judgment: approvingJudgment(request) as CriticJudgment, outputBounded: "", usage: null }) }))
+    }))));
+    assert.equal(outcome.route, "APPROVED", JSON.stringify(outcome.violations ?? outcome.problem));
+    assert.equal(outcome.receiptPersistence?.state, "persisted");
+    const receiptPath = (outcome.receiptPersistence as { path: string }).path;
+    const runDir = path.dirname(outcome.packetPath as string);
+    assert.equal(path.dirname(receiptPath), runDir, "D4: the receipt sits beside its packet");
+    assert.equal(path.dirname(runDir), path.join(home, "runs"), "D4: the run directory is in the durable root");
+    assert.deepEqual(readdirSync(scratch), [], "D4: check extraction and critic scratch are disposed of by the kernel");
+    if (posixModes) {
+      assert.equal(mode(receiptPath), 0o600, "D4: the receipt is owner-only");
+    }
+    rmSync(subject.dir, { recursive: true, force: true });
+    const verified = spawnSync(process.execPath, [cli, "verify", "--receipt", receiptPath], { cwd: work, encoding: "utf8" });
+    assert.equal(verified.status, 0, `D4: the bundle verifies after subject disposal: ${verified.stdout}`);
+    assert.deepEqual(readdirSync(runDir).sort(), ["packet.json", path.basename(receiptPath)].sort());
+  },
+
+  // D5: an explicit --out keeps its current meaning, relative paths
+  // included, and the durable root is not touched.
+  "D5 explicit --out is unchanged": () => {
+    const home = path.join(work, "torture-home-d5");
+    const env = envWith({ TORTURE_HOME: home });
+    const cwd = mkdtempSync(path.join(work, "cwd-d5-"));
+    const relative = runCli(["run", "--intent", writeIntentFile(), "--prepare-only", "--out", "rel-out"], env, cwd);
+    assert.equal(relative.status, 0, JSON.stringify(relative.json));
+    const relativePacket = relative.json.packetPath as string;
+    assert.equal(relativePacket.split(path.sep)[0], "rel-out", "D5: a relative --out stays relative to the invocation directory");
+    assert.ok(existsSync(path.join(cwd, relativePacket)));
+    const absoluteOut = path.join(work, "abs-out-d5");
+    mkdirSync(absoluteOut, { mode: 0o755 });
+    const absolute = runCli(["run", "--intent", writeIntentFile(), "--prepare-only", "--out", absoluteOut], env, cwd);
+    assert.equal(absolute.status, 0, JSON.stringify(absolute.json));
+    assert.equal(path.dirname(path.dirname(absolute.json.packetPath as string)), absoluteOut);
+    assert.ok(!existsSync(home), "D5: --out never writes to the default root");
+    if (posixModes) {
+      assert.equal(mode(absoluteOut), 0o755, "D5: an existing --out directory keeps its permissions");
+    }
+  },
+
+  // D6, I8: an unusable TORTURE_HOME is configuration, not a review route.
+  "D6 a relative TORTURE_HOME is an operational failure": () => {
+    const cwd = mkdtempSync(path.join(work, "cwd-d6-"));
+    const { status, json } = runCli(["run", "--intent", writeIntentFile(), "--prepare-only"], envWith({ TORTURE_HOME: "relative-home" }), cwd);
+    assertOperational(json, "invalid-artifact-root", "D6");
+    assert.equal(status, 21);
+    assert.equal(json.packetPath, undefined, "D6: no packet is written");
+    assert.deepEqual(readdirSync(cwd), [], "D6: nothing is created relative to the working directory");
+  },
+
+  // D7: directories the store creates and the files it writes are
+  // owner-only, since packets carry source, diffs and check output.
+  "D7 the default root, run directory and packet are owner-only": () => {
+    if (!posixModes) return;
+    const home = path.join(work, "torture-home-d7");
+    const { status, json } = runCli(["run", "--intent", writeIntentFile(), "--prepare-only"], envWith({ TORTURE_HOME: home }));
+    assert.equal(status, 0, JSON.stringify(json));
+    const packetPath = json.packetPath as string;
+    assert.equal(mode(home), 0o700, "D7: TORTURE_HOME is created owner-only");
+    assert.equal(mode(path.join(home, "runs")), 0o700, "D7: runs is created owner-only");
+    assert.equal(mode(path.dirname(packetPath)), 0o700, "D7: the run directory is owner-only");
+    assert.equal(mode(packetPath), 0o600, "D7: the packet is owner-only");
+  },
+
+  // D8: the default root keeps exclusive creation. The same packet in the
+  // same run directory is refused, and the first artifact is unchanged.
+  "D8 the default root keeps exclusive artifact creation": () => {
+    const home = path.join(work, "torture-home-d8");
+    const fixed = () => "2026-10-03T00:00:00.000Z";
+    // Replay the first evidence capture so both cycles build the identical
+    // packet, and therefore resolve the identical run directory.
+    const real = createGitSnapshotReader();
+    let evidence: ReturnType<SnapshotReaderPort["readEvidence"]> | undefined;
+    const replaying: SnapshotReaderPort = { ...real, readEvidence: (request) => (evidence ??= real.readEvidence(request)) };
+    const prepare = () => withEnv("TORTURE_HOME", home, () => record(runCycle({ intent, snapshotReader: replaying, prepareOnly: true, now: fixed })));
+    const first = prepare();
+    assert.equal(first.prepared, true, JSON.stringify(first));
+    const before = readFileSync(first.packetPath as string, "utf8");
+    const second = prepare();
+    assert.equal(second.route, "BLOCKED", JSON.stringify(second));
+    assert.equal(second.problem, "packet-exists");
+    assert.equal(readFileSync(first.packetPath as string, "utf8"), before, "D8: the first packet is not overwritten");
+  },
+
+  // D9: root resolution. An empty TORTURE_HOME means unset; a home
+  // directory that cannot be determined or is not absolute is refused
+  // rather than silently falling back to the working directory.
+  "D9 default root resolution never falls back to the working directory": () => {
+    const home = path.join(work, "home-d9");
+    assert.deepEqual(resolveDefaultArtifactRoot({ TORTURE_HOME: "" }, () => home), { ok: true, path: path.join(home, ".torture", "runs") });
+    assert.deepEqual(resolveDefaultArtifactRoot({ TORTURE_HOME: path.join(work, "th") }, () => home), { ok: true, path: path.join(work, "th", "runs") });
+    assert.equal(resolveDefaultArtifactRoot({}, () => { throw new Error("no passwd entry"); }).ok, false);
+    assert.equal(resolveDefaultArtifactRoot({}, () => "relative-home").ok, false);
+    assert.equal(resolveDefaultArtifactRoot({ TORTURE_HOME: "." }, () => home).ok, false);
+  },
+
   // Compatibility: verify is unchanged, so every frozen receipt, including
   // the prompt-unavailable skip receipt, still verifies.
   "Frozen receipts still verify": () => {
@@ -318,6 +480,30 @@ const cases: Record<string, () => void> = {
     assert.ok(count > 0);
   }
 };
+
+// The environment a CLI child sees: an isolated TORTURE_HOME, or none at all
+// (with a private HOME) so the built-in default is exercised without ever
+// touching the real home directory.
+function envWith(overrides: Record<string, string | undefined>): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env.TORTURE_HOME;
+  for (const [name, value] of Object.entries(overrides)) {
+    if (value === undefined) delete env[name];
+    else env[name] = value;
+  }
+  return env;
+}
+
+function isWithin(candidate: string, directory: string): boolean {
+  const relative = path.relative(directory, candidate);
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+}
+
+function mode(target: string): number {
+  return statSync(target).mode & 0o777;
+}
+
+const posixModes = process.platform !== "win32";
 
 // The entry observation succeeds; the exit observation (after the critic
 // boundary) throws.

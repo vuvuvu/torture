@@ -104,7 +104,7 @@ Reviewer invocations are fresh and configured as non-editing. The exact trust bo
 
 ### Artifact store
 
-The filesystem artifact store uses exclusive create-only writes for packets and receipts, refusing to overwrite an existing artifact path. This is an application-level persistence rule, not immutable filesystem storage.
+The filesystem artifact store uses exclusive create-only writes for packets and receipts, refusing to overwrite an existing artifact path. This is an application-level persistence rule, not immutable filesystem storage. Without `--out`, run directories go under the durable default root (`$TORTURE_HOME/runs`, else `~/.torture/runs`), never the working directory. Directories the store creates are owner-only and artifacts are written owner-only.
 
 ## Composition
 
