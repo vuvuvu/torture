@@ -723,6 +723,38 @@ const cases: Record<string, () => void> = {
     assert.equal(verified.verified, true, JSON.stringify(verified.violations));
   },
 
+  // P10, preflight ordering: required supporting content comes from the
+  // pinned candidate, not from check output, so a missing file or an
+  // unusable line range is found before declared checks run, on a live
+  // review and on prepare-only. The stop keeps its BLOCKED route.
+  "P10 unavailable or invalid required supporting content fails before checks": () => {
+    const selections: [string, { path: string; startLine?: number; endLine?: number }][] = [
+      ["missing", { path: "no-such-file.txt" }],
+      ["invalid-range", { path: "a.txt", startLine: 2, endLine: 1 }],
+      ["past-eof", { path: "a.txt", startLine: 1, endLine: 50 }]
+    ];
+    for (const [label, selection] of selections) {
+      for (const prepareOnly of [false, true]) {
+        const tag = `P10 ${label}${prepareOnly ? " prepare-only" : " live"}`;
+        const subject = marked(`p10-${label}-${prepareOnly ? "prepare" : "live"}`);
+        let invoked = 0;
+        const outcome = cycle({
+          intent: { ...subject.intent, supportingFiles: [selection] },
+          prepareOnly,
+          resolveRuntime: admitted(stubRuntime({ invoke: () => { invoked += 1; return completed(); } }))
+        });
+        assertBlockedBeforeChecks(outcome, subject, "supporting-content", tag);
+        assert.ok(typeof outcome.detail === "string" && outcome.detail.startsWith(`${selection.path}:`), `${tag}: the selection is named`);
+        assert.equal(invoked, 0, `${tag}: the critic is never invoked`);
+      }
+    }
+    // Readable supporting content still lets the checks run.
+    const readable = marked("p10-readable");
+    const prepared = cycle({ intent: { ...readable.intent, supportingFiles: [{ path: "a.txt" }] }, prepareOnly: true });
+    assert.equal(prepared.prepared, true, JSON.stringify(prepared));
+    assert.equal(existsSync(readable.marker), true, "P10: checks run when supporting content resolves");
+  },
+
   // Compatibility: verify is unchanged, so every frozen receipt, including
   // the prompt-unavailable skip receipt, still verifies.
   "Frozen receipts still verify": () => {
