@@ -2,12 +2,14 @@
 import path from "node:path";
 import { readJsonFile } from "./adapters/fs-artifact-store.ts";
 import { buildRunCommandOutput } from "./cli-output.ts";
+import { parsePrepareSubjectArgs, prepareSubject, PREPARE_SUBJECT_USAGE } from "./prepare-subject.ts";
 import { operationalFailure, readKernelVersion, runCycle } from "./run.ts";
 import { verifyReceipt } from "./verify.ts";
 
 const USAGE = `torture: one bounded review cycle - explicit evidence, one fresh non-editing critic, one decision receipt
 
 usage:
+  torture prepare-subject --source <repo> --base <commit> (--candidate <commit> | --current) [--temp-parent <dir>]
   torture run --intent <intent.json> [options]
   torture verify --receipt <receipt.json> [--packet <packet.json>]
 
@@ -42,6 +44,13 @@ cause in problem and exits 21. An unexpected internal error reports
 problem internal-error and exits 1. reviewerInvocation reports not-invoked,
 invoked or indeterminate on every run result.
 The verify exit code is 0 when the receipt re-derives, 21 when it does not.
+
+prepare-subject creates the disposable review repository a run reviews, outside
+the source and without changing it, and prints its identity, paths, Git
+identities, kernel version and ownership record. It derives no route. Exit 0
+prepared (or prepared false for no-reviewable-superproject-change), 21 an
+expected preparation failure, 64 usage, 1 internal error. See
+torture prepare-subject --help.
 `;
 
 interface RunFlags {
@@ -120,7 +129,22 @@ function parseVerifyFlags(args: string[]): { receipt: string; packet?: string } 
 
 const [command, ...rest] = process.argv.slice(2);
 
-if (command === "run") {
+if (command === "prepare-subject") {
+  if (rest.length === 1 && (rest[0] === "--help" || rest[0] === "help")) {
+    console.log(PREPARE_SUBJECT_USAGE);
+    process.exitCode = 0;
+  } else {
+    const request = parsePrepareSubjectArgs(rest);
+    if (request === null) {
+      console.error(PREPARE_SUBJECT_USAGE);
+      process.exitCode = 64;
+    } else {
+      const outcome = prepareSubject(request);
+      printJson(outcome.result);
+      process.exitCode = outcome.exitCode;
+    }
+  }
+} else if (command === "run") {
   const flags = parseFlags(rest);
   if (flags === null) {
     console.error(USAGE);
