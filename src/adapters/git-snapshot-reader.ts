@@ -69,10 +69,8 @@ export function createGitSnapshotReader(): SnapshotReaderPort {
       if (changedFiles.length === 0) {
         return { ok: false, problem: "empty-diff", detail: "the candidate commit does not change the base commit; there is nothing to review" };
       }
-      const checks = runDeclaredChecks({ repo: repoPath, candidate: request.candidate, checks: request.checks });
-      if (!checks.ok) {
-        return { ok: false, problem: checks.problem ?? "checks-failed", detail: checks.detail };
-      }
+      // Required supporting content comes from the pinned candidate, not from
+      // check output, so it is resolved before any declared check executes.
       const supportingContents: SupportingContent[] = [];
       for (const selection of request.supportingFiles) {
         const read = readSupportingContent({ repo: repoPath, candidate: request.candidate, selection });
@@ -85,6 +83,10 @@ export function createGitSnapshotReader(): SnapshotReaderPort {
           content: read.content,
           includedContentSha256: computeContentSha256(read.content)
         });
+      }
+      const checks = runDeclaredChecks({ repo: repoPath, candidate: request.candidate, checks: request.checks });
+      if (!checks.ok) {
+        return { ok: false, problem: checks.problem ?? "checks-failed", detail: checks.detail };
       }
       const evidence: EvidenceSet = {
         candidateTree: tree.stdout.trim(),
