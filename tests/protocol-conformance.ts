@@ -226,13 +226,12 @@ const cases: Record<string, () => void> = {
   },
 
   // R4, I8: an invalid reviewer timeout from the environment is
-  // configuration. The packet already exists at that point; it is reported,
-  // but no BLOCKED skip receipt is fabricated beside it.
+  // configuration. It is found in preflight, so neither a packet nor a
+  // BLOCKED skip receipt exists (P2 proves the ordering).
   "R4 invalid timeout configuration is operational, no fabricated receipt": () => {
     const outcome = withEnv("TORTURE_REVIEWER_TIMEOUT_MS", "abc", () => cycle({}));
     assertOperational(outcome, "invalid-reviewer-timeout", "R4");
-    assert.ok(outcome.packetPath !== undefined && existsSync(outcome.packetPath), "R4: the persisted packet is reported");
-    assert.deepEqual(receiptFiles(outcome), [], "R4: no receipt file beside the packet");
+    assert.equal(outcome.packetPath, undefined, "R4: no packet is written");
   },
 
   // K1, I8: a kernel that cannot state its own version is a configuration
@@ -315,8 +314,9 @@ const cases: Record<string, () => void> = {
     assert.equal(lateThrow.reviewerInvocation, "invoked", "an exception after a classified invoke result keeps the invoked state");
 
     // Through the CLI: an unusable temporary directory used to crash with a
-    // stack trace and no JSON.
-    const { status, json } = runCli(["run", "--intent", writeIntentFile(), "--out", path.join(work, "cli-runs")], { ...process.env, TMPDIR: path.join(work, "no-such-tmp") });
+    // stack trace and no JSON. Prepare-only reaches evidence capture without
+    // depending on whether a reviewer is installed on this host.
+    const { status, json } = runCli(["run", "--intent", writeIntentFile(), "--prepare-only", "--out", path.join(work, "cli-runs")], { ...process.env, TMPDIR: path.join(work, "no-such-tmp") });
     assert.equal(json.problem, "internal-error");
     assert.equal(json.reviewerInvocation, "not-invoked");
     assert.equal(status, 1);

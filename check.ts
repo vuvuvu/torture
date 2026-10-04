@@ -986,8 +986,12 @@ function runReviewCycleScenario(): void {
     });
     assert.equal(unprobed.route, "BLOCKED", "a runtime without an admitting probe must not produce a routed judgment");
     assert.equal(unprobed.routeReason, "no-admitted-reviewer");
-    assert.equal(unprobed.receipt?.reviewerBoundary.runtime, null, "no critic is invoked without admission");
-    assert.equal(unprobed.receipt?.reviewerBoundary.skipReason, "no-admitted-reviewer");
+    assert.equal(unprobed.reviewerInvocation, "not-invoked", "no critic is invoked without admission");
+    // Admission is preflight: it fails before checks, so no packet or skip
+    // receipt exists.
+    assert.equal(unprobed.packetPath, undefined);
+    assert.equal(unprobed.receipt, undefined);
+    assert.ok(unprobed.violations?.some((entry) => entry.rule === "runtime.admission" && entry.detail.includes("no probe recorded")));
 
     const approve = runCycle({
       intent,
@@ -1486,19 +1490,20 @@ function runReviewCycleScenario(): void {
     });
     assert.equal(noRuntime.route, "BLOCKED");
     assert.equal(noRuntime.routeReason, "no-admitted-reviewer");
-    assert.ok(existsSync(noRuntime.receiptPath ?? ""));
-    assert.equal(noRuntime.receipt?.reviewerBoundary.runtime, null);
+    assert.equal(noRuntime.receipt, undefined, "an admission stop in preflight writes no skip receipt");
+    assert.equal(noRuntime.packetPath, undefined, "an admission stop in preflight precedes the packet");
+    assert.ok(noRuntime.violations?.some((entry) => entry.rule === "runtime.admission" && entry.detail.includes("codex binary not found on PATH")));
 
-    const actualRunDir = path.dirname(noRuntime.receiptPath as string);
-    const receiptBytesBefore = readFileSync(noRuntime.receiptPath as string, "utf8");
-    const receiptAgain = store.writeReceipt(actualRunDir, { ...(noRuntime.receipt as any), kernelVersion: "conflicting-second-creator-version" });
+    const actualRunDir = path.dirname(approve.receiptPath as string);
+    const receiptBytesBefore = readFileSync(approve.receiptPath as string, "utf8");
+    const receiptAgain = store.writeReceipt(actualRunDir, { ...(approve.receipt as any), kernelVersion: "conflicting-second-creator-version" });
     assert.equal(receiptAgain.ok, false);
     assert.equal(receiptAgain.problem, "receipt-exists");
-    assert.equal(receiptAgain.path, noRuntime.receiptPath);
-    assert.equal(readFileSync(noRuntime.receiptPath as string, "utf8"), receiptBytesBefore, "first receipt bytes must remain unchanged");
+    assert.equal(receiptAgain.path, approve.receiptPath);
+    assert.equal(readFileSync(approve.receiptPath as string, "utf8"), receiptBytesBefore, "first receipt bytes must remain unchanged");
 
     // schema-unavailable: a missing judgment schema yields a BLOCKED
-    // receipt, not an exception escaping runCycle.
+    // outcome in preflight, not an exception escaping runCycle.
     const resolveAny = resolveStub(createStubRuntime(() => {}));
     const schemaMissing = runCycle({
       intent,
@@ -1510,8 +1515,9 @@ function runReviewCycleScenario(): void {
     });
     assert.equal(schemaMissing.route, "BLOCKED");
     assert.equal(schemaMissing.routeReason, "schema-unavailable");
-    assert.ok(schemaMissing.receipt?.validation.violations.some((entry) => entry.rule === "run.schema.unavailable"));
-    assert.ok(existsSync(schemaMissing.receiptPath ?? ""));
+    assert.ok(schemaMissing.violations?.some((entry) => entry.rule === "run.schema.unavailable"));
+    assert.equal(schemaMissing.receipt, undefined);
+    assert.equal(schemaMissing.packetPath, undefined);
 
     const emptySchemaDir = mkdtempSync(path.join(tmpdir(), "torture-empty-schema-"));
     try {
@@ -1527,7 +1533,7 @@ function runReviewCycleScenario(): void {
       });
       assert.equal(schemaEmpty.route, "BLOCKED");
       assert.equal(schemaEmpty.routeReason, "schema-unavailable");
-      assert.ok(schemaEmpty.receipt?.validation.violations.some((entry) => entry.rule === "run.schema.unavailable" && entry.detail.includes("empty")));
+      assert.ok(schemaEmpty.violations?.some((entry) => entry.rule === "run.schema.unavailable" && entry.detail.includes("empty")));
 
       // not-parseable-JSON schema content must also fail closed, and the
       // critic runtime must never be invoked on that path.
@@ -1548,14 +1554,14 @@ function runReviewCycleScenario(): void {
       });
       assert.equal(schemaUnparseable.route, "BLOCKED");
       assert.equal(schemaUnparseable.routeReason, "schema-unavailable");
-      assert.ok(schemaUnparseable.receipt?.validation.violations.some((entry) => entry.rule === "run.schema.unavailable" && entry.detail.includes("parseable")));
+      assert.ok(schemaUnparseable.violations?.some((entry) => entry.rule === "run.schema.unavailable" && entry.detail.includes("parseable")));
       assert.equal(criticInvoked, false, "critic must not be invoked when the schema contract is not parseable JSON");
     } finally {
       rmSync(emptySchemaDir, { recursive: true, force: true });
     }
 
-    // prompt-unavailable: a missing critic prompt yields a BLOCKED receipt,
-    // mirroring the schema-unavailable failure class.
+    // prompt-unavailable: a missing critic prompt yields a BLOCKED outcome
+    // in preflight, mirroring the schema-unavailable failure class.
     const promptMissing = runCycle({
       intent,
       snapshotReader: reader,
@@ -1566,9 +1572,9 @@ function runReviewCycleScenario(): void {
     });
     assert.equal(promptMissing.route, "BLOCKED");
     assert.equal(promptMissing.routeReason, "prompt-unavailable");
-    assert.ok(promptMissing.receipt?.validation.violations.some((entry) => entry.rule === "run.prompt.unavailable"));
-    assert.ok(existsSync(promptMissing.receiptPath ?? ""));
-    assert.equal(promptMissing.receipt?.policyIdentity, null, "a receipt blocked before the prompt was read has no policy identity");
+    assert.ok(promptMissing.violations?.some((entry) => entry.rule === "run.prompt.unavailable"));
+    assert.equal(promptMissing.receipt, undefined, "a run blocked before the prompt was read has no receipt and so no policy identity");
+    assert.equal(promptMissing.packetPath, undefined);
   } finally {
     rmSync(repo.dir, { recursive: true, force: true });
     rmSync(runsDir, { recursive: true, force: true });
@@ -1726,17 +1732,22 @@ function runMemoryStoreCycleScenario(): void {
       detail: "storage device unavailable"
     });
 
-    // Early-BLOCKED receipts use the same persist-or-return boundary, while
-    // failures before receipt construction still return no synthetic value.
-    let earlyBlockedReceipt: ReviewReceipt | undefined;
+    // An admission stop is preflight: it precedes the packet and receipt
+    // construction, so the store is never asked to write either and no
+    // synthetic receipt is returned.
+    let earlyBlockedWrites = 0;
     const earlyBlocked = runCycle({
       intent,
       snapshotReader: reader,
       artifactStore: {
         ...store,
-        writeReceipt(_runDir, receipt) {
-          earlyBlockedReceipt = receipt;
-          return { ok: false, problem: "receipt-exists", detail: "write-once collision" };
+        writePacket(runDir, packet) {
+          earlyBlockedWrites += 1;
+          return store.writePacket(runDir, packet);
+        },
+        writeReceipt(runDir, receipt) {
+          earlyBlockedWrites += 1;
+          return store.writeReceipt(runDir, receipt);
         }
       },
       resolveRuntime: () => ({ ok: false, problem: "no-admitted-reviewer", probes: [] }),
@@ -1745,12 +1756,9 @@ function runMemoryStoreCycleScenario(): void {
     assert.equal(earlyBlocked.route, "BLOCKED");
     assert.equal(earlyBlocked.routeReason, "no-admitted-reviewer");
     assert.equal(earlyBlocked.exitCode, 21);
-    assert.strictEqual(earlyBlocked.receipt, earlyBlockedReceipt);
-    assert.deepEqual(earlyBlocked.receiptPersistence, {
-      state: "unpersisted",
-      problem: "receipt-exists",
-      detail: "write-once collision"
-    });
+    assert.equal(earlyBlocked.receipt, undefined);
+    assert.equal(earlyBlocked.receiptPersistence, undefined);
+    assert.equal(earlyBlockedWrites, 0);
 
     let preConstructionWrites = 0;
     const preConstruction = runCycle({
@@ -2116,10 +2124,15 @@ function runVerifyScenario(): void {
       }),
       now: () => "2026-08-31T00:21:00.000Z"
     });
-    assert.equal(noRuntime.receipt?.judgment, null);
-    const skippedPacket = readJsonFile(noRuntime.packetPath as string);
-    assert.ok(skippedPacket.ok && noRuntime.receipt !== undefined);
-    const skippedVerification = verifyReceipt({ receipt: noRuntime.receipt, packet: skippedPacket.value });
+    // Admission is preflight, so this kernel writes no skip receipt; skip
+    // receipts written by earlier kernels still verify.
+    assert.equal(noRuntime.receipt, undefined);
+    const frozenSkip = path.join(root, "fixtures", "receipt-compat", "v1.4", "blocked-before-review");
+    const skippedReceipt = readJsonFile(path.join(frozenSkip, "receipt.json"));
+    const skippedPacket = readJsonFile(path.join(frozenSkip, "packet.json"));
+    assert.ok(skippedReceipt.ok && skippedPacket.ok);
+    assert.equal(typeof (skippedReceipt.value as ReviewReceipt).reviewerBoundary.skipReason, "string", "the fixture is a skip receipt");
+    const skippedVerification = verifyReceipt({ receipt: skippedReceipt.value, packet: skippedPacket.value });
     assert.equal(skippedVerification.verified, true, JSON.stringify(skippedVerification.violations));
 
     const attempted = runCycle({

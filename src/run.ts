@@ -21,6 +21,7 @@ import type {
   ReviewReceipt,
   Route,
   RuntimeExecution,
+  RuntimeProbe,
   RuntimeProvenance,
   RuntimeUsageSummary,
   ValidationResult,
@@ -400,20 +401,39 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
   // Without --out, artifacts go to the durable default root, never to a
   // directory relative to where TORTURE was started. An invalid default
   // artifact-root configuration is resolved before any evidence capture.
+  // artifactBase is the directory run directories will be created under,
+  // when the kernel knows it: --out, or the default root of a store it
+  // composes. An injected store without --out keeps its base to itself, so
+  // only the run-directory check below covers it.
   let store = options.artifactStore;
+  let artifactBase = options.outDir;
   if (store === undefined) {
-    let baseDir = options.outDir;
-    if (baseDir === undefined) {
+    if (artifactBase === undefined) {
       const artifactRoot = resolveDefaultArtifactRoot();
       if (!artifactRoot.ok) {
         return operationalFailure({ problem: "invalid-artifact-root", detail: artifactRoot.detail });
       }
-      baseDir = artifactRoot.path;
+      artifactBase = artifactRoot.path;
     }
-    store = createFsArtifactStore({ baseDir });
+    store = createFsArtifactStore({ baseDir: artifactBase });
+  }
+
+  // Only the budget configuration is validated here; whether the assembled
+  // packet fits it depends on check output and is decided after evidence.
+  const maxPacketBytes = options.maxPacketBytes ?? resolveMaxPacketBytes();
+  if (maxPacketBytes === null) {
+    return operationalFailure({ problem: "invalid-budget-limit", detail: "TORTURE_MAX_PACKET_BYTES is not a positive integer" });
+  }
+  // The reviewer timeout is live-review configuration: prepare-only never
+  // reads it, so it cannot stop a prepare-only run.
+  let reviewerTimeoutMs: number | null = null;
+  if (options.prepareOnly !== true) {
+    reviewerTimeoutMs = options.reviewerTimeoutMs ?? resolveReviewerTimeoutMs();
+    if (reviewerTimeoutMs === null) {
+      return operationalFailure({ problem: "invalid-reviewer-timeout", detail: "TORTURE_REVIEWER_TIMEOUT_MS is not a positive integer" });
+    }
   }
   const reader = options.snapshotReader ?? createGitSnapshotReader();
-  const resolve = options.resolveRuntime ?? ((preference?: string) => resolveReviewer({ preference }));
 
   const range = reader.validateRange({ repo: intent.repo, base: intent.base, candidate: intent.candidate });
   if (!range.ok) {
@@ -444,6 +464,29 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
     });
   }
 
+  // Preflight, before any repository-controlled check executes. Artifact
+  // placement: once the review repository's real root is observed, an
+  // artifact base inside it (symlinks resolved where they exist) is refused.
+  if (artifactBase !== undefined && isInsideDirectory(artifactBase, entry.repoRoot)) {
+    return blockedOutcome({
+      problem: "artifact-dir-inside-review-workspace",
+      detail: `artifact directory ${artifactBase} lies inside the observed review repository ${entry.repoRoot}; packets and receipts must be stored outside it`
+    });
+  }
+
+  // Live-review admission: the admitted reviewer and the critic's prompt and
+  // schema are established before checks, and these exact values are used
+  // for the one critic call. Prepare-only resolves no reviewer and reads no
+  // critic-specific input.
+  let liveReview: LiveReview | null = null;
+  if (options.prepareOnly !== true) {
+    const admission = admitLiveReview(options, reviewerTimeoutMs as number);
+    if (!admission.ok) {
+      return blockedOutcome({ problem: admission.routeReason, violations: admission.violations });
+    }
+    liveReview = admission.review;
+  }
+
   const evidenceOutcome = reader.readEvidence({
     repo: intent.repo,
     base: intent.base,
@@ -455,10 +498,6 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
     return blockedOutcome({ problem: evidenceOutcome.problem, detail: evidenceOutcome.detail });
   }
 
-  const maxPacketBytes = options.maxPacketBytes ?? resolveMaxPacketBytes();
-  if (maxPacketBytes === null) {
-    return operationalFailure({ problem: "invalid-budget-limit", detail: "TORTURE_MAX_PACKET_BYTES is not a positive integer" });
-  }
   const assembled = assemblePacket({
     subject: {
       repo: intent.repo,
@@ -487,6 +526,8 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
   }
   const packet = assembled.packet;
 
+  // Defence in depth: the run directory itself, which also covers an
+  // injected store whose base the kernel does not know.
   const runDir = store.resolveRunDir(packet, options.outDir);
   if (isInsideDirectory(runDir, entry.repoRoot)) {
     return blockedOutcome({
@@ -525,7 +566,7 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
   progress.packetSha256 = packet.packetSha256;
   progress.packetPath = packetPath;
 
-  if (options.prepareOnly === true) {
+  if (liveReview === null) {
     return {
       prepared: true,
       prepareOnly: true,
@@ -537,128 +578,11 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
     };
   }
 
-  // K2: invocation is the authorization; deterministic admission before spend.
-  const resolution = options.resolveRuntime
-    ? options.resolveRuntime(options.reviewerName)
-    : resolve(options.reviewerName);
-  const reviewerTimeoutMs = options.reviewerTimeoutMs ?? resolveReviewerTimeoutMs();
-
-  if (!resolution.ok) {
-    return writeBlockedReceipt({
-      packet,
-      runDir,
-      store,
-      now,
-      kernelVersion,
-      routeReason: "no-admitted-reviewer",
-      violations: [
-        {
-          rule: "runtime.admission",
-          detail: summarizeProbes(resolution)
-        }
-      ],
-      packetPath,
-      progress
-    });
-  }
-  // Admission fails closed before spend: the resolution must carry an
-  // admitting probe for the exact runtime it selected.
-  const probe = resolution.probes.find((probeEntry) => probeEntry.runtime === resolution.runtime.name) ?? null;
-  if (probe === null || probe.admitted !== true) {
-    return writeBlockedReceipt({
-      packet,
-      runDir,
-      store,
-      now,
-      kernelVersion,
-      routeReason: "no-admitted-reviewer",
-      violations: [
-        {
-          rule: "runtime.admission",
-          detail: probe === null
-            ? `no probe recorded for selected runtime ${resolution.runtime.name}`
-            : summarizeProbes(resolution)
-        }
-      ],
-      packetPath,
-      progress
-    });
-  }
-  if (reviewerTimeoutMs === null) {
-    return operationalFailure({
-      prepared: true,
-      problem: "invalid-reviewer-timeout",
-      detail: "TORTURE_REVIEWER_TIMEOUT_MS is not a positive integer",
-      packetSha256: packet.packetSha256,
-      packetPath
-    });
-  }
-
   // K3: one fresh critic from a scratch directory holding only the packet
   // and the output contract. The entry observation above is the pre-review
   // baseline: the kernel itself writes nothing inside the review repository
   // (enforced above), so the baseline holds until the critic is launched.
-  const runtime = resolution.runtime;
-  let schemaContent: string;
-  try {
-    schemaContent = readFileSync(options.judgmentSchemaPathOverride ?? JUDGMENT_SCHEMA_PATH, "utf8");
-  } catch (error) {
-    return writeBlockedReceipt({
-      packet,
-      runDir,
-      store,
-      now,
-      kernelVersion,
-      routeReason: "schema-unavailable",
-      violations: [{ rule: "run.schema.unavailable", detail: String((error as Error).message) }],
-      packetPath,
-      progress
-    });
-  }
-  if (schemaContent.trim().length === 0) {
-    return writeBlockedReceipt({
-      packet,
-      runDir,
-      store,
-      now,
-      kernelVersion,
-      routeReason: "schema-unavailable",
-      violations: [{ rule: "run.schema.unavailable", detail: "judgment schema content is empty; output-shape enforcement cannot be guaranteed" }],
-      packetPath,
-      progress
-    });
-  }
-  try {
-    JSON.parse(schemaContent);
-  } catch {
-    return writeBlockedReceipt({
-      packet,
-      runDir,
-      store,
-      now,
-      kernelVersion,
-      routeReason: "schema-unavailable",
-      violations: [{ rule: "run.schema.unavailable", detail: "judgment schema content is not parseable JSON; output-shape enforcement cannot be guaranteed" }],
-      packetPath,
-      progress
-    });
-  }
-  let criticPrompt: string;
-  try {
-    criticPrompt = readFileSync(options.criticPromptPathOverride ?? CRITIC_PROMPT_PATH, "utf8");
-  } catch (error) {
-    return writeBlockedReceipt({
-      packet,
-      runDir,
-      store,
-      now,
-      kernelVersion,
-      routeReason: "prompt-unavailable",
-      violations: [{ rule: "run.prompt.unavailable", detail: String((error as Error).message) }],
-      packetPath,
-      progress
-    });
-  }
+  const { runtime, probe, schemaContent, criticPrompt } = liveReview;
   const scratchDir = mkdtempSync(path.join(tmpdir(), "torture-review-"));
   let attempt: ReturnType<typeof executeReviewer>;
   try {
@@ -676,7 +600,7 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
       schemaContent,
       outputPath,
       promptText,
-      timeoutMs: reviewerTimeoutMs
+      timeoutMs: liveReview.reviewerTimeoutMs
     };
     attempt = executeReviewer(runtime, request, packet.packetSha256, progress);
   } finally {
@@ -787,76 +711,68 @@ function summarizeProbes(resolution: { probes: { runtime: string; admitted: bool
     .slice(0, 480);
 }
 
-function writeBlockedReceipt({
-  packet,
-  runDir,
-  store,
-  now,
-  kernelVersion,
-  routeReason,
-  violations,
-  packetPath,
-  progress
-}: {
-  packet: ReviewPacket;
-  runDir: string;
-  store: ArtifactStorePort;
-  now: () => string;
-  kernelVersion: string;
-  routeReason: string;
-  violations: Violation[];
-  packetPath: string;
-  progress: CycleProgress;
-}): CycleOutcome {
-  const createdAt = now();
-  const receiptId = sha256Hex(
-    canonicalize({
-      packetSha256: packet.packetSha256,
-      runtime: "none",
-      createdAt,
-      nonce: randomUUID()
-    })
-  ).slice(0, 32);
-  const validation = { valid: false, violations };
-  const mutationCheck = { checked: false, changed: false, reason: "review-not-launched" };
-  const derived = deriveRoute({
-    validation,
-    judgment: null,
-    execution: null,
-    reviewerAdmitted: false,
-    mutationCheck,
-    skipReason: routeReason
-  });
-  progress.route = derived.route;
-  progress.routeReason = derived.routeReason;
-  const receipt = buildReceipt({
-    receiptId,
-    createdAt,
-    kernelVersion,
-    packet,
-    reviewerBoundary: { runtime: null, isolation: null, usage: null, skipReason: routeReason },
-    judgment: null,
-    validation,
-    route: derived.route,
-    routeReason: derived.routeReason,
-    mutationCheck,
-    policyIdentity: null
-  });
-  const receiptPersistence = persistReceipt(store, runDir, receipt);
-  return {
-    prepared: true,
-    prepareOnly: false,
-    route: derived.route,
-    reviewerInvocation: "not-invoked",
-    exitCode: receiptPersistence.state === "persisted" ? derived.exitCode : RECEIPT_UNPERSISTED_EXIT_CODE,
-    routeReason: derived.routeReason,
-    violations,
-    packetSha256: packet.packetSha256,
-    packetPath,
-    problem: receiptPersistence.state === "unpersisted" ? receiptPersistence.problem : undefined,
-    detail: receiptPersistence.state === "unpersisted" ? receiptPersistence.detail : undefined,
-    receiptPath: receiptPersistence.state === "persisted" ? receiptPersistence.path : undefined,
-    receipt,
-    receiptPersistence
-  };
+// K2: invocation is the authorization; deterministic admission before spend.
+// Everything the one critic call needs from outside the packet, established
+// once in preflight.
+interface LiveReview {
+  runtime: ReviewerRuntimePort;
+  probe: RuntimeProbe;
+  schemaContent: string;
+  criticPrompt: string;
+  reviewerTimeoutMs: number;
+}
+
+type LiveReviewAdmission =
+  | { ok: true; review: LiveReview }
+  | { ok: false; routeReason: "no-admitted-reviewer" | "schema-unavailable" | "prompt-unavailable"; violations: Violation[] };
+
+function admitLiveReview(options: CycleOptions, reviewerTimeoutMs: number): LiveReviewAdmission {
+  const resolve = options.resolveRuntime ?? ((preference?: string) => resolveReviewer({ preference }));
+  const resolution = resolve(options.reviewerName);
+  if (!resolution.ok) {
+    return { ok: false, routeReason: "no-admitted-reviewer", violations: [{ rule: "runtime.admission", detail: summarizeProbes(resolution) }] };
+  }
+  // Admission fails closed before spend: the resolution must carry an
+  // admitting probe for the exact runtime it selected.
+  const probe = resolution.probes.find((probeEntry) => probeEntry.runtime === resolution.runtime.name) ?? null;
+  if (probe === null || probe.admitted !== true) {
+    return {
+      ok: false,
+      routeReason: "no-admitted-reviewer",
+      violations: [{
+        rule: "runtime.admission",
+        detail: probe === null ? `no probe recorded for selected runtime ${resolution.runtime.name}` : summarizeProbes(resolution)
+      }]
+    };
+  }
+
+  let schemaContent: string;
+  try {
+    schemaContent = readFileSync(options.judgmentSchemaPathOverride ?? JUDGMENT_SCHEMA_PATH, "utf8");
+  } catch (error) {
+    return { ok: false, routeReason: "schema-unavailable", violations: [{ rule: "run.schema.unavailable", detail: String((error as Error).message) }] };
+  }
+  if (schemaContent.trim().length === 0) {
+    return {
+      ok: false,
+      routeReason: "schema-unavailable",
+      violations: [{ rule: "run.schema.unavailable", detail: "judgment schema content is empty; output-shape enforcement cannot be guaranteed" }]
+    };
+  }
+  try {
+    JSON.parse(schemaContent);
+  } catch {
+    return {
+      ok: false,
+      routeReason: "schema-unavailable",
+      violations: [{ rule: "run.schema.unavailable", detail: "judgment schema content is not parseable JSON; output-shape enforcement cannot be guaranteed" }]
+    };
+  }
+  let criticPrompt: string;
+  try {
+    criticPrompt = readFileSync(options.criticPromptPathOverride ?? CRITIC_PROMPT_PATH, "utf8");
+  } catch (error) {
+    return { ok: false, routeReason: "prompt-unavailable", violations: [{ rule: "run.prompt.unavailable", detail: String((error as Error).message) }] };
+  }
+  return { ok: true, review: { runtime: resolution.runtime, probe, schemaContent, criticPrompt, reviewerTimeoutMs } };
 }
