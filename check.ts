@@ -734,6 +734,7 @@ function runPrepareCycleScenario(): void {
     assert.equal(invalidIntent.exitCode, 21);
 
     const emptyDiff = runCycle({
+      prepareOnly: true,
       intent: { ...scenarioIntent(repo), base: repo.candidate },
       snapshotReader: reader,
       artifactStore: store
@@ -748,6 +749,7 @@ function runPrepareCycleScenario(): void {
     assert.equal(missingCommit.problem, "invalid-range");
 
     const badSupport = runCycle({
+      prepareOnly: true,
       intent: { ...scenarioIntent(repo), supportingFiles: [{ path: "nope.txt" }] },
       snapshotReader: reader,
       artifactStore: store
@@ -755,6 +757,7 @@ function runPrepareCycleScenario(): void {
     assert.equal(badSupport.problem, "supporting-content");
 
     const overBudget = runCycle({
+      prepareOnly: true,
       intent: scenarioIntent(repo),
       maxPacketBytes: 10,
       snapshotReader: reader,
