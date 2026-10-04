@@ -174,7 +174,7 @@ function blockedOutcome(partial: Partial<CycleOutcomeFields> & { problem?: strin
 
 // Operational failure: configuration or input the protocol baseline names
 // (unreadable or invalid intent, invalid budget or timeout configuration,
-// kernel version unavailable, unusable default artifact root). It is not a review route, writes no receipt,
+// kernel version unavailable, invalid default artifact-root configuration). It is not a review route, writes no receipt,
 // and keeps the existing exit code. Workspace, range, evidence, admission and
 // contract stops remain BLOCKED routes for now.
 export const OPERATIONAL_FAILURE_EXIT_CODE = ROUTE_EXIT_CODES.BLOCKED;
@@ -398,8 +398,8 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
   }
 
   // Without --out, artifacts go to the durable default root, never to a
-  // directory relative to where TORTURE was started. An unusable root is
-  // configuration, resolved before any evidence capture.
+  // directory relative to where TORTURE was started. An invalid default
+  // artifact-root configuration is resolved before any evidence capture.
   let store = options.artifactStore;
   if (store === undefined) {
     let baseDir = options.outDir;

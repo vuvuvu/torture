@@ -597,8 +597,8 @@ violations, and `mutationCheck` marked `checked: false` with reason
 range and the prepared-workspace entry refusals) produce a plain BLOCKED
 outcome with nothing on disk; a persistence failure reports `unpersisted`
 instead. Configuration and input failures (invalid intent, an invalid budget
-or timeout from the environment, an unusable default artifact root,
-kernel-version loss) are not in this family
+or timeout from the environment, an invalid default artifact-root
+configuration, kernel-version loss) are not in this family
 at all: they are operational failures with no receipt. A recoverable
 unexpected exception reports `internal-error`, also an operational failure.
 An operational failure is never itself a review route. Before route
