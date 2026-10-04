@@ -12,22 +12,25 @@ Each part of that sentence is scoped deliberately: the exact candidate, the stat
 
 ### Caller
 
-The caller supplies the intent:
+The caller supplies the intent (version `"2"`):
 
 - repository;
 - exact base and candidate commits;
-- mission;
-- acceptance criteria;
+- the caller obligation: mission and acceptance criteria;
+- `intentSource`, declaring who wrote that obligation, and the verbatim `callerRequest` when it is the caller's own words;
+- the worker's claims (`workerClaims`);
 - declared checks;
 - optional supporting files;
 - known risks;
 - omitted evidence.
 
-The caller owns the question being asked.
+The caller owns the question being asked. The mission and acceptance criteria are the obligation the critic holds the candidate to.
 
 ### Worker
 
-The worker produces the candidate change.
+The worker produces the candidate change and states its explicit claims about it. Those claims travel in the intent as `workerClaims`.
+
+Worker claims are required and recorded, but untrusted. The critic tests them against the caller obligation; narrowing a claim cannot remove an obligation, and a worker's restatement of the requirement never silently becomes the caller obligation.
 
 The worker's summary or private reasoning is not itself review evidence.
 
@@ -49,7 +52,9 @@ The critic does not validate its own response.
 
 TORTURE validates the shape of the intent, not the motives of its author.
 
-A valid intent must identify a concrete review subject and provide a mission, acceptance criteria, and at least one declared check.
+A valid intent must identify a concrete review subject and provide a mission, acceptance criteria, a declared `intentSource`, at least one worker claim, and at least one declared check. An `intentSource` of `verbatim-request` also requires the verbatim `callerRequest`. Intent version `"1"`, which merged caller intent and worker claims into one field, is refused.
+
+`intentSource` is a declaration: `verbatim-request` (the caller's own words), `harness` (a harness-supplied requirement), or `worker-reformulation` (the worker's restatement of the request). TORTURE records it but cannot prove who wrote the obligation, so a worker's restatement must stay labelled `worker-reformulation`. Whether a reconstructed obligation can support an actionable approval is an open owner decision (D1 in the [integration protocol](integration-protocol.md#d1-intent-provenance)).
 
 The caller is responsible for choosing a question that actually represents the work they want reviewed.
 

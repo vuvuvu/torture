@@ -9,6 +9,12 @@ create new behavior.
 Where a guarantee is deliberately limited, the limitation is stated with it.
 Nothing beyond the listed enforcement is promised.
 
+The [integration protocol](integration-protocol.md) is the normative baseline
+for every integration: actors, lifecycle, retry authority and invariants, from
+preparation to cleanup. It states requirements, including ones the current
+implementation does not yet meet, and lists that non-conformance. This
+document states what the repository enforces today.
+
 ## Guarantees
 
 ### GOV-01: one bounded cycle, no workflow authority
@@ -34,9 +40,10 @@ boundary after a review is the caller's responsibility.
 
 ### GOV-02: exact subject, admitted evidence, and bounded packet
 
-A review is about an exact Git `(base, candidate)` pair, mission, acceptance
-criteria, declared checks, selected supporting content, known risks, and stated
-omissions. The packet is the critic's evidence boundary. It is canonically
+A review is about an exact Git `(base, candidate)` pair, the caller
+obligation (mission and acceptance criteria) with its declared provenance, the
+worker claims under test, declared checks, selected supporting content, known
+risks, and stated omissions. The packet is the critic's evidence boundary. It is canonically
 hashed and size-bounded. Evidence outside the packet is not treated as
 reviewed. An approval is therefore scoped judgment, not proof of
 whole-project correctness.
@@ -323,3 +330,7 @@ work. Crossing one requires a new decision.
    so the installed kernel's current rules re-derive older receipts. A
    second policy-version system is deferred until a rule change must apply
    to artifact versions that already exist, which gating cannot express.
+
+The integration protocol records further open owner decisions: intent
+provenance, reviewer and policy identity, and TORTURE reviewing TORTURE
+([D1 to D3](integration-protocol.md#open-owner-decisions)).
