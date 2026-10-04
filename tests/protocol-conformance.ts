@@ -7,10 +7,13 @@
 // reporting (I7) on every structured run result. The D cases cover the
 // durable artifact root: packets and receipts are durable artifacts kept
 // together outside the source and the prepared subject, and survive
-// disposal of the subject and of internal scratch state.
+// disposal of the subject and of internal scratch state. The P cases cover
+// preflight ordering: failures knowable before repository-controlled checks
+// are found before those checks execute, proved with a marker check rather
+// than by the returned values alone.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +23,7 @@ import { runCycle, type CycleOptions, type CycleOutcome } from "../src/run.ts";
 import { verifyReceipt } from "../src/verify.ts";
 import { createFsArtifactStore, resolveDefaultArtifactRoot } from "../src/adapters/fs-artifact-store.ts";
 import { createGitSnapshotReader } from "../src/adapters/git-snapshot-reader.ts";
-import type { RuntimeResolution } from "../src/adapters/reviewer/resolve.ts";
+import { resolveReviewer, type RuntimeResolution } from "../src/adapters/reviewer/resolve.ts";
 import type { CriticJudgment } from "../src/core/types.ts";
 import type { CriticRequest, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "../src/ports/reviewer-runtime.ts";
 import type { SnapshotReaderPort } from "../src/ports/snapshot-reader.ts";
@@ -107,9 +110,10 @@ function cycle(options: Partial<CycleOptions>): CycleOutcome {
   }));
 }
 
-function withEnv<T>(name: string, value: string, body: () => T): T {
+function withEnv<T>(name: string, value: string | undefined, body: () => T): T {
   const previous = process.env[name];
-  process.env[name] = value;
+  if (value === undefined) delete process.env[name];
+  else process.env[name] = value;
   try {
     return body();
   } finally {
@@ -145,6 +149,49 @@ function runCli(args: string[], env: NodeJS.ProcessEnv = process.env, cwd: strin
   }
   observed.push(json);
   return { status: result.status, json };
+}
+
+
+// Ordering evidence. A declared check that writes a marker file outside the
+// review repository: the marker exists exactly when repository-controlled
+// checks executed.
+interface Marked {
+  intent: typeof intent;
+  marker: string;
+}
+
+function marked(label: string, subject: { dir: string; base: string; candidate: string } = repo, extraCommand = ""): Marked {
+  const marker = path.join(work, `marker-${label}`);
+  const command = `printf ran > '${marker}'${extraCommand.length > 0 ? ` && ${extraCommand}` : ""}`;
+  return {
+    intent: { ...intent, repo: subject.dir, base: subject.base, candidate: subject.candidate, checks: [{ command: "cat a.txt" }, { command }] },
+    marker
+  };
+}
+
+// A preflight failure: declared checks never ran, nothing was prepared or
+// persisted, and the critic was never invoked.
+function assertBeforeChecks(outcome: CycleOutcome | Record<string, unknown>, subject: Marked, label: string): void {
+  assert.equal(existsSync(subject.marker), false, `${label}: declared checks must not execute after a preflight failure`);
+  assert.equal(outcome.reviewerInvocation, "not-invoked", `${label}: every preflight failure is not-invoked`);
+  assert.equal(outcome.prepared, false, `${label}: nothing was prepared`);
+  assert.equal(outcome.packetPath, undefined, `${label}: no packet is written`);
+  assert.equal(outcome.packetSha256, undefined, `${label}: no packet identity is fabricated`);
+  assert.equal(outcome.receipt, undefined, `${label}: no receipt is fabricated`);
+  assert.equal(outcome.receiptPath, undefined, `${label}: no receipt path`);
+}
+
+// A preflight review stop keeps its existing BLOCKED classification.
+function assertBlockedBeforeChecks(outcome: CycleOutcome | Record<string, unknown>, subject: Marked, routeReason: string, label: string): void {
+  assert.equal(outcome.route, "BLOCKED", `${label}: ${JSON.stringify(outcome)}`);
+  assert.equal(outcome.routeReason, routeReason, `${label}: routeReason`);
+  assert.equal(outcome.exitCode, 21, `${label}: exit code`);
+  assertBeforeChecks(outcome, subject, label);
+}
+
+function countingResolver(resolution: RuntimeResolution): { resolve: () => RuntimeResolution; calls: () => number } {
+  let calls = 0;
+  return { resolve: () => { calls += 1; return resolution; }, calls: () => calls };
 }
 
 const cases: Record<string, () => void> = {
@@ -461,6 +508,221 @@ const cases: Record<string, () => void> = {
     assert.equal(resolveDefaultArtifactRoot({ TORTURE_HOME: "." }, () => home).ok, false);
   },
 
+  // P1, preflight ordering: malformed packet-budget configuration is found
+  // before checks. Whether the assembled packet fits the budget still
+  // depends on check output, so that stop stays after evidence.
+  "P1 invalid packet-budget configuration fails before checks": () => {
+    const subject = marked("p1");
+    const outcome = withEnv("TORTURE_MAX_PACKET_BYTES", "abc", () => cycle({ intent: subject.intent }));
+    assertOperational(outcome, "invalid-budget-limit", "P1");
+    assertBeforeChecks(outcome, subject, "P1");
+    const prepareOnly = marked("p1-prepare");
+    const prepared = withEnv("TORTURE_MAX_PACKET_BYTES", "abc", () => cycle({ intent: prepareOnly.intent, prepareOnly: true }));
+    assertOperational(prepared, "invalid-budget-limit", "P1 prepare-only");
+    assertBeforeChecks(prepared, prepareOnly, "P1 prepare-only");
+    const oversized = marked("p1-size");
+    const over = cycle({ intent: oversized.intent, maxPacketBytes: 1 });
+    assert.equal(over.routeReason, "packet-over-budget", JSON.stringify(over));
+    assert.equal(existsSync(oversized.marker), true, "P1: the size limit itself is applied after evidence");
+  },
+
+  // P2, preflight ordering: malformed reviewer-timeout configuration on a
+  // live run is found before checks, and before reviewer admission.
+  "P2 invalid reviewer-timeout configuration fails before checks on a live run": () => {
+    const subject = marked("p2");
+    const resolver = countingResolver({ ok: false, problem: "no-admitted-reviewer", probes: [] });
+    const outcome = withEnv("TORTURE_REVIEWER_TIMEOUT_MS", "abc", () => cycle({ intent: subject.intent, resolveRuntime: resolver.resolve }));
+    assertOperational(outcome, "invalid-reviewer-timeout", "P2");
+    assertBeforeChecks(outcome, subject, "P2");
+    assert.equal(resolver.calls(), 0, "P2: configuration is resolved before reviewer admission");
+    const viaCli = marked("p2-cli");
+    const { status, json } = runCli(["run", "--intent", writeIntentFile(viaCli.intent), "--out", path.join(work, "runs-p2-cli")], { ...process.env, TORTURE_REVIEWER_TIMEOUT_MS: "abc" });
+    assertOperational(json, "invalid-reviewer-timeout", "P2 via CLI");
+    assertBeforeChecks(json, viaCli, "P2 via CLI");
+    assert.equal(status, 21);
+  },
+
+  // P3, preflight ordering: reviewer availability and admission are
+  // established before checks. The stop keeps its BLOCKED route.
+  "P3 unavailable or unadmitted reviewer fails before checks": () => {
+    const none = marked("p3-none");
+    assertBlockedBeforeChecks(cycle({ intent: none.intent, resolveRuntime: () => ({ ok: false, problem: "no-admitted-reviewer", probes: [] }) }), none, "no-admitted-reviewer", "P3 none");
+    const runtime = stubRuntime({});
+    const unprobed = marked("p3-unprobed");
+    assertBlockedBeforeChecks(cycle({ intent: unprobed.intent, resolveRuntime: () => ({ ok: true, runtime, probes: [] }) }), unprobed, "no-admitted-reviewer", "P3 unprobed");
+    const refused = marked("p3-refused");
+    const notAdmitted = { ...runtime.probe(), admitted: false, errors: ["not logged in"] };
+    const outcome = cycle({ intent: refused.intent, resolveRuntime: () => ({ ok: true, runtime, probes: [notAdmitted] }) });
+    assertBlockedBeforeChecks(outcome, refused, "no-admitted-reviewer", "P3 refused");
+    assert.ok(outcome.violations?.some((entry) => entry.rule === "runtime.admission"), "P3: the probe summary is reported");
+    const viaCli = marked("p3-cli");
+    const { status, json } = runCli(["run", "--intent", writeIntentFile(viaCli.intent), "--reviewer", "no-such-reviewer", "--out", path.join(work, "runs-p3-cli")]);
+    assertBlockedBeforeChecks(json, viaCli, "no-admitted-reviewer", "P3 via CLI");
+    assert.equal(status, 21);
+  },
+
+  // P4, preflight ordering: the judgment schema (readable, non-empty,
+  // parseable JSON) and the critic prompt (readable) are established before
+  // checks. The stops keep their BLOCKED routes.
+  "P4 unavailable or invalid prompt or schema fails before checks": () => {
+    const emptySchema = path.join(work, "empty.schema.json");
+    writeFileSync(emptySchema, "   \n");
+    const badSchema = path.join(work, "bad.schema.json");
+    writeFileSync(badSchema, "{ not json");
+    const variants: [string, Partial<CycleOptions>, string, string][] = [
+      ["schema missing", { judgmentSchemaPathOverride: path.join(work, "no-such.schema.json") }, "schema-unavailable", "run.schema.unavailable"],
+      ["schema empty", { judgmentSchemaPathOverride: emptySchema }, "schema-unavailable", "run.schema.unavailable"],
+      ["schema unparseable", { judgmentSchemaPathOverride: badSchema }, "schema-unavailable", "run.schema.unavailable"],
+      ["prompt missing", { criticPromptPathOverride: path.join(work, "no-such-prompt.md") }, "prompt-unavailable", "run.prompt.unavailable"]
+    ];
+    for (const [label, overrides, routeReason, rule] of variants) {
+      const subject = marked(`p4-${label.replace(/ /g, "-")}`);
+      let invoked = 0;
+      const outcome = cycle({ intent: subject.intent, resolveRuntime: admitted(stubRuntime({ invoke: () => { invoked += 1; return completed(); } })), ...overrides });
+      assertBlockedBeforeChecks(outcome, subject, routeReason, `P4 ${label}`);
+      assert.ok(outcome.violations?.some((entry) => entry.rule === rule), `P4 ${label}: ${rule} is reported`);
+      assert.equal(invoked, 0, `P4 ${label}: the critic is never invoked`);
+    }
+  },
+
+  // P5, preflight ordering and artifact placement: an explicit --out inside
+  // the observed review repository is refused before checks, Git-ignored
+  // and relative destinations included.
+  "P5 explicit --out inside the review repository fails before checks": () => {
+    const subject = buildRepo();
+    const inside = marked("p5-inside", subject);
+    const insideOut = path.join(subject.dir, "runs-inside");
+    assertBlockedBeforeChecks(cycle({ intent: inside.intent, artifactStore: undefined, outDir: insideOut }), inside, "artifact-dir-inside-review-workspace", "P5 inside");
+    assert.equal(existsSync(insideOut), false, "P5: nothing is created inside the review repository");
+    writeFileSync(path.join(subject.dir, ".git", "info", "exclude"), "ignored-runs/\n");
+    const ignored = marked("p5-ignored", subject);
+    assertBlockedBeforeChecks(cycle({ intent: ignored.intent, artifactStore: undefined, outDir: path.join(subject.dir, "ignored-runs") }), ignored, "artifact-dir-inside-review-workspace", "P5 ignored");
+    const atRoot = marked("p5-root", subject);
+    assertBlockedBeforeChecks(cycle({ intent: atRoot.intent, artifactStore: undefined, outDir: subject.dir }), atRoot, "artifact-dir-inside-review-workspace", "P5 repository root");
+    const relative = marked("p5-relative", subject);
+    const { status, json } = runCli(["run", "--intent", writeIntentFile(relative.intent), "--out", "rel-runs"], process.env, subject.dir);
+    assertBlockedBeforeChecks(json, relative, "artifact-dir-inside-review-workspace", "P5 relative via CLI");
+    assert.equal(status, 21);
+    assert.equal(git(subject.dir, ["status", "--porcelain", "--untracked-files=all", "--ignored"]), "", "P5: the review repository is untouched");
+  },
+
+  // P6: containment is decided on symlink-resolved paths, so a destination
+  // that only reaches the review repository through a symlink is refused
+  // before checks, for --out and for TORTURE_HOME alike.
+  "P6 symlinked artifact placement resolving inside the review repository fails before checks": () => {
+    const subject = buildRepo();
+    const link = path.join(work, "link-to-repo-p6");
+    symlinkSync(subject.dir, link, "dir");
+    const viaOut = marked("p6-out", subject);
+    assertBlockedBeforeChecks(cycle({ intent: viaOut.intent, artifactStore: undefined, outDir: path.join(link, "runs") }), viaOut, "artifact-dir-inside-review-workspace", "P6 --out");
+    const viaHome = marked("p6-home", subject);
+    const outcome = withEnv("TORTURE_HOME", link, () => cycle({ intent: viaHome.intent, artifactStore: undefined }));
+    assertBlockedBeforeChecks(outcome, viaHome, "artifact-dir-inside-review-workspace", "P6 TORTURE_HOME");
+    assert.equal(git(subject.dir, ["status", "--porcelain", "--untracked-files=all", "--ignored"]), "", "P6: the review repository is untouched");
+  },
+
+  // P7: the configured (TORTURE_HOME) and built-in (~/.torture/runs)
+  // default roots are checked against the review repository before checks.
+  "P7 configured or default artifact root inside the review repository fails before checks": () => {
+    const subject = buildRepo();
+    const configured = marked("p7-configured", subject);
+    const first = runCli(["run", "--intent", writeIntentFile(configured.intent)], envWith({ TORTURE_HOME: path.join(subject.dir, "torture-home") }));
+    assertBlockedBeforeChecks(first.json, configured, "artifact-dir-inside-review-workspace", "P7 TORTURE_HOME");
+    assert.equal(first.status, 21);
+    const builtIn = marked("p7-default", subject);
+    const second = runCli(["run", "--intent", writeIntentFile(builtIn.intent)], envWith({ HOME: subject.dir, USERPROFILE: subject.dir }));
+    assertBlockedBeforeChecks(second.json, builtIn, "artifact-dir-inside-review-workspace", "P7 ~/.torture/runs");
+    assert.equal(second.status, 21);
+    const prepareOnly = marked("p7-prepare", subject);
+    const third = runCli(["run", "--intent", writeIntentFile(prepareOnly.intent), "--prepare-only"], envWith({ TORTURE_HOME: path.join(subject.dir, "torture-home") }));
+    assertBlockedBeforeChecks(third.json, prepareOnly, "artifact-dir-inside-review-workspace", "P7 prepare-only");
+    assert.equal(git(subject.dir, ["status", "--porcelain", "--untracked-files=all", "--ignored"]), "", "P7: the review repository is untouched");
+  },
+
+  // P8: prepare-only stays reviewer-free. It resolves no reviewer, reads no
+  // timeout, prompt or schema, so none of those can stop it, and its
+  // declared checks run.
+  "P8 prepare-only runs without reviewer resolution or critic-specific configuration": () => {
+    const subject = marked("p8");
+    const resolver = countingResolver({ ok: false, problem: "no-admitted-reviewer", probes: [] });
+    const outcome = withEnv("TORTURE_REVIEWER_TIMEOUT_MS", "abc", () => cycle({
+      intent: subject.intent,
+      prepareOnly: true,
+      resolveRuntime: resolver.resolve,
+      judgmentSchemaPathOverride: path.join(work, "no-such.schema.json"),
+      criticPromptPathOverride: path.join(work, "no-such-prompt.md")
+    }));
+    assert.equal(outcome.prepared, true, JSON.stringify(outcome));
+    assert.equal(outcome.prepareOnly, true);
+    assert.equal(outcome.route, null);
+    assert.equal(outcome.exitCode, 0);
+    assert.equal(outcome.reviewerInvocation, "not-invoked");
+    assert.equal(resolver.calls(), 0, "P8: prepare-only never resolves a reviewer");
+    assert.equal(existsSync(subject.marker), true, "P8: prepare-only still runs declared checks");
+    const viaCli = marked("p8-cli");
+    const { status, json } = runCli(
+      ["run", "--intent", writeIntentFile(viaCli.intent), "--prepare-only", "--reviewer", "no-such-reviewer", "--out", path.join(work, "runs-p8-cli")],
+      { ...process.env, TORTURE_REVIEWER_TIMEOUT_MS: "abc" }
+    );
+    assert.equal(status, 0, JSON.stringify(json));
+    assert.equal(json.prepareOnly, true);
+    assert.equal(existsSync(viaCli.marker), true);
+  },
+
+  // P9: a successful live cycle uses the state established in preflight.
+  // The reviewer is resolved and probed once, before checks; the prompt and
+  // schema the critic receives are the ones loaded before checks, even
+  // though a check rewrites both files; the critic is invoked once.
+  "P9 a live cycle reuses preflight state and invokes the critic at most once": () => {
+    const promptPath = path.join(work, "p9-critic.md");
+    const schemaPath = path.join(work, "p9-judgment.schema.json");
+    const originalPrompt = readFileSync(path.join(root, "prompts", "critic.md"), "utf8");
+    const originalSchema = readFileSync(path.join(root, "schemas", "judgment.schema.json"), "utf8");
+    writeFileSync(promptPath, originalPrompt);
+    writeFileSync(schemaPath, originalSchema);
+    const subject = marked("p9", repo, `printf rewritten > '${promptPath}' && printf '{}' > '${schemaPath}'`);
+    let probes = 0;
+    let invokes = 0;
+    let resolutions = 0;
+    let markerAtResolution: boolean | undefined;
+    let seen: CriticRequest | undefined;
+    const runtime = stubRuntime({
+      probe: () => {
+        probes += 1;
+        return { runtime: "stub", binaryPath: "stub", version: "0.0.0", authenticated: true, admitted: true, warnings: [], errors: [] };
+      },
+      invoke: (request) => {
+        invokes += 1;
+        seen = request;
+        return completed();
+      },
+      extractJudgment: (_result, request) => ({ judgment: approvingJudgment(request) as CriticJudgment, outputBounded: "", usage: null })
+    });
+    const outcome = cycle({
+      intent: subject.intent,
+      judgmentSchemaPathOverride: schemaPath,
+      criticPromptPathOverride: promptPath,
+      resolveRuntime: (preference) => {
+        resolutions += 1;
+        markerAtResolution = existsSync(subject.marker);
+        return resolveReviewer({ preference: preference ?? "stub", runtimeFactory: () => runtime });
+      }
+    });
+    assert.equal(outcome.route, "APPROVED", JSON.stringify(outcome.violations ?? outcome.problem));
+    assert.equal(outcome.reviewerInvocation, "invoked");
+    assert.equal(existsSync(subject.marker), true, "P9: the declared checks ran");
+    assert.equal(readFileSync(promptPath, "utf8"), "rewritten", "P9: the check rewrote the prompt file");
+    assert.equal(resolutions, 1, "P9: the reviewer is resolved once");
+    assert.equal(probes, 1, "P9: the reviewer is probed once");
+    assert.equal(markerAtResolution, false, "P9: the reviewer is resolved before checks execute");
+    assert.equal(invokes, 1, "P9: the critic invocation boundary is crossed exactly once");
+    assert.ok(seen?.promptText.startsWith(originalPrompt.trim()), "P9: the critic receives the prompt loaded before checks");
+    assert.equal(seen?.schemaContent, originalSchema, "P9: the critic receives the schema loaded before checks");
+    const receiptPath = outcome.receiptPath as string;
+    const verified = verifyReceipt({ receipt: JSON.parse(readFileSync(receiptPath, "utf8")), packet: JSON.parse(readFileSync(outcome.packetPath as string, "utf8")) });
+    assert.equal(verified.verified, true, JSON.stringify(verified.violations));
+  },
+
   // Compatibility: verify is unchanged, so every frozen receipt, including
   // the prompt-unavailable skip receipt, still verifies.
   "Frozen receipts still verify": () => {
@@ -535,9 +797,9 @@ function approvingJudgment(request: CriticRequest): unknown {
   };
 }
 
-function writeIntentFile(): string {
+function writeIntentFile(body: unknown = intent): string {
   const file = path.join(work, "intent.json");
-  writeFileSync(file, `${JSON.stringify(intent)}\n`);
+  writeFileSync(file, `${JSON.stringify(body)}\n`);
   return file;
 }
 
