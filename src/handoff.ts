@@ -70,11 +70,15 @@ export interface HandoffArgs {
   receipt?: string;
 }
 
-export const AUTHORITY = Object.freeze({
-  granted: [] as string[],
-  notGranted: ["repair", "replay", "re-review", "commit-source-changes", "merge", "deploy", "continue-workflow"],
-  statement: "TORTURE grants no authority to repair, replay or re-review, commit source changes, merge, deploy, or continue the surrounding workflow. A verified lifecycle means the supplied lifecycle state and the persisted artifacts are consistent under TORTURE's rules; it is not semantic correctness."
-});
+// A fresh, deeply frozen boundary for every result, so no caller can
+// weaken it for itself or for a later handoff.
+export function authorityBoundary(): Readonly<{ granted: readonly string[]; notGranted: readonly string[]; statement: string }> {
+  return Object.freeze({
+    granted: Object.freeze([] as string[]),
+    notGranted: Object.freeze(["repair", "replay", "re-review", "commit-source-changes", "merge", "deploy", "continue-workflow"]),
+    statement: "TORTURE grants no authority to repair, replay or re-review, commit source changes, merge, deploy, or continue the surrounding workflow. A verified lifecycle means the supplied lifecycle state and the persisted artifacts are consistent under TORTURE's rules; it is not semantic correctness."
+  });
+}
 
 const OMISSION_SCOPE = "Omission continuity covers only omissions preparation reports; ignored files are not enumerated.";
 const ROUTES = new Set(["APPROVED", "LOOP", "BLOCKED", "ESCALATE"]);
@@ -124,7 +128,7 @@ export function assembleHandoff(input: HandoffInput, dependencies: HandoffDepend
         exitCode: 1,
         problem: "internal-error",
         detail: detail.length > 0 ? detail : undefined,
-        authority: AUTHORITY
+        authority: authorityBoundary()
       }
     };
   }
@@ -308,13 +312,18 @@ function assemble(input: HandoffInput, dependencies: HandoffDependencies): Hando
       verificationViolations.push(...outcome.violations);
     }
   } else {
-    verificationState = packetRead === undefined ? "none" : "packet-only";
+    // packet-only needs a packet that was read and validates on its own; a
+    // named packet that cannot be read or does not validate is none, with
+    // the failure in packetViolations.
+    verificationState = packet !== null && packetViolations.length === 0 ? "packet-only" : "none";
   }
 
   // Receipt persistence is a fact of the run, not of the present.
   const runPersistence = isPlainObject(run?.receiptPersistence) ? run.receiptPersistence : null;
   const atRun = run === null ? null : runPersistence === null ? "no-receipt" : runPersistence.state as "persisted" | "unpersisted";
-  const persistedLater = atRun === "unpersisted" && receipt !== null;
+  // Persisted later only when the receipt now persisted is the receipt
+  // value the run returned unpersisted.
+  const persistedLater = atRun === "unpersisted" && receipt !== null && canonicalEqual(run?.receipt, receipt);
 
   // Run-result continuity: the run result must agree with what the durable
   // artifacts establish. It never overrides them.
@@ -350,10 +359,14 @@ function assemble(input: HandoffInput, dependencies: HandoffDependencies): Hando
     }
   }
   const runContinuity = input.runResult === undefined ? "unavailable" : runViolations.length > 0 ? "failed" : "consistent";
-  const invocation = runContinuity === "consistent" ? (run as Record<string, unknown>).reviewerInvocation : "unavailable";
+  // Run-result state is used only when the run result is consistent with
+  // the artifacts; an inconsistent one contributes no invocation state,
+  // route, occurrence or blocker.
+  const trustedRun = runContinuity === "consistent" ? run : null;
+  const invocation = trustedRun === null ? "unavailable" : trustedRun.reviewerInvocation;
 
   // The route: the persisted receipt's when there is one, verbatim, else
-  // the run result's. Verification never rewrites it.
+  // a consistent run result's. Verification never rewrites it.
   let route: unknown = null;
   let routeReason: unknown = null;
   let routeSource: "receipt" | "run-result" | null = null;
@@ -361,14 +374,20 @@ function assemble(input: HandoffInput, dependencies: HandoffDependencies): Hando
     route = receipt.route;
     routeReason = receipt.routeReason;
     routeSource = "receipt";
-  } else if (run !== null && run.route !== null) {
-    route = run.route;
-    routeReason = run.routeReason ?? null;
+  } else if (trustedRun !== null && trustedRun.route !== null) {
+    route = trustedRun.route;
+    routeReason = trustedRun.routeReason ?? null;
     routeSource = "run-result";
   }
   // A live run produced a review route. It does not say a critic was
   // invoked; invocation does.
-  const occurred = receipt !== null ? true : run !== null ? run.prepareOnly !== true && run.route !== null : null;
+  const occurred = receipt !== null ? true : trustedRun !== null ? trustedRun.prepareOnly !== true && trustedRun.route !== null : null;
+  // The current blocker. A receipt-persistence failure is the run's
+  // history, reported under receiptPersistence whether or not it was later
+  // recovered, never as the review blocker.
+  const blocker = trustedRun !== null && atRun !== "unpersisted" && typeof trustedRun.problem === "string"
+    ? { problem: trustedRun.problem, detail: trustedRun.detail }
+    : null;
   const judgment = receipt !== null && isPlainObject(receipt.judgment) ? receipt.judgment : null;
   const runReceipt = isPlainObject(run?.receipt) ? run.receipt : null;
 
@@ -515,9 +534,14 @@ function assemble(input: HandoffInput, dependencies: HandoffDependencies): Hando
         omittedEvidence: packet.omittedEvidence
       },
       findings: judgment === null ? null : judgment.findings ?? null,
-      blocker: run !== null && typeof run.problem === "string" ? { problem: run.problem, detail: run.detail } : null
+      blocker
     },
-    receiptPersistence: { atRun, persistedLater },
+    receiptPersistence: {
+      atRun,
+      persistedLater,
+      problem: atRun === "unpersisted" ? runPersistence?.problem : undefined,
+      detail: atRun === "unpersisted" ? runPersistence?.detail : undefined
+    },
     verification: {
       state: verificationState,
       packetPath: packetPath ?? null,
@@ -528,9 +552,7 @@ function assemble(input: HandoffInput, dependencies: HandoffDependencies): Hando
       unpersistedReceipt: atRun === "unpersisted" ? {
         receiptId: runReceipt?.receiptId,
         route: runReceipt?.route,
-        routeReason: runReceipt?.routeReason,
-        problem: runPersistence?.problem,
-        detail: runPersistence?.detail
+        routeReason: runReceipt?.routeReason
       } : undefined,
       violations: verificationViolations
     },
@@ -551,7 +573,7 @@ function assemble(input: HandoffInput, dependencies: HandoffDependencies): Hando
     remainingState: {
       preparedSubject: record === null ? null : { root: record.ownership.root, present: existsSync(record.ownership.root), ownership: record.ownership }
     },
-    authority: AUTHORITY
+    authority: authorityBoundary()
   };
   return { exitCode, result };
 }
