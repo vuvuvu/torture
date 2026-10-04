@@ -18,6 +18,8 @@ Choose `base` as an actual ancestor that represents the requested comparison. Do
 torture prepare-subject --source <repo> --base <commit> (--candidate <commit> | --current) [--temp-parent <dir>]
 ```
 
+This is lifecycle stage 2 only: it reads no intent, runs no declared checks, invokes no critic and derives no route. `torture run --prepare-only` is a different operation on an existing subject: it captures evidence, runs the declared checks and builds and persists the packet without a critic.
+
 `--source` must be the source repository root. `--candidate` checks out an existing commit; `--current` reproduces the source's current tracked state and non-ignored untracked files and commits it as a temporary candidate in the review repository only. The subject is created under the OS temporary directory, or under `--temp-parent`, which must exist and lie outside the source. The source branch, index, HEAD and working files are never changed. The bundled skill script `prepare-review.mjs` is a thin wrapper over this command with the same arguments, result and exit codes.
 
 The result is structured JSON on stdout. Preparation is not a review: it derives no route and invokes no critic.
@@ -28,7 +30,7 @@ The result is structured JSON on stdout. Preparation is not a review: it derives
 - **Internal error**, exit `1`: `problem: "internal-error"` with `detail`, for an unexpected failure such as a failed Git or filesystem operation; no subject is kept.
 - **Usage error**, exit `64`: usage on stderr, no JSON.
 
-`ownership` is `{ marker, token, root }`. Before anything else is written into the subject, preparation creates `root` and writes the marker file `torture-ownership.json` in it, beside `repo`, owner-only, holding the same `token` (256 random bits) with the `preparationId`, `root`, `source`, `kernelVersion` and creation time. It positively identifies `root` as this preparation's subject, so disposal never has to infer ownership from the `torture-review-` name, which the kernel's own scratch directories also use. The subject belongs to the caller, who disposes of it after verification and handoff; TORTURE has no cleanup command yet. `preparation.json` beside `repo` repeats the result. `run` does not read either file.
+`ownership` is `{ marker, token, root }`. Before anything else is written into the subject, preparation creates `root` and writes the marker file `torture-ownership.json` in it, beside `repo`, owner-only, holding the same `token` (256 random bits) with the `preparationId`, `root`, `source`, `kernelVersion` and creation time. Once the marker has been written, it positively identifies `root` as this preparation's subject, so disposal never has to infer ownership from the `torture-review-` name, which the kernel's own scratch directories also use. A process or host failure between creating `root` and writing the marker can leave an unmarked directory; such a leftover is not identifiable as TORTURE-owned and must never be treated as owned because its name or location resembles a prepared subject. The subject belongs to the caller, who disposes of it after verification and handoff; TORTURE has no cleanup command yet. `preparation.json` beside `repo` repeats the result. `run` does not read either file.
 
 ## Intent
 

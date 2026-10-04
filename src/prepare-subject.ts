@@ -15,7 +15,9 @@ export const PREPARE_SUBJECT_USAGE = `usage:
 Creates a disposable review repository outside the source, at the exact
 candidate. --current reproduces the source's current tracked and
 non-ignored untracked state there as a temporary candidate commit. The
-source branch, index, HEAD and working files are never changed.
+source branch, index, HEAD and working files are never changed. It reads no
+intent, runs no declared checks and invokes no critic; that is
+\`torture run\` (\`--prepare-only\` builds the packet without a critic).
 
 The result is structured JSON. Exit 0: prepared, or prepared false with
 problem no-reviewable-superproject-change (nothing reviewable; no subject is
@@ -136,8 +138,10 @@ export function prepareSubject(request: PrepareSubjectRequest, dependencies: Pre
     }
     temp = mkdtempSync(path.join(parent, "torture-review-"));
     // The ownership record is written before anything else lands in the
-    // subject, so every surviving subject, even after a crash, is positively
-    // identifiable without trusting its name or location.
+    // subject. Once it is written, the subject is positively identifiable
+    // without trusting its name or location. A failure between mkdtemp and
+    // this write can leave an unmarked directory; that is never TORTURE-owned
+    // merely because it looks like one, and a leak beats unsafe deletion.
     const ownership = { marker: path.join(temp, OWNERSHIP_MARKER), token: randomBytes(32).toString("hex"), root: temp };
     writeFileSync(ownership.marker, `${JSON.stringify({ kind: "torture-prepared-subject", preparationId, token: ownership.token, root: temp, source, kernelVersion, createdAt: new Date().toISOString() }, null, 2)}\n`, { mode: 0o600, flag: "wx" });
     const repo = path.join(temp, "repo");

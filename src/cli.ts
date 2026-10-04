@@ -23,7 +23,8 @@ run options:
   --help                  show this help
   --version               print the package version
 
-Preparation runs declared checks, which may have their own costs and effects.
+run --prepare-only still runs declared checks, which may have their own costs
+and effects; prepare-subject reads no intent and runs no declared checks.
 Each run writes packet.json and its receipt to one new run directory. The
 default root does not depend on the working directory. Packets contain
 source, diffs and check output; run directories are retained, owner-only,
