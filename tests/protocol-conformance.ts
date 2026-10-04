@@ -1299,8 +1299,10 @@ const cases: Record<string, () => void> = {
 
   // H8, I9: a receipt persistence failure is packet-only with the
   // unpersisted receipt value kept and its route preserved. The run's
-  // unpersisted outcome is historical: the same receipt persisted later
-  // verifies, a different one breaks run-result continuity.
+  // unpersisted outcome is historical and its storage failure stays under
+  // receiptPersistence, never as the review blocker. Only the same receipt
+  // persisted later counts as persistedLater and verifies; a different one
+  // does not, and breaks run-result continuity.
   "H8 receipt persistence failure is packet-only and stays historical": () => {
     const preparation = preparedSubject();
     const runs = path.join(work, "h8-runs");
@@ -1316,6 +1318,8 @@ const cases: Record<string, () => void> = {
     assert.equal(unpersisted.review.occurred, true);
     assert.equal(unpersisted.receiptPersistence.atRun, "unpersisted");
     assert.equal(unpersisted.receiptPersistence.persistedLater, false);
+    assert.equal(unpersisted.receiptPersistence.problem, "disk-full", "H8: the storage failure is reported as persistence history");
+    assert.equal(unpersisted.review.blocker, null, "H8: a storage failure is not a review blocker");
     assert.equal(unpersisted.lifecycle.state, "incomplete");
     assertReason(unpersisted, "verification-packet-only", "H8");
 
@@ -1328,11 +1332,19 @@ const cases: Record<string, () => void> = {
     assert.equal(persisted.receiptPersistence.persistedLater, true);
     assert.equal(persisted.runResult.continuity, "consistent", JSON.stringify(persisted.runResult));
     assert.equal(persisted.lifecycle.state, "verified");
+    assert.equal(persisted.review.routeSource, "receipt");
+    assert.equal(persisted.receiptPersistence.problem, "disk-full", "H8: the recovered failure stays visible as history");
+    assert.equal(persisted.review.blocker, null, "H8: a recovered storage failure is not the current blocker");
 
     const other = path.join(runDir, "receipt-other.json");
     writeFileSync(other, `${JSON.stringify({ ...(run.receipt as Record<string, unknown>), createdAt: "2000-01-01T00:00:00.000Z" }, null, 2)}\n`);
     const different = handoff({ scope: "accepted", preparation: supplied(preparation), runResult: supplied(run), receiptPath: other }).result;
     assert.equal(different.runResult.continuity, "failed", "H8: a different receipt is not the run's receipt");
+    assert.equal(different.receiptPersistence.atRun, "unpersisted");
+    assert.equal(different.receiptPersistence.persistedLater, false, "H8: a different receipt was not persisted later");
+    assert.equal(different.review.route, "APPROVED");
+    assert.equal(different.review.routeSource, "receipt", "H8: the persisted receipt stays authoritative for the route");
+    assert.equal(different.review.blocker, null);
     assert.equal(different.invocation.state, "unavailable");
     assert.equal(different.lifecycle.state, "incomplete");
   },
@@ -1457,6 +1469,41 @@ const cases: Record<string, () => void> = {
     assert.equal(result.invocation.state, "unavailable");
     assert.equal(result.lifecycle.state, "incomplete");
     assertReason(result, "run-result-continuity-failed", "H14");
+
+    // A failed run result from another attempt contributes no blocker.
+    const failedRun = reviewed(preparation, "APPROVED", { intent: intentFor(preparation, { mission: 5 }) });
+    assert.equal(failedRun.run.problem, "invalid-intent");
+    const stitchedFailure = handoff({
+      scope: "accepted",
+      preparation: supplied(preparation),
+      runResult: supplied(failedRun.run),
+      packetPath: second.run.packetPath as string,
+      receiptPath: second.run.receiptPath as string
+    }).result;
+    assert.equal(stitchedFailure.runResult.continuity, "failed");
+    assert.equal(stitchedFailure.review.route, "APPROVED");
+    assert.equal(stitchedFailure.review.blocker, null, "H14: an inconsistent run result contributes no blocker");
+    assert.equal(stitchedFailure.invocation.state, "unavailable");
+
+    // Without a receipt, an inconsistent run result does not supply the
+    // route either: a pre-packet BLOCKED from another attempt stitched to a
+    // prepare-only packet reports no route and no blocker.
+    const dirty = preparedSubject();
+    const stray = path.join(dirty.repo as string, "stray.txt");
+    writeFileSync(stray, "dirty\n");
+    const blockedRun = reviewed(dirty, "APPROVED");
+    assert.equal(blockedRun.run.routeReason, "workspace-not-clean");
+    const prepareOnly = reviewed(preparation, "prepare-only");
+    const stitchedBlocked = handoff({
+      scope: "accepted",
+      runResult: supplied(blockedRun.run),
+      packetPath: prepareOnly.run.packetPath as string
+    }).result;
+    assert.equal(stitchedBlocked.runResult.continuity, "failed");
+    assert.equal(stitchedBlocked.verification.state, "packet-only");
+    assert.equal(stitchedBlocked.review.route, null, "H14: an inconsistent run result supplies no route");
+    assert.equal(stitchedBlocked.review.routeSource, null);
+    assert.equal(stitchedBlocked.review.blocker, null);
   },
 
   // H15, equivalent preparation: without a TORTURE preparation result,
@@ -1476,8 +1523,12 @@ const cases: Record<string, () => void> = {
     assert.equal(result.remainingState.preparedSubject, null);
   },
 
-  // H16: three superficially similar artifact states stay distinguishable.
-  "H16 packet-only after a failed write, packet-only from prepare-only, and receipt-unverified": () => {
+  // H16: superficially similar artifact states stay distinguishable.
+  // packet-only means a packet was read and passes its own validation with
+  // no persisted receipt; a packet that cannot be read or does not validate
+  // is none, with the read or validation failure named; a receipt whose
+  // receipt or packet cannot be read is receipt-unverified.
+  "H16 packet-only, none, unreadable packets and receipt-unverified stay distinct": () => {
     const preparation = preparedSubject();
     const store = { ...createFsArtifactStore({ baseDir: path.join(work, "h16-runs") }), writeReceipt: () => ({ ok: false, problem: "disk-full" }) };
     const failedWrite = handoff({ scope: "accepted", preparation: supplied(preparation), runResult: supplied(reviewed(preparation, "APPROVED", { artifactStore: store }).run) }).result;
@@ -1494,6 +1545,43 @@ const cases: Record<string, () => void> = {
     assert.equal(prepareOnly.verification.unpersistedReceipt, undefined);
     assert.equal(unreadable.review.route, "APPROVED", "H16: the run result's route stands when the receipt cannot be read");
     assertReason(unreadable, "verification-receipt-unverified", "H16");
+    assert.deepEqual(prepareOnly.verification.packetViolations, [], "H16: a valid packet with no receipt is packet-only");
+
+    // No packet at all.
+    const operational = reviewed(preparation, "APPROVED", { intent: intentFor(preparation, { mission: 5 }) });
+    const noPacket = handoff({ scope: "accepted", preparation: supplied(preparation), runResult: supplied(operational.run) }).result;
+    assert.equal(noPacket.verification.state, "none");
+    assert.equal(noPacket.verification.packetPath, null);
+    assert.deepEqual(noPacket.verification.packetViolations, []);
+
+    // A packet path that names a missing, unparseable or self-inconsistent
+    // packet is not packet-only.
+    const packetRules = (result: HandoffResult): string[] => (result.verification.packetViolations as Array<{ rule: string }>).map((entry) => entry.rule);
+    const missing = reviewed(preparation, "prepare-only").run;
+    rmSync(missing.packetPath as string);
+    const missingPacket = handoff({ scope: "accepted", preparation: supplied(preparation), runResult: supplied(missing) }).result;
+    assert.equal(missingPacket.verification.state, "none", "H16: a missing packet is not packet-only");
+    assert.equal(missingPacket.verification.packetPath, missing.packetPath, "H16: the named packet path is still reported");
+    assert.ok(packetRules(missingPacket).includes("handoff.packet.unreadable"), JSON.stringify(missingPacket.verification));
+    assertReason(missingPacket, "verification-none", "H16 missing packet");
+    const garbled = reviewed(preparation, "prepare-only").run;
+    writeFileSync(garbled.packetPath as string, "{ not json");
+    const garbledPacket = handoff({ scope: "accepted", preparation: supplied(preparation), runResult: supplied(garbled) }).result;
+    assert.equal(garbledPacket.verification.state, "none");
+    assert.ok(packetRules(garbledPacket).includes("handoff.packet.unreadable"));
+    const altered = reviewed(preparation, "prepare-only").run;
+    const alteredPacket = JSON.parse(readFileSync(altered.packetPath as string, "utf8")) as Record<string, unknown>;
+    writeFileSync(altered.packetPath as string, JSON.stringify({ ...alteredPacket, mission: "altered" }));
+    const alteredResult = handoff({ scope: "accepted", preparation: supplied(preparation), runResult: supplied(altered) }).result;
+    assert.equal(alteredResult.verification.state, "none", "H16: a packet that fails its own validation is not packet-only");
+    assert.ok(packetRules(alteredResult).includes("packet.binding.packetSha256"), JSON.stringify(alteredResult.verification));
+
+    // A receipt whose packet cannot be read.
+    const orphan = reviewed(preparation, "APPROVED").run;
+    rmSync(orphan.packetPath as string);
+    const orphaned = handoff({ scope: "accepted", preparation: supplied(preparation), runResult: supplied(orphan) }).result;
+    assert.equal(orphaned.verification.state, "receipt-unverified");
+    assert.ok((orphaned.verification.violations as Array<{ rule: string }>).some((entry) => entry.rule === "handoff.packet.unreadable"));
   },
 
   // H17, ownership: a supplied preparation result is cross-checked against
@@ -1537,6 +1625,30 @@ const cases: Record<string, () => void> = {
       assert.equal(typeof result.authority?.statement, "string");
       assert.equal(hasKey(result, "actionable"), false, "H18: no actionable flag");
     }
+    // The boundary cannot be weakened through one result: mutation attempts
+    // fail, and a later handoff still grants nothing.
+    const first = handoff({ scope: "not-reached" }).result;
+    const expected = ["repair", "replay", "re-review", "commit-source-changes", "merge", "deploy", "continue-workflow"];
+    const attempts: Array<() => void> = [
+      () => { (first.authority.granted as string[]).push("merge"); },
+      () => { (first.authority.notGranted as string[]).splice(0); },
+      () => { (first.authority.notGranted as string[])[0] = "nothing"; },
+      () => { first.authority.statement = "TORTURE grants merge authority"; },
+      () => { first.authority.granted = ["merge"]; }
+    ];
+    for (const attempt of attempts) {
+      try {
+        attempt();
+      } catch {
+        // A frozen boundary refuses the write; either way the check below decides.
+      }
+    }
+    const second = handoff({ scope: "not-reached" }).result;
+    assert.deepEqual(second.authority.granted, [], "H18: no authority leaks into a later handoff");
+    assert.deepEqual(second.authority.notGranted, expected, "H18: every action stays not granted in a later handoff");
+    assert.doesNotMatch(String(second.authority.statement), /grants merge/);
+    assert.deepEqual(first.authority.granted, [], "H18: the mutated result still grants nothing");
+    assert.deepEqual(first.authority.notGranted, expected, "H18: the mutated result still withholds every action");
     for (const args of [[], ["--scope"], ["--scope", "approved"], ["--scope", "accepted", "--bogus"], ["--scope", "accepted", "--scope", "rejected"], ["--scope", "accepted", "--receipt"]]) {
       const { status, stderr } = runHandoffCli(args);
       assert.equal(status, 64, `H18 ${args.join(" ")}: exit 64`);
