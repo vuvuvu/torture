@@ -112,15 +112,16 @@ The filesystem artifact store uses exclusive create-only writes for packets and 
 
 It coordinates:
 
-1. intent validation;
+1. intent and configuration validation;
 2. workspace observation;
-3. evidence collection;
-4. packet persistence;
-5. reviewer admission and invocation;
-6. post-review workspace observation;
-7. judgment validation;
-8. route derivation;
-9. receipt persistence.
+3. preflight, before any declared check runs: artifact placement, and for a live review reviewer admission and the critic prompt and schema;
+4. evidence collection, including declared checks;
+5. packet persistence;
+6. one reviewer invocation, using the preflight state;
+7. post-review workspace observation;
+8. judgment validation;
+9. route derivation;
+10. receipt persistence.
 
 It does not repair a failed candidate and it does not automatically start another cycle.
 

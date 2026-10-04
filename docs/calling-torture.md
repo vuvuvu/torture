@@ -44,7 +44,7 @@ Choose `base` as an actual ancestor that represents the requested comparison. Do
 torture run --intent /absolute/path/to/intent.json
 ```
 
-Use `--reviewer codex` or `--reviewer claude` when the runtime must be explicit. `--prepare-only` builds a packet and runs declared checks without a critic; it is not approval. The CLI returns structured JSON, including the route and artifact paths. `APPROVED`, `LOOP`, `BLOCKED`, and `ESCALATE` are review routes, never workflow commands.
+Use `--reviewer codex` or `--reviewer claude` when the runtime must be explicit. `--prepare-only` builds a packet and runs declared checks without resolving a reviewer or calling a critic; it is not approval. The CLI returns structured JSON, including the route and artifact paths. `APPROVED`, `LOOP`, `BLOCKED`, and `ESCALATE` are review routes, never workflow commands.
 
 ### Where artifacts go
 
@@ -62,11 +62,15 @@ The prepared review repository, check extraction directories and critic scratch 
 `route` is non-null only when a review route was derived. Two other cases report `route: null`:
 
 - **Prepare-only:** `prepareOnly: true`, exit `0`.
-- **Operational failure:** a configuration or input failure that is not a review outcome, named by `problem`, with no `routeReason` and no receipt. It exits `21`, as these failures did before. The current set is an unreadable or unparseable intent file (`file-unreadable`, `file-unparseable`), an invalid intent (`invalid-intent`, with `violations`), an invalid `TORTURE_MAX_PACKET_BYTES` (`invalid-budget-limit`), an invalid `TORTURE_REVIEWER_TIMEOUT_MS` (`invalid-reviewer-timeout`), an invalid default artifact-root configuration (`invalid-artifact-root`), and a kernel that cannot read its own version (`kernel-version-unavailable`). If the packet was already written, `packetPath` and `packetSha256` are reported.
+- **Operational failure:** a configuration or input failure that is not a review outcome, named by `problem`, with no `routeReason` and no receipt. It exits `21`, as these failures did before. The current set is an unreadable or unparseable intent file (`file-unreadable`, `file-unparseable`), an invalid intent (`invalid-intent`, with `violations`), an invalid `TORTURE_MAX_PACKET_BYTES` (`invalid-budget-limit`), an invalid `TORTURE_REVIEWER_TIMEOUT_MS` (`invalid-reviewer-timeout`), an invalid default artifact-root configuration (`invalid-artifact-root`), and a kernel that cannot read its own version (`kernel-version-unavailable`). All of them are found before declared checks run, so none has a packet.
 
 A recoverable unexpected exception reports `problem: "internal-error"` with a one-line bounded `detail`, and exits `1` as an uncaught exception did. If a review route was already derived when it happened, `route` and `routeReason` keep that outcome, but no receipt was persisted or verified, so the result is not actionable. A host or process failure that stops TORTURE itself produces no structured result.
 
 This set is the bounded classification for this kernel, not the final taxonomy. An unadmitted reviewer, an unavailable prompt or schema, and workspace, range, evidence and packet failures still report route `BLOCKED`. Usage errors print help to stderr and exit `64` with no JSON.
+
+### Preflight
+
+Declared checks are repository-controlled commands, so `run` settles what it can before running them. In order: the intent and configuration (intent, kernel version, default artifact root, packet budget, and for a live review the reviewer timeout), the commit range and the review workspace, artifact placement, and for a live review the reviewer and the critic's prompt and schema. Artifact placement refuses an artifact base, explicit `--out` or default root, that resolves inside the observed review repository (`artifact-dir-inside-review-workspace`). The live-review step resolves and probes the reviewer once (`no-admitted-reviewer`) and loads the judgment schema (`schema-unavailable`) and critic prompt (`prompt-unavailable`); the critic call later uses exactly that reviewer, schema and prompt. Evidence capture then reads required supporting content from the candidate commit before the first declared check runs, so a missing file or an unusable line range (`supporting-content`) also stops the run with no check executed, prepare-only included. These stops keep route `BLOCKED`, but they now happen before any evidence exists: no checks run, and no packet or receipt is written. Earlier kernels wrote a `BLOCKED` skip receipt beside a packet for these; such receipts still verify. Every preflight stop reports `reviewerInvocation: "not-invoked"`. A packet that turns out to exceed the budget is still found after the checks, since its size depends on their output. `--prepare-only` does no reviewer step and reads no reviewer timeout, prompt or schema.
 
 Every structured `run` result carries `reviewerInvocation`, set at the TORTURE invocation boundary (`runtime.invoke`):
 
