@@ -9,14 +9,21 @@
 // whether any critic finds the planted problems. That is measured, not
 // tested.
 //
+// It also checks the probe's reporter on its failure path: the probe is
+// started with --live but an unknown runtime name, which reviewer
+// resolution refuses before executing any binary, so no reviewer or model
+// is called and no live measurement runs.
+//
 // The admission-boundary case documents current behaviour, not a protocol
 // requirement: deterministic admission cannot detect a defect the critic did
 // not record, so a well-formed all-PASS approval of a scenario with a planted
 // defect is admitted. A future kernel that detects more stays conformant.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { runCycle, type CycleOptions, type CycleOutcome } from "../src/run.ts";
 import { verifyReceipt } from "../src/verify.ts";
@@ -51,6 +58,7 @@ interface CorpusModule {
 const corpusUrl = new URL("../scripts/adversarial-scenarios.ts", import.meta.url).href;
 const corpus = (await import(corpusUrl).catch(() => null)) as CorpusModule | null;
 
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const work = mkdtempSync(path.join(tmpdir(), "torture-adversarial-scenarios-"));
 let runs = 0;
 
@@ -133,6 +141,31 @@ const cases: Record<string, () => void> = {
         assert.ok(verdict.index < declared.length, `${scenario.id}: scored ${verdict.obligation} ${verdict.index} exists`);
       }
     }
+  },
+
+  // The live probe's reporter must still write its report when every
+  // scenario stops before any artifact is persisted. An unknown runtime name
+  // is refused at reviewer resolution, before any binary is executed, so no
+  // critic or model can be called.
+  "probe: an explicit, nonexistent --out still receives the report when every scenario fails before persistence": () => {
+    const outDir = path.join(work, "probe-out", "not", "yet", "created");
+    assert.equal(existsSync(outDir), false);
+    const probe = spawnSync(process.execPath, [
+      path.join(root, "scripts", "adversarial-probe.ts"),
+      "--live",
+      "--runtime", "no-such-reviewer-runtime",
+      "--out", outDir
+    ], { cwd: work, encoding: "utf8" });
+    assert.equal(probe.status, 0, `the probe reports instead of crashing: ${probe.stderr}`);
+    assert.deepEqual(readdirSync(outDir).sort(), ["adversarial-probe-results.json", "adversarial-probe-results.md"], "only the report files exist: no packet or receipt was persisted");
+    const results = JSON.parse(readFileSync(path.join(outDir, "adversarial-probe-results.json"), "utf8")) as { scores: Array<{ routeReason: string; approvalExpectation: string; receiptPath: string | null }> };
+    assert.equal(results.scores.length, corpus?.SCENARIOS.length, "every scenario is reported");
+    for (const score of results.scores) {
+      assert.equal(score.routeReason, "no-admitted-reviewer", "each scenario stopped at reviewer admission");
+      assert.equal(score.approvalExpectation, "no valid judgment");
+      assert.equal(score.receiptPath, null);
+    }
+    assert.match(readFileSync(path.join(outDir, "adversarial-probe-results.md"), "utf8"), /0 of 7 trials \(7 without a valid judgment\)/);
   },
 
   // Documented boundary, not a protocol requirement.
