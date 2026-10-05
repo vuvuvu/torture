@@ -418,16 +418,26 @@ call, the scratch directory is deleted. The extraction step
 and accepts it only if it is judgment-shaped; token usage is summarized
 when the runtime reports it.
 
-The prompt itself assigns a falsification job, not a plausibility check:
-for each material claim the critic asks what admitted evidence would make
-it fail, and it examines the packet for contradictions, defects, unsafe
-assumptions, omissions, overclaims, and evidence gaps. It also inspects
-the admitted evidence for material review-relevant problems the worker
-never claimed or mentioned — review is not restricted to explicit claims.
-An observed defect is reported as a finding with its packet evidence; a
-claim the packet does not establish is reported separately as unsupported
-or ambiguous, which is not the same as false. Finding no material reason
-to reject is itself a bounded judgment, never proof of correctness.
+The prompt itself assigns a falsification job, not a plausibility check.
+It separates observed evidence (diff, checks as recorded, supporting
+content) from declared review context (known risks and omissions, which
+show only that something was disclosed) and from obligations and claims
+(which say what must hold, not that it does). For each criterion and claim
+the critic asks what observed evidence would make it fail, looks for it,
+and examines the packet for contradictions, defects, unsafe assumptions,
+omissions, overclaims, and evidence gaps. It also looks for unclaimed
+problems: material, review-relevant problems the worker never claimed or
+mentioned, bounded to the obligations, the change and the evidence offered
+for it, so the critic does not become a general repository auditor.
+Materiality decides whether a problem is recorded at all; cosmetic cleanup
+and style preferences are not findings, and there is no channel for
+non-blocking notes. An observed defect is reported as a finding with its
+packet evidence; a claim the packet does not establish is reported
+separately as unsupported or ambiguous, which is not the same as false.
+Finding no material reason to reject is itself a bounded judgment, never
+proof of correctness. The prompt can require this work; whether a given
+critic performs it is measured separately (`scripts/adversarial-probe.ts`),
+not proved by the kernel.
 
 **Out:** a judgment object or null, a closed execution result, bounded raw
 output and stderr, a usage summary, and the exact invocation flags used. The
@@ -484,7 +494,15 @@ findings are for material problems, so a proportionate approval records
 none; APPROVED requires all-PASS checked evidence and no failed packet
 checks; `APPROVED` must route to Landing, non-approval must not, `LOOP`
 requires at least one worker-repairable finding, and `ESCALATE` must
-route to a human.
+route to a human. A `minor` finding is still a material problem that must
+be resolved before approval, only narrower in consequence.
+
+These rules judge what the critic recorded, plus the packet's own check
+results, which the kernel reads directly: a failed or timed-out declared
+check refuses approval even if the critic recorded nothing. The validator
+does not read the diff for defects. A well-formed approval that records
+nothing against a defective change is admitted, because the validator has
+no knowledge of a problem the critic did not record.
 
 **Out:** a validation result (`valid` + violations), computed purely from
 the two JSON inputs.

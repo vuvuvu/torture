@@ -6,7 +6,7 @@ TORTURE is an agent-facing, evidence-bound review skill backed by a deterministi
 
 A coding agent can make a change and confidently explain why its own work is correct. Its summary and confidence are claims, not independent evidence. A reviewer that shares the worker's conversation may inherit the same assumptions.
 
-TORTURE gives your coding agent a separate review step. The agent prepares the requested work in a temporary Git repository. TORTURE captures evidence from that exact candidate, runs declared checks, and gives a bounded packet to a fresh critic that has not seen the worker's conversation. The critic tries to defeat the stated claims with the admitted evidence and may report material problems the worker did not claim. The kernel validates the critic's structured judgment and records a route and receipt.
+TORTURE gives your coding agent a separate review step. The agent prepares the requested work in a temporary Git repository. TORTURE captures evidence from that exact candidate, runs declared checks, and gives a bounded packet to a fresh critic that has not seen the worker's conversation. The critic tries to defeat the stated claims with the packet's evidence and may report material problems the worker did not claim. The kernel can refuse an approval that contradicts what the critic recorded; it cannot tell whether the critic missed something. The kernel validates the critic's structured judgment and records a route and receipt.
 
 ## What happens
 

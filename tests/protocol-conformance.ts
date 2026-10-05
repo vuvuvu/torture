@@ -25,9 +25,17 @@
 // ownership, every refusal removes nothing, and cleanup needs no handoff
 // or verified review. The substitution cases cover only substitutions
 // already in place when cleanup is called; the checks are not atomic, and
-// a same-user process racing the removal is out of scope.
+// a same-user process racing the removal is out of scope. The A cases cover
+// the review contract's deterministic side: the bundled critic policy
+// reaches every bundled adapter invocation while the generic
+// policy-identity mechanism records the effective prompt identity, and
+// judgment admission refuses an approval that contradicts what the critic
+// recorded or the packet's own check results. They prove admission, not
+// critic diligence: whether a live critic finds a problem is measured
+// separately (scripts/adversarial-probe.ts) and is never conformance.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -38,7 +46,7 @@ import { runCycle, type CycleOptions, type CycleOutcome } from "../src/run.ts";
 import { verifyReceipt } from "../src/verify.ts";
 import { createFsArtifactStore, resolveDefaultArtifactRoot } from "../src/adapters/fs-artifact-store.ts";
 import { createGitSnapshotReader } from "../src/adapters/git-snapshot-reader.ts";
-import { resolveReviewer, type RuntimeResolution } from "../src/adapters/reviewer/resolve.ts";
+import { createRuntimeFactory, resolveReviewer, type RuntimeResolution } from "../src/adapters/reviewer/resolve.ts";
 import type { CriticJudgment } from "../src/core/types.ts";
 import type { CriticRequest, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "../src/ports/reviewer-runtime.ts";
 import type { SnapshotReaderPort } from "../src/ports/snapshot-reader.ts";
@@ -2085,6 +2093,146 @@ const cases: Record<string, () => void> = {
     assert.deepEqual(snapshot(rootOwned.temp as string), before, "C16: the subject is still intact");
   },
 
+  // A1, review contract: the policy chain. The bundled critic policy states
+  // the adversarial contract; runCycle passes exactly that policy through
+  // the reviewer port; each bundled adapter's buildInvocation() keeps it in
+  // the effective prompt argument (zero-model, no adapter is run); and the
+  // generic policy-identity mechanism records the effective prompt's hash on
+  // the receipt, shown here with the stub runtime. This shows what TORTURE
+  // hands a reviewer, not that any model received, obeyed or processed it.
+  "A1 the bundled critic policy carries the adversarial contract into every bundled adapter invocation": () => {
+    const bundled = readFileSync(path.join(root, "prompts", "critic.md"), "utf8");
+    for (const term of ADVERSARIAL_CONTRACT_TERMS) {
+      assert.ok(bundled.includes(term), `A1: the bundled policy states "${term}"`);
+    }
+    let seen: CriticRequest | undefined;
+    const runtime = stubRuntime({
+      invoke: (request) => {
+        seen = request;
+        return completed();
+      },
+      extractJudgment: (_result, request) => ({ judgment: approvingJudgment(request) as CriticJudgment, outputBounded: "", usage: null })
+    });
+    const outcome = cycle({ resolveRuntime: admitted(runtime) });
+    assert.equal(outcome.route, "APPROVED", JSON.stringify(outcome.violations ?? outcome.problem));
+    const request = seen as CriticRequest;
+    assert.ok(request.promptText.startsWith(bundled.trim()), "A1: runCycle passes the bundled policy to the reviewer port");
+    for (const name of ["claude", "codex"]) {
+      const invocation = createRuntimeFactory("")(name).buildInvocation(request);
+      const effective = String(invocation.args[invocation.promptArgIndex]);
+      assert.ok(effective.includes(request.promptText), `A1: the ${name} adapter keeps the whole policy in its prompt argument`);
+      for (const term of ADVERSARIAL_CONTRACT_TERMS) {
+        assert.ok(effective.includes(term), `A1: the ${name} adapter's effective prompt states "${term}"`);
+      }
+    }
+    const packetSha256 = outcome.packetSha256 as string;
+    const expected = createHash("sha256").update(request.promptText.split(packetSha256).join("<packetSha256>")).digest("hex");
+    assert.equal(outcome.receipt?.policyIdentity?.effectiveCriticPromptSha256, expected, "A1: the receipt identifies the effective policy");
+    assertReceiptVerifies(outcome, "A1");
+  },
+
+  // A2-A7, review contract: deterministic admission. Each case hands the
+  // kernel a canned judgment through the stub reviewer and proves the
+  // admission decision on the persisted receipt. These cases prove what the
+  // kernel does with what a critic recorded. They do not prove that a real
+  // critic would record it.
+  "A2 every declared criterion and worker claim needs exactly one verdict": () => {
+    assertAdmitted(admission("A2 covered", (judgment) => judgment), "APPROVED", "A2 covered");
+    assertNotAdmitted(admission("A2 missing", (judgment) => ({
+      ...judgment,
+      obligationVerdicts: [{ obligation: "criterion", index: 0, result: "PASS", evidence: "diff" }]
+    })), ["judgment.coverage.missingObligation"], "A2 missing");
+    assertNotAdmitted(admission("A2 duplicate", (judgment) => ({
+      ...judgment,
+      obligationVerdicts: [...verdictsOf(judgment), { obligation: "claim", index: 0, result: "PASS", evidence: "diff" }]
+    })), ["judgment.coverage.duplicateObligation"], "A2 duplicate");
+    assertNotAdmitted(admission("A2 unknown", (judgment) => ({
+      ...judgment,
+      obligationVerdicts: [...verdictsOf(judgment), { obligation: "claim", index: 1, result: "PASS", evidence: "diff" }]
+    })), ["judgment.coverage.unknownObligation"], "A2 unknown");
+    assertNotAdmitted(admission("A2 absent", (judgment) => {
+      const { obligationVerdicts: _omitted, ...rest } = judgment;
+      return rest;
+    }), ["judgment.coverage.missingVerdicts"], "A2 absent");
+  },
+
+  "A3 a FAIL or UNSUPPORTED obligation verdict blocks approval": () => {
+    for (const result of ["FAIL", "UNSUPPORTED"]) {
+      assertNotAdmitted(admission(`A3 ${result}`, (judgment) => ({
+        ...judgment,
+        obligationVerdicts: verdictsOf(judgment).map((verdict) => verdict.obligation === "claim" ? { ...verdict, result } : verdict)
+      })), ["judgment.contradiction.approvedWithUnmetObligation"], `A3 ${result}`);
+    }
+  },
+
+  "A4 an unsupported or ambiguous claim, or non-PASS checked evidence, blocks approval": () => {
+    for (const status of ["UNSUPPORTED", "AMBIGUOUS"]) {
+      assertNotAdmitted(admission(`A4 ${status}`, (judgment) => ({
+        ...judgment,
+        unsupportedOrAmbiguousClaims: [{ claim: "Changed a.txt", status, requiredResolution: "show the change" }]
+      })), ["judgment.contradiction.approvedWithUnsupportedClaim"], `A4 ${status}`);
+    }
+    for (const result of ["FAIL", "NOT_RUN"]) {
+      assertNotAdmitted(admission(`A4 ${result}`, (judgment) => ({
+        ...judgment,
+        evidenceChecked: [{ label: "cat a.txt", result, notes: "not established" }]
+      })), ["judgment.contradiction.approvedWithUnpassedJudgmentEvidence"], `A4 ${result}`);
+    }
+  },
+
+  "A5 any recorded finding, minor included, blocks approval": () => {
+    assertNotAdmitted(admission("A5", (judgment) => ({
+      ...judgment,
+      findings: [{
+        severity: "minor",
+        faultDomain: "IMPLEMENTATION_DEFECT",
+        confidence: "HIGH",
+        issue: "a narrow material problem",
+        evidence: "the packet diff",
+        requiredAction: "fix it",
+        requiredEvidence: "a corrected diff",
+        suggestedResolution: "correct the line"
+      }]
+    })), ["judgment.contradiction.approvedWithFinding"], "A5");
+  },
+
+  // A6 is the asymmetry: the kernel reads the packet's recorded check
+  // results itself, so a failed or timed-out declared check blocks approval
+  // even when the critic recorded nothing against it.
+  "A6 a failed or timed-out declared check blocks approval whatever the critic recorded": () => {
+    for (const [label, check] of [["failed", { command: "exit 3" }], ["timed out", { command: "exec sleep 5", timeoutMs: 300 }]] as const) {
+      const outcome = admission(`A6 ${label}`, (judgment) => judgment, { intent: { ...intent, checks: [{ command: "cat a.txt" }, check] } });
+      const packet = JSON.parse(readFileSync(outcome.packetPath as string, "utf8")) as { checkEvidence: Array<{ exitStatus: number; timedOut: boolean }> };
+      assert.ok(packet.checkEvidence.some((entry) => entry.exitStatus !== 0 || entry.timedOut), `A6 ${label}: the packet records the ${label} check`);
+      assertNotAdmitted(outcome, ["judgment.contradiction.approvedWithFailedPacketEvidence"], `A6 ${label}`);
+    }
+  },
+
+  "A7 the judgment binds to the packet and respects routing constraints": () => {
+    assertNotAdmitted(admission("A7 binding", (judgment) => ({ ...judgment, packetSha256: "0".repeat(64) })), ["judgment.binding.packetSha256"], "A7 binding");
+    const finding = {
+      severity: "major",
+      faultDomain: "IMPLEMENTATION_DEFECT",
+      confidence: "HIGH",
+      issue: "a material problem",
+      evidence: "the packet diff",
+      requiredAction: "fix it",
+      requiredEvidence: "a corrected diff",
+      suggestedResolution: "correct the line"
+    };
+    const routings: Array<[string, (judgment: Record<string, unknown>) => unknown, string]> = [
+      ["APPROVED to Worker", (judgment) => ({ ...judgment, criticRouting: { returnTo: "Worker", reason: "r" } }), "judgment.contradiction.approvedReturnTo"],
+      ["LOOP to Landing", (judgment) => ({ ...judgment, status: "LOOP", findings: [finding] }), "judgment.contradiction.nonApprovedReturnToLanding"],
+      ["ESCALATE to Worker", (judgment) => ({ ...judgment, status: "ESCALATE", findings: [finding], criticRouting: { returnTo: "Worker", reason: "r" } }), "judgment.contradiction.escalateReturnTo"],
+      ["LOOP without findings", (judgment) => ({ ...judgment, status: "LOOP", criticRouting: { returnTo: "Worker", reason: "r" } }), "judgment.contradiction.loopWithoutFindings"],
+      ["BLOCKED without a reason", (judgment) => ({ ...judgment, status: "BLOCKED", criticRouting: { returnTo: "Worker", reason: "r" } }), "judgment.contradiction.nonApprovalWithoutReason"]
+    ];
+    for (const [label, judge, rule] of routings) {
+      assertNotAdmitted(admission(`A7 ${label}`, judge), [rule], `A7 ${label}`);
+    }
+    assertAdmitted(admission("A7 LOOP with a finding", (judgment) => ({ ...judgment, status: "LOOP", findings: [finding], criticRouting: { returnTo: "Worker", reason: "r" } })), "LOOP", "A7 LOOP with a finding");
+  },
+
   // Compatibility: verify is unchanged, so every frozen receipt, including
   // the prompt-unavailable skip receipt, still verifies.
   "Frozen receipts still verify": () => {
@@ -2157,6 +2305,64 @@ function approvingJudgment(request: CriticRequest): unknown {
     ],
     criticRouting: { returnTo: "Landing", reason: "no material findings" }
   };
+}
+
+// The normative adversarial contract terms the critic policy must state
+// (docs/integration-protocol.md, Review contract). A1 checks they reach
+// every bundled adapter's effective prompt.
+const ADVERSARIAL_CONTRACT_TERMS = [
+  "try to defeat the stated claims",
+  "Observed evidence",
+  "Declared review context",
+  "Obligations and claims",
+  "Actively falsify",
+  "Review-relevant",
+  "is material when",
+  "Unclaimed problem",
+  "Non-blocking notes have no output channel",
+  "Every recorded finding blocks approval"
+];
+
+function verdictsOf(judgment: Record<string, unknown>): Array<Record<string, unknown>> {
+  return judgment.obligationVerdicts as Array<Record<string, unknown>>;
+}
+
+// One cycle whose stub critic returns `judge` applied to a fully covered
+// all-PASS approval. Zero external critic calls.
+function admission(label: string, judge: (judgment: Record<string, unknown>, request: CriticRequest) => unknown, options: Partial<CycleOptions> = {}): CycleOutcome {
+  const runtime = stubRuntime({
+    extractJudgment: (_result, request) => ({ judgment: judge(approvingJudgment(request) as Record<string, unknown>, request) as CriticJudgment, outputBounded: "", usage: null })
+  });
+  const outcome = cycle({ resolveRuntime: admitted(runtime), ...options });
+  assert.equal(outcome.reviewerInvocation, "invoked", `${label}: the stub critic boundary was crossed`);
+  assertReceiptVerifies(outcome, label);
+  return outcome;
+}
+
+function assertReceiptVerifies(outcome: CycleOutcome, label: string): void {
+  assert.equal(outcome.receiptPersistence?.state, "persisted", `${label}: the receipt is persisted`);
+  const verified = verifyReceipt({
+    receipt: JSON.parse(readFileSync(outcome.receiptPath as string, "utf8")),
+    packet: JSON.parse(readFileSync(outcome.packetPath as string, "utf8"))
+  });
+  assert.equal(verified.verified, true, `${label}: the receipt verifies: ${JSON.stringify(verified.violations)}`);
+}
+
+function assertAdmitted(outcome: CycleOutcome, route: string, label: string): void {
+  assert.equal(outcome.receipt?.validation.valid, true, `${label}: admitted: ${JSON.stringify(outcome.receipt?.validation.violations)}`);
+  assert.equal(outcome.route, route, `${label}: route`);
+  assert.equal(outcome.receipt?.route, route, `${label}: receipt route`);
+}
+
+function assertNotAdmitted(outcome: CycleOutcome, rules: string[], label: string): void {
+  assert.equal(outcome.receipt?.validation.valid, false, `${label}: the judgment is not admitted`);
+  assert.equal(outcome.route, "BLOCKED", `${label}: route`);
+  assert.equal(outcome.routeReason, "invalid-judgment", `${label}: route reason`);
+  assert.equal(outcome.receipt?.route, "BLOCKED", `${label}: receipt route`);
+  const recorded = (outcome.receipt?.validation.violations ?? []).map((entry) => entry.rule);
+  for (const rule of rules) {
+    assert.ok(recorded.includes(rule), `${label}: the receipt records ${rule}: ${JSON.stringify(recorded)}`);
+  }
 }
 
 function writeIntentFile(body: unknown = intent): string {

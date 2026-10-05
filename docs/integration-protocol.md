@@ -226,6 +226,82 @@ unverified**.
 - Packets and receipts are durable artifacts and survive subject cleanup.
   The source workspace is never touched.
 
+## Review contract
+
+The critic's role is adversarial. It tries to defeat the worker's claims and
+test the caller's obligation against the packet's evidence, rather than
+confirm that the work looks plausible. The bundled critic policy
+([`prompts/critic.md`](../prompts/critic.md)) states the contract in full;
+each receipt records the identity of the effective policy the reviewer was
+handed (`effectiveCriticPromptSha256`).
+
+Packet content falls into three categories with different authority:
+
+- **Observed evidence**: `diff`, `diffStat`, `changedFiles`, `checkEvidence`
+  as recorded, and `supportingContents`. Evidence about the candidate and
+  the recorded review execution.
+- **Declared review context**: `knownRisks` and `omittedEvidence`. Evidence
+  only that something was disclosed or unavailable; not evidence that a
+  declared risk is real, that an omission is harmless, or that the
+  candidate behaves correctly.
+- **Obligations and claims**: `mission`, `acceptanceCriteria`,
+  `callerRequest` and `workerClaims`. What must hold or what is claimed;
+  not evidence that it holds.
+
+Terms:
+
+- **Actively falsify.** For each acceptance criterion and worker claim, the
+  critic decides what observed evidence would show it false or untested and
+  looks for it. A passing check supports a claim only if its recorded
+  command and output exercise the claimed behaviour. `PASS` means the critic
+  looked, found no falsifier, and observed evidence positively supports the
+  obligation; `FAIL` means the evidence contradicts it; `UNSUPPORTED` means
+  the packet lacks what the critic would need.
+- **Review-relevant.** Visible in observed evidence and connected to the
+  review: it bears on a criterion, a claim or the caller's request; it lies
+  in the change or in behaviour the change relies on or alters; or it
+  undermines the evidence offered. A pre-existing problem in code the change
+  neither touches nor relies on, a style or design preference, and anything
+  needing evidence outside the packet are not review-relevant.
+- **Material.** A review-relevant problem is material when, if true, the
+  review cannot support approval without changing the candidate, narrowing
+  or correcting a stated claim, or supplying additional evidence.
+  Materiality decides whether a problem is recorded at all; severity grades
+  a problem that is already material.
+- **Unclaimed problem.** A material, review-relevant problem that no worker
+  claim asserts and no criterion names. It is recorded as a finding.
+- Cosmetic cleanup, optional refactoring and stylistic preference are not
+  findings. Non-blocking notes have no output channel, and every recorded
+  finding blocks approval.
+
+### What is enforced and what is measured
+
+The contract has three layers, kept separate:
+
+1. **Contract.** What the critic is required to do, above. A policy can
+   require falsification; it cannot make a particular critic perform it.
+2. **Deterministic admission.** TORTURE deterministically refuses an
+   approval that contradicts what the critic recorded or violates directly
+   observable packet rules. It cannot detect a material problem the critic
+   failed to record. Almost every admission rule acts only on what the
+   critic surfaced through findings, obligation verdicts, unsupported or
+   ambiguous claim entries, or `evidenceChecked`. The exception is recorded
+   packet evidence the kernel can assess on its own: a failed or timed-out
+   declared check blocks approval whatever the critic recorded. Admission
+   does not review source code semantics.
+3. **Critic diligence.** Whether the critic searched hard enough, found the
+   material problems and avoided immaterial ones is a property of the
+   critic. It is measured empirically against the recorded reviewer
+   configuration and provenance (runtime, runtime version, kernel version,
+   effective policy identity), and is never protocol conformance. The
+   underlying model identity may be unknown: current measurements do not
+   attest it (D2), and results may depend on the model even when it is not
+   observable through the reviewer boundary.
+
+That admission cannot detect an unrecorded problem is a limit of what the
+validator currently knows, not behaviour this protocol requires TORTURE to
+keep.
+
 ## Protocol invariants
 
 1. **I1 Source untouched.** Preparation and review never change the source
@@ -241,7 +317,9 @@ unverified**.
 5. **I5 No silent meaning changes.** No component silently accepts an
    omission or changes task meaning without delegated authority.
 6. **I6 Separate judgment and admission.** The critic proposes;
-   deterministic code decides admissibility and the route.
+   deterministic code decides admissibility and the route. Admission
+   governs what the critic recorded and what the packet records about
+   declared checks, not whether the critic looked (see Review contract).
 7. **I7 Zero or one invocation.** Nothing invokes a second critic within a
    cycle. Invocation state is determinable, and an undeterminable state is
    not permission to retry.
@@ -265,7 +343,8 @@ unverified**.
 The protocol does not claim:
 
 - that the caller selected every relevant fact or chose the right question;
-- that the critic reasoned correctly;
+- that the critic reasoned correctly, searched adequately, or recorded
+  every material problem;
 - reviewer isolation stronger than what the adapter records;
 - structured output after a catastrophic host or process failure;
 - immutable storage, transactions or crash recovery.
@@ -275,7 +354,12 @@ behaviour. It is **not** evidence of conformance to the requirements above.
 Protocol-conformance evidence lives only in
 [`tests/protocol-conformance.ts`](../tests/protocol-conformance.ts), and
 each case there names the requirement it proves. It covers only the rows
-narrowed below.
+narrowed below and the deterministic side of the Review contract: that the
+bundled critic policy reaches each bundled adapter's invocation while the
+generic policy-identity mechanism records the effective prompt identity, and
+that admission refuses an approval that contradicts the recorded judgment or
+a failed or timed-out declared check.
+Those cases prove admission, not critic diligence.
 
 Known non-conformance of the current implementation:
 
@@ -289,6 +373,7 @@ Known non-conformance of the current implementation:
 | Prepared-subject cleanup | Narrowed. `torture cleanup-subject`, backed by importable logic, consumes the complete preparation result (from a JSON file), whose ownership record is the disposal identity, and removes the subject only when ownership is positively established: the root is still the canonical path preparation recorded and a directory the current user owns; it does not overlap the source or the default artifact root in either direction; the marker is a regular file the current user owns and matches the result's identity and token; and the root holds nothing preparation did not create. Any failed check refuses and removes nothing; the marker is removed last so an interrupted cleanup can be finished. It needs no handoff or verified review, invokes no critic, derives no route and grants no authority. Remaining: a failure before the marker is written can leave an unmarked directory, which is never treated as owned and stays the operator's to remove; the checks are not atomic, so a same-user process that swaps paths during cleanup is outside what they protect against; a run directory written inside the subject root makes cleanup refuse rather than move it (see Artifact placement). |
 | Intent placement | Intent outside the subject is caller-enforced; the kernel cannot fully enforce it because it does not know the source-workspace boundary. |
 | Artifact placement | Narrowed. Packet and receipt containment is enforced at runtime against the observed review repository (`repo`), which is what the kernel knows; `run` does not know the enclosing prepared-subject root, so an artifact base beside `repo` inside the subject is not refused. `torture cleanup-subject` detects such sibling content and refuses to remove the subject. Without `--out`, packet and receipt go together to a durable default root (`$TORTURE_HOME/runs`, else `~/.torture/runs`) that does not depend on the working directory. Containment in the observed review repository is checked in preflight, before declared checks run, and again for the run directory before the packet is written. Remaining: an explicit `--out` or `TORTURE_HOME` is not checked against the source workspace, which the kernel does not know; a source workspace that contains the default root (for example a repository rooted at the home directory) is not detected; whether the destination can be written is found only when the packet is written. |
+| Adversarial diligence | Measured, not conformed. Whether a live critic finds the material problems in a packet, and leaves immaterial ones alone, depends on the critic. `scripts/adversarial-probe.ts` measures it over a fixed scenario corpus (`scripts/adversarial-scenarios.ts`), on request only, recording runtime, runtime version, kernel version, policy identity and corpus identity. Its results are evidence about the recorded reviewer configuration, whose underlying model identity may be unknown and is not attested (D2); they are not conformance, not a release gate, and not a comparison with ordinary review. |
 | Critic isolation | Packet-only evidence use is normative. Technical enforcement differs by adapter, and Codex read isolation remains unproven. |
 | Preparation omissions | Current preparation does not enumerate every class of omitted material; ignored files are not reported. |
 

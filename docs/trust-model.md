@@ -36,9 +36,11 @@ The worker's summary or private reasoning is not itself review evidence.
 
 ### Critic
 
-The critic receives the prepared packet and tries to find a material reason in the admitted evidence why the stated claims should fail. It tests claims against contradictions, defects, unsafe assumptions, omissions, overstatements, and material evidence gaps. A claim that survives this attempt is not proved correct.
+The critic receives the prepared packet and tries to find a material reason in the packet's observed evidence why the stated claims should fail. It tests claims against contradictions, defects, unsafe assumptions, omissions, overstatements, and material evidence gaps. A claim that survives this attempt is not proved correct.
 
-The critic is not limited to checking literal worker assertions one by one. It can surface a material problem visible in the supplied evidence when that problem affects the stated mission or makes the worker's account materially incomplete. Unsupported means the packet does not establish a claim; it does not mean the claim is false. The critic reports observed defects separately and cannot fill gaps with outside context.
+The packet holds three kinds of content, and the critic keeps them apart. Observed evidence (the diff, changed files, recorded check results and supporting content) is evidence about the candidate. Declared review context (known risks and omitted evidence) is evidence only that something was disclosed or unavailable, not that a risk is real or an omission harmless. Obligations and claims (mission, criteria, the caller's request and the worker's claims) state what must hold, not that it holds.
+
+The critic is not limited to checking literal worker assertions one by one. It also looks for unclaimed problems: material, review-relevant problems visible in the observed evidence that no claim asserts and no criterion names. Review-relevant means connected to the obligations, the change, or the evidence offered for it; a pre-existing problem in code the change neither touches nor relies on, or a style preference, is out of scope. Material means the review cannot support approval without changing the candidate, correcting a claim, or supplying more evidence. Unsupported means the packet does not establish a claim; it does not mean the claim is false. The critic reports observed defects separately and cannot fill gaps with outside context. The full contract is in the [integration protocol](integration-protocol.md#review-contract).
 
 The critic is invoked fresh and configured as non-editing by the selected reviewer adapter.
 
@@ -138,6 +140,8 @@ At the current contract, that includes:
 - reviewer execution and required workspace observations permit approval.
 
 If the judgment contradicts those conditions, deterministic validation does not admit it as approval.
+
+These rules act on what the critic recorded, plus one fact the kernel reads from the packet itself: a failed or timed-out declared check blocks approval whatever the critic recorded. Deterministic validation cannot detect a material problem the critic failed to record, and it does not review source semantics. Whether a critic searched hard enough is measured separately (`scripts/adversarial-probe.ts`) against the recorded reviewer configuration and provenance, and is not a guarantee of the kernel. The underlying model identity may be unknown; current measurements do not attest it, and results may depend on it even when it is not observable through the reviewer boundary (D2 in the [integration protocol](integration-protocol.md#d2-reviewer-and-policy-identity)).
 
 ## Routes
 
