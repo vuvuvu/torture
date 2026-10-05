@@ -32,7 +32,14 @@
 // judgment admission refuses an approval that contradicts what the critic
 // recorded or the packet's own check results. They prove admission, not
 // critic diligence: whether a live critic finds a problem is measured
-// separately (scripts/adversarial-probe.ts) and is never conformance.
+// separately (scripts/adversarial-probe.ts) and is never conformance. The L
+// cases cover the composed lifecycle: each runs one complete, independent
+// lifecycle (source, preparation, scope gate, intent, one review cycle with
+// the stub reviewer, then the public verify, handoff and cleanup-subject
+// commands), checking the source at every stage boundary, that no
+// external critic runs, that the durable packet and receipt survive
+// cleanup, and that consuming a failed review never invokes another
+// critic. They add no behaviour; they prove the stages compose.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -44,6 +51,7 @@ import { fileURLToPath } from "node:url";
 import { buildRunCommandOutput } from "../src/cli-output.ts";
 import { runCycle, type CycleOptions, type CycleOutcome } from "../src/run.ts";
 import { verifyReceipt } from "../src/verify.ts";
+import { validatePacket } from "../src/core/packet-schema.ts";
 import { createFsArtifactStore, resolveDefaultArtifactRoot } from "../src/adapters/fs-artifact-store.ts";
 import { createGitSnapshotReader } from "../src/adapters/git-snapshot-reader.ts";
 import { createRuntimeFactory, resolveReviewer, type RuntimeResolution } from "../src/adapters/reviewer/resolve.ts";
@@ -472,6 +480,250 @@ function forgeOwned(rootDir: string, sourceDir: string, from: Record<string, unk
 
 function withOwnership(preparation: Record<string, unknown>, changes: Record<string, unknown>): Record<string, unknown> {
   return { ...preparation, ownership: { ...(preparation.ownership as Record<string, unknown>), ...changes } };
+}
+
+// The L cases compose the whole lifecycle. Each lifecycle has its own
+// source, preparation, prepared subject, intent, TORTURE_HOME (so its own
+// default artifact root and run directory), handoff and cleanup; nothing is
+// shared between lifecycles. The public commands run with a
+// marker-writing claude and codex first on PATH, so any external critic
+// call is observable.
+const lifecycleBin = mkdtempSync(path.join(work, "l-bin-"));
+const lifecycleCriticMarker = path.join(work, "l-critic-ran");
+for (const name of ["claude", "codex"]) {
+  writeFileSync(path.join(lifecycleBin, name), `#!/bin/sh\nprintf ran >> '${lifecycleCriticMarker}'\n`, { mode: 0o755 });
+}
+
+interface Counts {
+  resolutions: number;
+  invokes: number;
+}
+
+interface Lifecycle {
+  label: string;
+  source: string;
+  preparation: Record<string, unknown>;
+  preparationFile: string;
+  intent: Record<string, unknown>;
+  intentFile: string;
+  home: string;
+  sibling: Record<string, unknown>;
+  counts: Counts;
+  assertSourceUnchanged(stage: string): void;
+}
+
+// Everything a caller could lose in the source: working-file bytes, HEAD,
+// branch, refs, stash, status and index.
+function sourceFingerprint(dir: string): string {
+  return JSON.stringify({
+    state: sourceState(dir),
+    refs: git(dir, ["for-each-ref"]),
+    stash: git(dir, ["stash", "list"]),
+    files: snapshot(dir).filter((entry) => !entry.startsWith(".git/"))
+  });
+}
+
+// A simple source: a committed base and uncommitted current work (a
+// tracked edit and an untracked file). With `submodule`, the current work
+// also dirties a submodule, which preparation must report as an omission.
+function lifecycleSource(submodule: boolean): { dir: string; base: string } {
+  if (!submodule) {
+    const source = buildRepo();
+    writeFileSync(path.join(source.dir, "a.txt"), "three\n");
+    writeFileSync(path.join(source.dir, "notes.txt"), "untracked current work\n");
+    return { dir: source.dir, base: source.candidate };
+  }
+  const sub = buildRepo();
+  const dir = mkdtempSync(path.join(work, "l-super-"));
+  git(dir, ["init", "-q"]);
+  writeFileSync(path.join(dir, "a.txt"), "one\n");
+  git(dir, ["add", "a.txt"]);
+  git(dir, ["-c", "protocol.file.allow=always", "submodule", "add", "-q", sub.dir, "sub"]);
+  git(dir, ["-c", "user.email=t@conformance", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "super"]);
+  const base = git(dir, ["rev-parse", "HEAD"]);
+  writeFileSync(path.join(dir, "a.txt"), "three\n");
+  writeFileSync(path.join(dir, "notes.txt"), "untracked current work\n");
+  writeFileSync(path.join(dir, "sub", "nested.txt"), "dirty nested\n");
+  return { dir, base };
+}
+
+// Stages 1-4: select the source, prepare it, apply the caller's scope gate
+// and establish intent outside the source and the prepared subject.
+function startLifecycle(label: string, options: { submodule?: boolean } = {}): Lifecycle {
+  assert.ok(prepareModule, "the preparation logic is importable");
+  const source = lifecycleSource(options.submodule === true);
+  const before = sourceFingerprint(source.dir);
+  const assertSourceUnchanged = (stage: string): void => {
+    assert.equal(sourceFingerprint(source.dir), before, `${label}: the source is unchanged after ${stage}`);
+  };
+  const parent = mkdtempSync(path.join(work, `l-parent-`));
+  const other = buildRepo();
+  const sibling = prepareModule.prepareSubject({ source: other.dir, base: other.base, candidate: other.candidate, tempParent: parent });
+  assert.equal(sibling.exitCode, 0, JSON.stringify(sibling.result));
+  const prepared = prepareModule.prepareSubject({ source: source.dir, base: source.base, current: true, tempParent: parent });
+  assert.equal(prepared.exitCode, 0, `${label}: ${JSON.stringify(prepared.result)}`);
+  const preparation = prepared.result;
+  assertSourceUnchanged("preparation");
+
+  // The scope gate is the caller's: the subject is the requested one and
+  // every reported omission is carried into intent verbatim.
+  assert.equal(preparation.prepared, true, `${label}: the scope gate needs a prepared subject`);
+  assert.equal(preparation.base, source.base, `${label}: the prepared base is the requested base`);
+  assert.equal(preparation.source, realpathSync(source.dir), `${label}: the prepared source is the requested source`);
+  assert.match(String(preparation.candidate), /^[0-9a-f]{40}$/, `${label}: the candidate is a full commit`);
+  const omitted = preparation.omittedEvidence as string[];
+  if (options.submodule === true) assert.ok(omitted.length > 0, `${label}: preparation reports the submodule omission`);
+  const intentValue = intentFor(preparation, {
+    mission: "Change a.txt to three and keep the notes.",
+    callerRequest: "Change a.txt to three and keep the notes.",
+    acceptanceCriteria: ["a.txt reads three"]
+  });
+  assert.deepEqual(intentValue.omittedEvidence, omitted, `${label}: every reported omission reaches intent`);
+  const preparationFile = jsonFile(`${label}-preparation`, preparation);
+  const intentFile = jsonFile(`${label}-intent`, intentValue);
+  for (const file of [preparationFile, intentFile]) {
+    assert.ok(!isWithin(file, preparation.temp as string) && !isWithin(file, source.dir), `${label}: ${path.basename(file)} is outside the subject and the source`);
+  }
+  return {
+    label,
+    source: source.dir,
+    preparation,
+    preparationFile,
+    intent: intentValue,
+    intentFile,
+    home: mkdtempSync(path.join(work, "l-home-")),
+    sibling: sibling.result,
+    counts: { resolutions: 0, invokes: 0 },
+    assertSourceUnchanged
+  };
+}
+
+// A stub reviewer whose resolution and invoke boundary are counted. The
+// override's invoke runs inside the count, throw included.
+function countedResolver(lifecycle: Lifecycle, overrides: Partial<ReviewerRuntimePort>, resolution?: RuntimeResolution): () => RuntimeResolution {
+  const inner = overrides.invoke ?? (() => completed());
+  const runtime = stubRuntime({
+    ...overrides,
+    invoke: (request, invocation) => {
+      lifecycle.counts.invokes += 1;
+      return inner(request, invocation);
+    }
+  });
+  return () => {
+    lifecycle.counts.resolutions += 1;
+    return resolution ?? { ok: true, runtime, probes: [runtime.probe()] };
+  };
+}
+
+function judgedBy(judge: (request: CriticRequest) => unknown): Partial<ReviewerRuntimePort> {
+  return { extractJudgment: (_result, request) => ({ judgment: judge(request) as CriticJudgment, outputBounded: "", usage: null }) };
+}
+
+// An ESCALATE with no finding: a human-owned specification decision,
+// carried by an ambiguous worker claim and routed to Human.
+const ESCALATION_REASON = "whether the notes belong in this change is the owner's specification decision";
+function escalatingJudgment(request: CriticRequest): unknown {
+  return {
+    ...(approvingJudgment(request) as Record<string, unknown>),
+    status: "ESCALATE",
+    findings: [],
+    unsupportedOrAmbiguousClaims: [{ claim: "Changed a.txt", status: "AMBIGUOUS", requiredResolution: "the owner decides the intended scope" }],
+    criticRouting: { returnTo: "Human", reason: ESCALATION_REASON }
+  };
+}
+
+// Stage 5: one review cycle on the prepared subject, artifacts in the
+// lifecycle's own default root. Returns the result exactly as run prints it,
+// saved to a file as a caller would keep it.
+function runLifecycle(lifecycle: Lifecycle, options: Partial<CycleOptions>): { outcome: CycleOutcome; run: Record<string, unknown>; runFile: string } {
+  const outcome = withEnv("TORTURE_HOME", lifecycle.home, () => record(runCycle({
+    intent: lifecycle.intent,
+    snapshotReader: createGitSnapshotReader(),
+    ...options
+  })));
+  const run = JSON.parse(JSON.stringify(buildRunCommandOutput(outcome))) as Record<string, unknown>;
+  lifecycle.assertSourceUnchanged("the review cycle");
+  return { outcome, run, runFile: jsonFile(`${lifecycle.label}-run`, run) };
+}
+
+function lifecycleCli(lifecycle: Lifecycle, args: string[]): { status: number | null; json: HandoffResult } {
+  const result = spawnSync(process.execPath, [cli, ...args], {
+    cwd: work,
+    encoding: "utf8",
+    env: { ...envWith({ TORTURE_HOME: lifecycle.home }), PATH: `${lifecycleBin}${path.delimiter}${process.env.PATH ?? ""}` }
+  });
+  let json: HandoffResult;
+  try {
+    json = JSON.parse(result.stdout) as HandoffResult;
+  } catch {
+    assert.fail(`${lifecycle.label}: ${args[0]} must print a structured result (status ${result.status}): ${result.stdout}${result.stderr}`);
+  }
+  if (args[0] === "handoff") handoffs.push(json);
+  lifecycle.assertSourceUnchanged(args[0] as string);
+  assert.equal(existsSync(lifecycleCriticMarker), false, `${lifecycle.label}: ${args[0]} invoked no external critic`);
+  return { status: result.status, json };
+}
+
+// Stage 6: the verifier through the public command.
+function verifyLifecycle(lifecycle: Lifecycle, receiptPath: string): { status: number | null; json: HandoffResult } {
+  return lifecycleCli(lifecycle, ["verify", "--receipt", receiptPath]);
+}
+
+// Stage 7: the handoff through the public command, from what the caller kept.
+function handOffLifecycle(lifecycle: Lifecycle, runFile: string, scope = "accepted"): { status: number | null; json: HandoffResult } {
+  return lifecycleCli(lifecycle, ["handoff", "--scope", scope, "--preparation", lifecycle.preparationFile, "--run-result", runFile]);
+}
+
+// Stage 8: owned disposal through the public command. It removes the
+// subject and nothing else: the sibling subject and the run directory, if
+// any, are byte-identical afterwards.
+function cleanUpLifecycle(lifecycle: Lifecycle, runDir?: string): HandoffResult {
+  const sibling = snapshot(lifecycle.sibling.temp as string);
+  const artifacts = runDir === undefined ? null : snapshot(runDir);
+  const { status, json } = lifecycleCli(lifecycle, ["cleanup-subject", "--preparation", lifecycle.preparationFile]);
+  assert.equal(status, 0, `${lifecycle.label}: cleanup ${JSON.stringify(json)}`);
+  assert.equal(json.cleanup, "removed", `${lifecycle.label}: cleanup ${JSON.stringify(json)}`);
+  assert.equal(existsSync(lifecycle.preparation.temp as string), false, `${lifecycle.label}: the prepared subject is gone`);
+  assert.deepEqual(snapshot(lifecycle.sibling.temp as string), sibling, `${lifecycle.label}: the sibling subject is intact`);
+  if (runDir !== undefined) assert.deepEqual(snapshot(runDir), artifacts, `${lifecycle.label}: the run directory is intact`);
+  return json;
+}
+
+function verificationRules(result: HandoffResult): string[] {
+  return ((result.violations ?? []) as Array<{ rule: string }>).map((entry) => entry.rule);
+}
+
+// A route-bearing lifecycle whose receipt persisted: verify, hand off
+// (verified), clean up, and verify again from the surviving artifacts.
+// Returns both handoffs for route-specific checks.
+function completeVerifiedLifecycle(lifecycle: Lifecycle, run: Record<string, unknown>, runFile: string, invocation: string): { before: HandoffResult; after: HandoffResult } {
+  const receiptPath = run.receiptPath as string;
+  const verified = verifyLifecycle(lifecycle, receiptPath);
+  assert.equal(verified.status, 0, `${lifecycle.label}: verify ${JSON.stringify(verified.json)}`);
+  assert.equal(verified.json.verified, true);
+  const before = handOffLifecycle(lifecycle, runFile);
+  assert.equal(before.status, 0, `${lifecycle.label}: handoff ${JSON.stringify(before.json.lifecycle)}`);
+  assert.equal(before.json.lifecycle.state, "verified", `${lifecycle.label}: ${JSON.stringify(before.json.lifecycle)}`);
+  assert.equal(before.json.verification.state, "verified", `${lifecycle.label}: the handoff agrees with verify`);
+  assert.deepEqual(before.json.verification.violations, verified.json.violations, `${lifecycle.label}: the handoff and verify report the same violations`);
+  assert.equal(before.json.review.route, run.route);
+  assert.equal(before.json.review.routeSource, "receipt");
+  assert.equal(before.json.invocation.state, invocation);
+  assert.equal(before.json.preparation.continuity, "verified");
+  assert.equal(before.json.remainingState.preparedSubject.present, true, `${lifecycle.label}: the subject remains until cleanup`);
+  assert.deepEqual(before.json.authority.granted, [], `${lifecycle.label}: nothing is granted`);
+  cleanUpLifecycle(lifecycle, path.dirname(receiptPath));
+  const again = verifyLifecycle(lifecycle, receiptPath);
+  assert.equal(again.status, 0, `${lifecycle.label}: the receipt still verifies after cleanup: ${JSON.stringify(again.json)}`);
+  // A handoff after cleanup can no longer cross-check the subject's own
+  // record: unverified, never verified, and the route is unchanged.
+  const after = handOffLifecycle(lifecycle, runFile);
+  assert.equal(after.status, 0);
+  assert.equal(after.json.lifecycle.state, "unverified");
+  assert.deepEqual(after.json.lifecycle.reasons, ["preparation-subject-record-unavailable"]);
+  assert.equal(after.json.review.route, run.route, `${lifecycle.label}: the route survives cleanup`);
+  assert.equal(after.json.verification.receiptId, before.json.verification.receiptId);
+  return { before: before.json, after: after.json };
 }
 
 const cases: Record<string, () => void> = {
@@ -2091,6 +2343,242 @@ const cases: Record<string, () => void> = {
     let calls = 0;
     assertRefused(cleanup(rootOwned, { currentUid: () => (calls++ === 0 ? uid : uid + 1) }), "marker-not-owned", "C16 marker");
     assert.deepEqual(snapshot(rootOwned.temp as string), before, "C16: the subject is still intact");
+  },
+
+  // L1, composed lifecycle (I1, I3, I7, I9, I10, I11): APPROVED, LOOP and
+  // ESCALATE each run as an independent complete lifecycle through the
+  // public verify, handoff and cleanup-subject commands, with the stub
+  // reviewer and no external critic. Only the APPROVED lifecycle carries a
+  // real preparation omission from a dirty submodule through intent,
+  // packet and handoff. ESCALATE carries no finding: its disposition is the
+  // route, the escalation reason and the routing to Human, which the
+  // handoff does not surface, so they are checked on the persisted receipt
+  // the handoff verified.
+  "L1 APPROVED, LOOP and ESCALATE each complete an independent lifecycle": () => {
+    const judges: Record<"APPROVED" | "LOOP" | "ESCALATE", (request: CriticRequest) => unknown> = {
+      APPROVED: (request) => judgmentFor("APPROVED", request),
+      LOOP: (request) => judgmentFor("LOOP", request),
+      ESCALATE: escalatingJudgment
+    };
+    for (const route of ["APPROVED", "LOOP", "ESCALATE"] as const) {
+      const lifecycle = startLifecycle(`L1 ${route}`, { submodule: route === "APPROVED" });
+      const { outcome, run, runFile } = runLifecycle(lifecycle, { resolveRuntime: countedResolver(lifecycle, judgedBy(judges[route])) });
+      assert.equal(outcome.route, route, `L1 ${route}: ${JSON.stringify(outcome.violations ?? outcome.problem)}`);
+      assert.equal(outcome.routeReason, "valid-judgment");
+      assert.deepEqual(lifecycle.counts, { resolutions: 1, invokes: 1 }, `L1 ${route}: one resolution, one critic invocation`);
+      const receiptPath = run.receiptPath as string;
+      assert.ok(isWithin(receiptPath, path.join(lifecycle.home, "runs")), `L1 ${route}: the artifacts are in the lifecycle's own default root`);
+      const receipt = JSON.parse(readFileSync(receiptPath, "utf8")) as { receiptId: string; route: string; routeReason: string; judgment: Record<string, unknown> };
+      const { before, after } = completeVerifiedLifecycle(lifecycle, run, runFile, "invoked");
+      assert.equal(before.verification.receiptId, receipt.receiptId);
+
+      if (route === "APPROVED") {
+        const omitted = lifecycle.preparation.omittedEvidence as string[];
+        const packet = JSON.parse(readFileSync(run.packetPath as string, "utf8")) as { omittedEvidence: string[] };
+        for (const omission of omitted) {
+          assert.ok(packet.omittedEvidence.includes(omission), `L1 APPROVED: the omission reaches the packet: ${omission}`);
+          assert.ok((before.review.subject.omittedEvidence as string[]).includes(omission), "L1 APPROVED: the omission reaches the handoff");
+        }
+      }
+      if (route === "LOOP") {
+        const findings = receipt.judgment.findings as unknown[];
+        assert.equal(findings.length, 1, "L1 LOOP: the receipt records the finding");
+        assert.deepEqual(before.review.findings, findings, "L1 LOOP: the finding reaches the handoff");
+        assert.deepEqual(after.review.findings, findings, "L1 LOOP: the finding survives cleanup");
+      }
+      if (route === "ESCALATE") {
+        const persisted = JSON.parse(readFileSync(receiptPath, "utf8")) as typeof receipt;
+        assert.deepEqual(persisted, receipt, "L1 ESCALATE: the receipt is unchanged by cleanup");
+        assert.equal(persisted.route, "ESCALATE");
+        assert.equal(persisted.routeReason, "valid-judgment");
+        assert.equal(persisted.judgment.status, "ESCALATE");
+        assert.deepEqual(persisted.judgment.criticRouting, { returnTo: "Human", reason: ESCALATION_REASON }, "L1 ESCALATE: the routing to Human and the reason survive");
+        assert.equal(after.review.route, "ESCALATE");
+      }
+      assert.deepEqual(lifecycle.counts, { resolutions: 1, invokes: 1 }, `L1 ${route}: consuming the review invoked nothing more`);
+    }
+  },
+
+  // L2, terminal diagnostic progression (I7, I8): a review stopped before
+  // the critic still hands off, incomplete, with the run result's route,
+  // and the subject is still disposed of.
+  "L2 BLOCKED before the critic is handed off and cleaned up": () => {
+    const variants: Array<[string, (lifecycle: Lifecycle) => Partial<CycleOptions>, Counts]> = [
+      ["workspace-not-clean", (lifecycle) => {
+        writeFileSync(path.join(lifecycle.preparation.repo as string, "stray.txt"), "dirty\n");
+        return { resolveRuntime: countedResolver(lifecycle, judgedBy((request) => approvingJudgment(request))) };
+      }, { resolutions: 0, invokes: 0 }],
+      ["no-admitted-reviewer", (lifecycle) => ({
+        resolveRuntime: countedResolver(lifecycle, {}, { ok: false, problem: "no-admitted-reviewer", probes: [] })
+      }), { resolutions: 1, invokes: 0 }]
+    ];
+    for (const [reason, options, counts] of variants) {
+      const lifecycle = startLifecycle(`L2 ${reason}`);
+      const { outcome, runFile } = runLifecycle(lifecycle, options(lifecycle));
+      assert.equal(outcome.route, "BLOCKED", `L2 ${reason}: ${JSON.stringify(outcome)}`);
+      assert.equal(outcome.routeReason, reason);
+      assert.equal(outcome.reviewerInvocation, "not-invoked");
+      assert.equal(outcome.packetPath, undefined, `L2 ${reason}: no packet`);
+      assert.equal(outcome.receipt, undefined, `L2 ${reason}: no receipt`);
+      assert.equal(existsSync(path.join(lifecycle.home, "runs")) && readdirSync(path.join(lifecycle.home, "runs")).length > 0, false, `L2 ${reason}: no run directory`);
+      assert.deepEqual(lifecycle.counts, counts, `L2 ${reason}: resolution and invocation counts`);
+      const { status, json } = handOffLifecycle(lifecycle, runFile);
+      assert.equal(status, 21);
+      assert.equal(json.lifecycle.state, "incomplete");
+      assert.deepEqual(json.lifecycle.reasons, ["preparation-continuity-not-checked", "verification-none"], `L2 ${reason}: ${JSON.stringify(json.lifecycle)}`);
+      assert.equal(json.review.route, "BLOCKED");
+      assert.equal(json.review.routeReason, reason);
+      assert.equal(json.review.routeSource, "run-result");
+      assert.equal(json.review.occurred, true);
+      assert.equal(json.verification.state, "none");
+      assert.equal(json.invocation.state, "not-invoked");
+      cleanUpLifecycle(lifecycle);
+      assert.deepEqual(lifecycle.counts, counts, `L2 ${reason}: consuming the stop invoked nothing`);
+    }
+  },
+
+  // L3 (I7, I9): a reviewer failure after the packet is a verified BLOCKED
+  // lifecycle that carries the invocation state, and its artifacts survive
+  // cleanup and still verify.
+  "L3 reviewer failure after the packet completes a verified BLOCKED lifecycle": () => {
+    const variants: Array<[string, Partial<ReviewerRuntimePort>, string]> = [
+      ["reviewer-timed-out", { invoke: () => ({ status: "failed", failureReason: "timed-out", exitStatus: null, signal: "SIGTERM", errorCode: null, stdout: "", stderr: "" }) }, "invoked"],
+      ["reviewer-adapter-error", { invoke: () => { throw new Error("invoke failed"); } }, "indeterminate"],
+      ["invalid-judgment", {}, "invoked"]
+    ];
+    for (const [reason, overrides, invocation] of variants) {
+      const lifecycle = startLifecycle(`L3 ${reason}`);
+      const { outcome, run, runFile } = runLifecycle(lifecycle, { resolveRuntime: countedResolver(lifecycle, overrides) });
+      assert.equal(outcome.route, "BLOCKED", `L3 ${reason}: ${JSON.stringify(outcome)}`);
+      assert.equal(outcome.routeReason, reason);
+      assert.equal(outcome.reviewerInvocation, invocation);
+      assert.equal(outcome.receiptPersistence?.state, "persisted");
+      assert.deepEqual(lifecycle.counts, { resolutions: 1, invokes: 1 }, `L3 ${reason}: one critic invocation`);
+      completeVerifiedLifecycle(lifecycle, run, runFile, invocation);
+      assert.deepEqual(lifecycle.counts, { resolutions: 1, invokes: 1 }, `L3 ${reason}: consuming the failure invoked nothing more`);
+    }
+  },
+
+  // L4, prepare-only: not a review. The handoff says so, the subject is
+  // disposed of, and the packet survives and still validates.
+  "L4 a prepare-only lifecycle reports no review and keeps its packet": () => {
+    const lifecycle = startLifecycle("L4");
+    const { outcome, run, runFile } = runLifecycle(lifecycle, { prepareOnly: true, resolveRuntime: countedResolver(lifecycle, {}) });
+    assert.equal(outcome.route, null);
+    assert.equal(outcome.reviewerInvocation, "not-invoked");
+    assert.deepEqual(lifecycle.counts, { resolutions: 0, invokes: 0 }, "L4: prepare-only resolves no reviewer and invokes nothing");
+    const { status, json } = handOffLifecycle(lifecycle, runFile);
+    assert.equal(status, 21);
+    assert.equal(json.lifecycle.state, "incomplete");
+    assertReason(json, "no-review-occurred", "L4");
+    assert.equal(json.verification.state, "packet-only");
+    assert.equal(json.review.occurred, false);
+    assert.equal(json.review.route, null);
+    assert.equal(json.receiptPersistence.atRun, "no-receipt");
+    assert.equal(json.preparation.continuity, "verified");
+    const packetPath = run.packetPath as string;
+    cleanUpLifecycle(lifecycle, path.dirname(packetPath));
+    assert.deepEqual(validatePacket(JSON.parse(readFileSync(packetPath, "utf8"))), [], "L4: the packet survives cleanup and still validates");
+    assert.deepEqual(lifecycle.counts, { resolutions: 0, invokes: 0 });
+  },
+
+  // L5 (I9): a persisted receipt that no longer verifies never yields a
+  // verified handoff, the recorded route is not rewritten, cleanup is still
+  // permitted, and nothing replays the review. Only subject.mission, a
+  // binding field, is tampered: route, routeReason and the judgment are the
+  // ones recorded before the tamper.
+  "L5 verification failure never yields a verified handoff and never replays": () => {
+    const lifecycle = startLifecycle("L5");
+    const { run, runFile } = runLifecycle(lifecycle, { resolveRuntime: countedResolver(lifecycle, judgedBy((request) => approvingJudgment(request))) });
+    const receiptPath = run.receiptPath as string;
+    const original = JSON.parse(readFileSync(receiptPath, "utf8")) as Record<string, unknown> & { subject: Record<string, unknown> };
+    assert.equal(original.route, "APPROVED");
+    const tampered: Record<string, unknown> & { subject: Record<string, unknown> } = { ...original, subject: { ...original.subject, mission: "a different mission" } };
+    for (const key of Object.keys(original)) {
+      if (key !== "subject") assert.deepEqual(tampered[key], original[key], `L5: ${key} is untouched`);
+    }
+    for (const key of Object.keys(original.subject)) {
+      if (key !== "mission") assert.deepEqual(tampered.subject[key], original.subject[key], `L5: subject.${key} is untouched`);
+    }
+    writeFileSync(receiptPath, `${JSON.stringify(tampered, null, 2)}\n`);
+    const tamperedBytes = readFileSync(receiptPath);
+    const packetBytes = readFileSync(run.packetPath as string);
+
+    const verified = verifyLifecycle(lifecycle, receiptPath);
+    assert.equal(verified.status, 21);
+    assert.equal(verified.json.verified, false);
+    assert.deepEqual(verificationRules(verified.json), ["verify.binding.subject.mission"], JSON.stringify(verified.json.violations));
+    const { status, json } = handOffLifecycle(lifecycle, runFile);
+    assert.equal(status, 21);
+    assert.equal(json.lifecycle.state, "incomplete");
+    assertReason(json, "verification-failed", "L5");
+    assert.equal(json.verification.state, "verification-failed");
+    assert.ok(verificationRules(json.verification).includes("verify.binding.subject.mission"));
+    assert.equal(json.review.route, original.route, "L5: the route is the one recorded before the tamper");
+    assert.equal(json.review.routeReason, original.routeReason);
+    assert.equal(json.review.routeSource, "receipt");
+
+    cleanUpLifecycle(lifecycle, path.dirname(receiptPath));
+    assert.deepEqual(readFileSync(receiptPath), tamperedBytes, "L5: cleanup leaves the receipt as it was");
+    assert.deepEqual(readFileSync(run.packetPath as string), packetBytes, "L5: cleanup leaves the packet as it was");
+    assert.deepEqual(lifecycle.counts, { resolutions: 1, invokes: 1 }, "L5: verification failure replays nothing");
+  },
+
+  // L6 (I7, I9): after every post-boundary failure shape, consuming the
+  // result (handoff, verify, cleanup) never buys another review. Each row is
+  // its own lifecycle; routes and reasons are proven by the R, H and check.ts
+  // cases, so only resolution and invocation are asserted here.
+  "L6 consuming a failed review never invokes another critic": () => {
+    const failed = (failureReason: string, extra: Partial<RuntimeInvocationResult> = {}): Partial<ReviewerRuntimePort> => ({
+      invoke: () => ({ status: "failed", failureReason, exitStatus: null, signal: null, errorCode: null, stdout: "", stderr: "", ...extra } as RuntimeInvocationResult)
+    });
+    const approving = judgedBy((request) => approvingJudgment(request));
+    const store = (lifecycle: Lifecycle, writeReceipt: ReturnType<typeof createFsArtifactStore>["writeReceipt"]) => ({ ...createFsArtifactStore({ baseDir: path.join(lifecycle.home, "runs") }), writeReceipt });
+    const rows: Array<[string, string, (lifecycle: Lifecycle) => Partial<CycleOptions>]> = [
+      ["nonzero-exit", "invoked", (lifecycle) => ({ resolveRuntime: countedResolver(lifecycle, failed("nonzero-exit", { exitStatus: 1 })) })],
+      ["signalled", "invoked", (lifecycle) => ({ resolveRuntime: countedResolver(lifecycle, failed("signalled", { signal: "SIGKILL" })) })],
+      ["timed-out", "invoked", (lifecycle) => ({ resolveRuntime: countedResolver(lifecycle, failed("timed-out", { signal: "SIGTERM" })) })],
+      ["spawn-failed", "invoked", (lifecycle) => ({ resolveRuntime: countedResolver(lifecycle, failed("spawn-failed", { errorCode: "ENOENT" })) })],
+      ["invoke throw", "indeterminate", (lifecycle) => ({ resolveRuntime: countedResolver(lifecycle, { invoke: () => { throw new Error("invoke failed"); } }) })],
+      ["extractJudgment throw", "invoked", (lifecycle) => ({ resolveRuntime: countedResolver(lifecycle, { extractJudgment: () => { throw new Error("extract failed"); } }) })],
+      ["absent judgment", "invoked", (lifecycle) => ({ resolveRuntime: countedResolver(lifecycle, {}) })],
+      ["critic-time subject mutation", "invoked", (lifecycle) => ({
+        resolveRuntime: countedResolver(lifecycle, {
+          ...approving,
+          invoke: () => {
+            writeFileSync(path.join(lifecycle.preparation.repo as string, "mutated.txt"), "changed during review\n");
+            return completed();
+          }
+        })
+      })],
+      ["receipt write returns a failure", "invoked", (lifecycle) => ({ resolveRuntime: countedResolver(lifecycle, approving), artifactStore: store(lifecycle, () => ({ ok: false, problem: "disk-full" })) })],
+      ["receipt write throws", "invoked", (lifecycle) => ({ resolveRuntime: countedResolver(lifecycle, approving), artifactStore: store(lifecycle, () => { throw new Error("disk exploded"); }) })],
+      ["internal-error after route derivation", "invoked", (lifecycle) => {
+        let calls = 0;
+        return {
+          resolveRuntime: countedResolver(lifecycle, approving),
+          now: () => {
+            calls += 1;
+            if (calls > 1) throw new Error("clock failed after route derivation");
+            return "2026-10-05T00:00:00.000Z";
+          }
+        };
+      }]
+    ];
+    assert.ok(cleanupModule && handoffModule);
+    for (const [label, invocation, options] of rows) {
+      const lifecycle = startLifecycle(`L6 ${label}`);
+      const { outcome, run, runFile } = runLifecycle(lifecycle, options(lifecycle));
+      assert.equal(outcome.reviewerInvocation, invocation, `L6 ${label}: ${JSON.stringify(outcome)}`);
+      assert.deepEqual(lifecycle.counts, { resolutions: 1, invokes: 1 }, `L6 ${label}: one resolution, one invocation`);
+      handoff({ scope: "accepted", preparation: supplied(lifecycle.preparation), runResult: supplied(run) });
+      assert.notEqual(handOffLifecycle(lifecycle, runFile).status, null);
+      if (typeof run.receiptPath === "string") verifyLifecycle(lifecycle, run.receiptPath);
+      const disposed = cleanupModule.cleanupSubject({ preparation: supplied(lifecycle.preparation) }, { env: envWith({ TORTURE_HOME: lifecycle.home }) });
+      assert.equal(disposed.result.cleanup, "removed", `L6 ${label}: ${JSON.stringify(disposed.result)}`);
+      lifecycle.assertSourceUnchanged("cleanup");
+      assert.deepEqual(lifecycle.counts, { resolutions: 1, invokes: 1 }, `L6 ${label}: consuming the failure invoked nothing more`);
+    }
   },
 
   // A1, review contract: the policy chain. The bundled critic policy states
