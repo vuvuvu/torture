@@ -20,10 +20,15 @@
 // reports each separately, never lets the run result override verified
 // artifacts, and grants no workflow authority. They use a stub reviewer
 // that exercises the critic invocation interface but calls no external
-// critic.
+// critic. The C cases cover owned prepared-subject cleanup: a subject is
+// removed only when its preparation result positively establishes
+// ownership, every refusal removes nothing, and cleanup needs no handoff
+// or verified review. The substitution cases cover only substitutions
+// already in place when cleanup is called; the checks are not atomic, and
+// a same-user process racing the removal is out of scope.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -373,6 +378,92 @@ function hasKey(value: unknown, key: string): boolean {
     return Object.entries(value).some(([name, entry]) => name === key || hasKey(entry, key));
   }
   return false;
+}
+
+// The cleanup module is loaded by name, as the preparation and handoff
+// modules are, so that before it exists only the C cases fail. Every
+// cleanup here sees an isolated TORTURE_HOME, never the real home.
+interface CleanupModule {
+  cleanupSubject(input: { preparation: Supplied }, dependencies?: { env?: NodeJS.ProcessEnv; currentUid?: () => number | null }): { exitCode: number; result: HandoffResult };
+}
+const cleanupModuleUrl = new URL("../src/cleanup-subject.ts", import.meta.url).href;
+const cleanupModule = (await import(cleanupModuleUrl).catch(() => null)) as CleanupModule | null;
+const cleanupHome = path.join(work, "c-torture-home");
+
+function cleanup(preparation: unknown, dependencies: { env?: NodeJS.ProcessEnv; currentUid?: () => number | null } = {}): { exitCode: number; result: HandoffResult } {
+  assert.ok(cleanupModule, "the cleanup logic is importable from src/cleanup-subject.ts");
+  return cleanupModule.cleanupSubject({ preparation: supplied(preparation) }, { env: envWith({ TORTURE_HOME: cleanupHome }), ...dependencies });
+}
+
+function runCleanupCli(args: string[], env: NodeJS.ProcessEnv = envWith({ TORTURE_HOME: cleanupHome })): { status: number | null; stdout: string; json: HandoffResult | null; stderr: string } {
+  const result = spawnSync(process.execPath, [cli, "cleanup-subject", ...args], { cwd: work, encoding: "utf8", env });
+  let json: HandoffResult | null = null;
+  try {
+    json = JSON.parse(result.stdout) as HandoffResult;
+  } catch {
+    json = null;
+  }
+  return { status: result.status, stdout: result.stdout, json, stderr: result.stderr };
+}
+
+// Everything under a path, symlinks as their targets and files by content,
+// so "intact" means byte-for-byte unchanged.
+function snapshot(target: string): string[] {
+  const entries: string[] = [];
+  const walk = (current: string, relative: string): void => {
+    const stat = lstatSync(current);
+    if (stat.isSymbolicLink()) {
+      entries.push(`${relative} -> ${readlinkSync(current)}`);
+    } else if (stat.isDirectory()) {
+      entries.push(`${relative}/`);
+      for (const name of readdirSync(current).sort()) walk(path.join(current, name), relative === "" ? name : `${relative}/${name}`);
+    } else {
+      entries.push(`${relative} ${readFileSync(current).toString("base64")}`);
+    }
+  };
+  walk(target, "");
+  return entries;
+}
+
+function assertRefused(outcome: { exitCode: number; result: HandoffResult }, problem: string, label: string): void {
+  assert.equal(outcome.result.cleanup, "refused", `${label}: ${JSON.stringify(outcome.result)}`);
+  assert.equal(outcome.result.problem, problem, `${label}: ${JSON.stringify(outcome.result)}`);
+  assert.equal(outcome.exitCode, 21, `${label}: exit code`);
+  assert.equal(outcome.result.exitCode, 21, `${label}: reported exit code`);
+}
+
+function assertRemoved(outcome: { exitCode: number; result: HandoffResult }, preparation: Record<string, unknown>, label: string): void {
+  assert.equal(outcome.result.cleanup, "removed", `${label}: ${JSON.stringify(outcome.result)}`);
+  assert.equal(outcome.exitCode, 0, `${label}: exit code`);
+  assert.equal(existsSync(preparation.temp as string), false, `${label}: the subject root is gone`);
+}
+
+// A preparation of a committed candidate under a chosen temporary parent.
+function preparedIn(parent: string): Record<string, unknown> {
+  assert.ok(prepareModule, "the preparation logic is importable");
+  const source = buildRepo();
+  const outcome = prepareModule.prepareSubject({ source: source.dir, base: source.base, candidate: source.candidate, tempParent: parent });
+  assert.equal(outcome.exitCode, 0, JSON.stringify(outcome.result));
+  return outcome.result;
+}
+
+function rewriteMarker(preparation: Record<string, unknown>, changes: Record<string, unknown>): void {
+  const marker = (preparation.ownership as { marker: string }).marker;
+  writeFileSync(marker, `${JSON.stringify({ ...JSON.parse(readFileSync(marker, "utf8")) as Record<string, unknown>, ...changes })}\n`);
+}
+
+// A preparation result and a matching marker for a directory preparation
+// did not create, so a case can isolate one location check: every
+// ownership value matches, only where the root is differs.
+function forgeOwned(rootDir: string, sourceDir: string, from: Record<string, unknown> = preparedSubject()): Record<string, unknown> {
+  const rootPath = realpathSync(rootDir);
+  const ownership = { marker: path.join(rootPath, "torture-ownership.json"), token: "c".repeat(64), root: rootPath };
+  writeFileSync(ownership.marker, `${JSON.stringify({ kind: "torture-prepared-subject", preparationId: from.preparationId, token: ownership.token, root: rootPath, source: sourceDir, kernelVersion: from.kernelVersion, createdAt: new Date().toISOString() })}\n`, { mode: 0o600 });
+  return { ...from, temp: rootPath, repo: path.join(rootPath, "repo"), source: sourceDir, ownership };
+}
+
+function withOwnership(preparation: Record<string, unknown>, changes: Record<string, unknown>): Record<string, unknown> {
+  return { ...preparation, ownership: { ...(preparation.ownership as Record<string, unknown>), ...changes } };
 }
 
 const cases: Record<string, () => void> = {
@@ -1670,6 +1761,328 @@ const cases: Record<string, () => void> = {
     assert.equal(result.lifecycle.state, "verified", JSON.stringify(result.lifecycle));
     assert.equal(result.scope.disposition, "claims-narrowed");
     assert.equal(exitCode, 0);
+  },
+
+  // C1, I11: a valid owned subject is removed through a thin public
+  // command backed by importable logic. The source is untouched, no
+  // external critic runs (a marker-writing claude and codex first on PATH
+  // never run), and the result carries no route and no authority.
+  "C1 a valid owned subject is removed with no critic call": () => {
+    const preparation = preparedSubject();
+    const before = sourceState(preparation.source as string);
+    const fakeBin = mkdtempSync(path.join(work, "c1-bin-"));
+    const marker = path.join(work, "c1-critic-ran");
+    for (const name of ["claude", "codex"]) {
+      writeFileSync(path.join(fakeBin, name), `#!/bin/sh\nprintf ran > '${marker}'\n`, { mode: 0o755 });
+    }
+    const viaCli = runCleanupCli(["--preparation", jsonFile("c1", preparation)], { ...envWith({ TORTURE_HOME: cleanupHome }), PATH: `${fakeBin}${path.delimiter}${process.env.PATH ?? ""}` });
+    assert.equal(viaCli.status, 0, `${viaCli.stdout}${viaCli.stderr}`);
+    assert.ok(viaCli.json);
+    assert.equal(viaCli.json.command, "cleanup-subject");
+    assert.equal(viaCli.json.cleanup, "removed");
+    assert.equal(viaCli.json.preparationId, preparation.preparationId);
+    assert.equal(viaCli.json.root, preparation.temp);
+    assert.equal(existsSync(preparation.temp as string), false, "C1: the subject root is gone");
+    assert.deepEqual(sourceState(preparation.source as string), before, "C1: the source is untouched");
+    assert.equal(existsSync(marker), false, "C1: no external critic was invoked");
+    const second = preparedSubject();
+    const viaModule = cleanup(second);
+    assertRemoved(viaModule, second, "C1 via module");
+    assert.deepEqual(Object.keys(viaCli.json).sort(), Object.keys(JSON.parse(JSON.stringify(viaModule.result)) as object).sort(), "C1: the command prints what the module returns");
+    for (const result of [viaCli.json, viaModule.result]) {
+      for (const key of ["route", "routeReason", "actionable", "authority"]) {
+        assert.equal(hasKey(result, key), false, `C1: no ${key} in a cleanup result`);
+      }
+    }
+  },
+
+  // C2: a wrong token refuses, and no token value is ever printed.
+  "C2 a wrong token refuses without printing either token": () => {
+    const preparation = preparedSubject();
+    const before = snapshot(preparation.temp as string);
+    const wrong = "0".repeat(64);
+    const forged = withOwnership(preparation, { token: wrong });
+    const real = (preparation.ownership as { token: string }).token;
+    const outcome = cleanup(forged);
+    assertRefused(outcome, "marker-mismatch", "C2");
+    const viaCli = runCleanupCli(["--preparation", jsonFile("c2", forged)]);
+    assert.equal(viaCli.status, 21);
+    for (const text of [JSON.stringify(outcome.result), viaCli.stdout, viaCli.stderr]) {
+      assert.equal(text.includes(real), false, "C2: the marker's token is not printed");
+      assert.equal(text.includes(wrong), false, "C2: the supplied token is not printed");
+    }
+    assert.deepEqual(snapshot(preparation.temp as string), before, "C2: the subject is intact");
+  },
+
+  // C3: a wrong preparationId refuses.
+  "C3 a wrong preparationId refuses": () => {
+    const preparation = preparedSubject();
+    const before = snapshot(preparation.temp as string);
+    assertRefused(cleanup({ ...preparation, preparationId: "00000000-0000-4000-8000-000000000000" }), "marker-mismatch", "C3");
+    assert.deepEqual(snapshot(preparation.temp as string), before, "C3: the subject is intact");
+  },
+
+  // C4: the marker must record the requested root, and the preparation
+  // result's ownership record must name its own subject root and marker.
+  "C4 a root mismatch refuses": () => {
+    const preparation = preparedSubject();
+    const elsewhere = mkdtempSync(path.join(work, "c4-elsewhere-"));
+    const forgeries: Array<[string, Record<string, unknown>]> = [
+      ["preparation-invalid", withOwnership(preparation, { root: elsewhere })],
+      ["preparation-invalid", withOwnership(preparation, { marker: path.join(elsewhere, "torture-ownership.json") })],
+      ["preparation-invalid", { ...preparation, temp: elsewhere }]
+    ];
+    const before = snapshot(preparation.temp as string);
+    for (const [problem, forged] of forgeries) assertRefused(cleanup(forged), problem, `C4 ${problem}`);
+    rewriteMarker(preparation, { root: elsewhere });
+    const recorded = snapshot(preparation.temp as string);
+    assertRefused(cleanup(preparation), "marker-mismatch", "C4 marker root");
+    assert.deepEqual(snapshot(preparation.temp as string), recorded, "C4: the subject is intact");
+    assert.notDeepEqual(recorded, before);
+  },
+
+  // C5, I11: an unmarked torture-review-* directory beside a real subject
+  // is never owned, whatever its name or location.
+  "C5 an unmarked torture-review directory is refused": () => {
+    const preparation = preparedSubject();
+    const unmarked = mkdtempSync(path.join(path.dirname(preparation.temp as string), "torture-review-"));
+    mkdirSync(path.join(unmarked, "repo"));
+    writeFileSync(path.join(unmarked, "repo", "keep.txt"), "keep\n");
+    const before = snapshot(unmarked);
+    const subject = snapshot(preparation.temp as string);
+    const forged = { ...withOwnership(preparation, { root: unmarked, marker: path.join(unmarked, "torture-ownership.json") }), temp: unmarked, repo: path.join(unmarked, "repo") };
+    assertRefused(cleanup(forged), "marker-absent", "C5");
+    assert.deepEqual(snapshot(unmarked), before, "C5: the unmarked directory is intact");
+    assert.deepEqual(snapshot(preparation.temp as string), subject, "C5: the neighbouring subject is intact");
+  },
+
+  // C6: substitutions already in place when cleanup is called. Concurrent
+  // same-user races are out of scope.
+  "C6 symlink and path substitutions in place are refused": () => {
+    // The root replaced by a symlink to another valid marked subject.
+    const first = preparedSubject();
+    const other = preparedSubject();
+    const moved = `${first.temp as string}-moved`;
+    renameSync(first.temp as string, moved);
+    symlinkSync(other.temp as string, first.temp as string);
+    const otherBefore = snapshot(other.temp as string);
+    const movedBefore = snapshot(moved);
+    assertRefused(cleanup(first), "subject-root-not-canonical", "C6 symlinked root");
+    assert.deepEqual(snapshot(other.temp as string), otherBefore, "C6: the symlink target subject is intact");
+    assert.deepEqual(snapshot(moved), movedBefore, "C6: the moved subject is intact");
+    assert.equal(lstatSync(first.temp as string).isSymbolicLink(), true, "C6: the symlink itself is left");
+
+    // The marker replaced by a symlink to a matching marker elsewhere.
+    const linked = preparedSubject();
+    const marker = (linked.ownership as { marker: string }).marker;
+    const copy = path.join(work, "c6-marker-copy.json");
+    writeFileSync(copy, readFileSync(marker));
+    unlinkSync(marker);
+    symlinkSync(copy, marker);
+    const linkedBefore = snapshot(linked.temp as string);
+    assertRefused(cleanup(linked), "marker-not-regular-file", "C6 symlinked marker");
+    assert.deepEqual(snapshot(linked.temp as string), linkedBefore, "C6: the subject with a symlinked marker is intact");
+    assert.ok(existsSync(copy), "C6: the marker copy is intact");
+
+    // An ancestor of the root replaced by a symlink after preparation.
+    const parent = realpathSync(mkdtempSync(path.join(work, "c6-parent-")));
+    const ancestor = preparedIn(parent);
+    const relocated = `${parent}-real`;
+    renameSync(parent, relocated);
+    symlinkSync(relocated, parent);
+    const relocatedBefore = snapshot(relocated);
+    assertRefused(cleanup(ancestor), "subject-root-not-canonical", "C6 symlinked ancestor");
+    assert.deepEqual(snapshot(relocated), relocatedBefore, "C6: the subject behind the symlinked ancestor is intact");
+
+    // A symlink inside the review repository is unlinked, never followed.
+    const inner = preparedSubject();
+    const outsideFile = path.join(work, "c6-outside.txt");
+    const outsideDir = mkdtempSync(path.join(work, "c6-outside-dir-"));
+    writeFileSync(outsideFile, "outside\n");
+    writeFileSync(path.join(outsideDir, "kept.txt"), "kept\n");
+    symlinkSync(outsideFile, path.join(inner.repo as string, "file-link"));
+    symlinkSync(outsideDir, path.join(inner.repo as string, "dir-link"));
+    assertRemoved(cleanup(inner), inner, "C6 inner symlinks");
+    assert.equal(readFileSync(outsideFile, "utf8"), "outside\n", "C6: a symlinked file outside survives");
+    assert.equal(readFileSync(path.join(outsideDir, "kept.txt"), "utf8"), "kept\n", "C6: a symlinked directory outside survives");
+  },
+
+  // C7, I1: the source is never the target. Each forged subject carries a
+  // matching marker, so only the location check can refuse it.
+  "C7 a root overlapping the source is refused": () => {
+    const equal = buildRepo();
+    const equalForged = forgeOwned(equal.dir, realpathSync(equal.dir));
+    const equalBefore = snapshot(equal.dir);
+    assertRefused(cleanup(equalForged), "target-overlaps-source", "C7 root is the source");
+    assert.deepEqual(snapshot(equal.dir), equalBefore, "C7: the source is intact");
+
+    const outer = buildRepo();
+    const inside = path.join(outer.dir, "nested");
+    mkdirSync(inside);
+    const insideForged = forgeOwned(inside, realpathSync(outer.dir));
+    const outerBefore = snapshot(outer.dir);
+    assertRefused(cleanup(insideForged), "target-overlaps-source", "C7 root inside the source");
+    assert.deepEqual(snapshot(outer.dir), outerBefore, "C7: the source around the root is intact");
+
+    const preparation = preparedSubject();
+    rewriteMarker(preparation, { source: preparation.repo });
+    const ancestorBefore = snapshot(preparation.temp as string);
+    assertRefused(cleanup({ ...preparation, source: preparation.repo }), "target-overlaps-source", "C7 root contains the source");
+    assert.deepEqual(snapshot(preparation.temp as string), ancestorBefore, "C7: the root containing the source is intact");
+  },
+
+  // C8, I11: durable run artifacts survive. A run directory written inside
+  // the subject root refuses the cleanup, and so does a root that is,
+  // contains or lies inside the default artifact root.
+  "C8 durable artifacts are never removed": () => {
+    const preparation = preparedSubject();
+    const { outcome } = reviewed(preparation, "prepare-only", { artifactStore: undefined, outDir: path.join(preparation.temp as string, "out") });
+    assert.ok(outcome.packetPath !== undefined && isWithin(outcome.packetPath, preparation.temp as string), "C8: run accepts --out beside the review repository");
+    const before = snapshot(preparation.temp as string);
+    assertRefused(cleanup(preparation), "unexpected-subject-content", "C8 run directory in the subject");
+    assert.deepEqual(snapshot(preparation.temp as string), before, "C8: the packet and subject are intact");
+
+    const containing = preparedSubject();
+    const containingBefore = snapshot(containing.temp as string);
+    assertRefused(cleanup(containing, { env: envWith({ TORTURE_HOME: path.join(containing.temp as string, "home") }) }), "target-overlaps-artifact-root", "C8 root contains the artifact root");
+    assert.deepEqual(snapshot(containing.temp as string), containingBefore, "C8: the subject containing the artifact root is intact");
+
+    const home = realpathSync(mkdtempSync(path.join(work, "c8-home-")));
+    mkdirSync(path.join(home, "runs"));
+    const inside = preparedIn(path.join(home, "runs"));
+    const insideBefore = snapshot(inside.temp as string);
+    assertRefused(cleanup(inside, { env: envWith({ TORTURE_HOME: home }) }), "target-overlaps-artifact-root", "C8 root inside the artifact root");
+    assert.deepEqual(snapshot(inside.temp as string), insideBefore, "C8: the subject inside the artifact root is intact");
+
+    const equalHome = realpathSync(mkdtempSync(path.join(work, "c8-equal-")));
+    mkdirSync(path.join(equalHome, "runs"));
+    const from = preparedSubject();
+    const equal = forgeOwned(path.join(equalHome, "runs"), from.source as string, from);
+    const equalBefore = snapshot(equal.temp as string);
+    assertRefused(cleanup(equal, { env: envWith({ TORTURE_HOME: equalHome }) }), "target-overlaps-artifact-root", "C8 root is the artifact root");
+    assert.deepEqual(snapshot(equal.temp as string), equalBefore, "C8: the artifact root is intact");
+  },
+
+  // C9: a repeated cleanup is idempotent while nothing is there, and never
+  // removes a replacement at the same path.
+  "C9 repeated cleanup never removes a replacement path": () => {
+    const preparation = preparedSubject();
+    assertRemoved(cleanup(preparation), preparation, "C9 first");
+    const again = cleanup(preparation);
+    assert.equal(again.result.cleanup, "already-absent", JSON.stringify(again.result));
+    assert.equal(again.exitCode, 0, "C9: nothing to remove is not a failure");
+    const temp = preparation.temp as string;
+    mkdirSync(temp);
+    writeFileSync(path.join(temp, "replacement.txt"), "mine\n");
+    const unmarked = snapshot(temp);
+    assertRefused(cleanup(preparation), "marker-absent", "C9 unmarked replacement");
+    assert.deepEqual(snapshot(temp), unmarked, "C9: the unmarked replacement is intact");
+    rmSync(path.join(temp, "replacement.txt"));
+    writeFileSync(path.join(temp, "torture-ownership.json"), `${JSON.stringify({ kind: "torture-prepared-subject", preparationId: preparation.preparationId, token: "d".repeat(64), root: temp, source: preparation.source, kernelVersion: preparation.kernelVersion })}\n`, { mode: 0o600 });
+    const remarked = snapshot(temp);
+    assertRefused(cleanup(preparation), "marker-mismatch", "C9 replacement with another token");
+    assert.deepEqual(snapshot(temp), remarked, "C9: the re-marked replacement is intact");
+  },
+
+  // C10: a malformed marker refuses.
+  "C10 a malformed marker refuses": () => {
+    const preparation = preparedSubject();
+    const marker = (preparation.ownership as { marker: string }).marker;
+    for (const [contents, problem] of [["not json\n", "marker-malformed"], ["[]\n", "marker-malformed"], ["\"text\"\n", "marker-malformed"]] as const) {
+      writeFileSync(marker, contents);
+      const before = snapshot(preparation.temp as string);
+      assertRefused(cleanup(preparation), problem, `C10 ${contents.trim()}`);
+      assert.deepEqual(snapshot(preparation.temp as string), before, "C10: the subject is intact");
+    }
+    const kinded = preparedSubject();
+    rewriteMarker(kinded, { kind: "something-else" });
+    assertRefused(cleanup(kinded), "marker-mismatch", "C10 wrong kind");
+    assert.ok(existsSync(kinded.temp as string), "C10: the subject with a wrong kind is intact");
+  },
+
+  // C11, I9, I11: after a verified review, cleanup removes the subject and
+  // the durable packet and receipt survive and still verify.
+  "C11 cleanup after a verified review keeps durable artifacts": () => {
+    const preparation = preparedSubject();
+    const { outcome, run } = reviewed(preparation, "APPROVED");
+    const handed = handoff({ scope: "accepted", preparation: supplied(preparation), runResult: supplied(run) });
+    assert.equal(handed.result.lifecycle.state, "verified", JSON.stringify(handed.result.lifecycle));
+    const packetPath = outcome.packetPath as string;
+    const receiptPath = run.receiptPath as string;
+    assertRemoved(cleanup(preparation), preparation, "C11");
+    const verified = verifyReceipt({ receipt: JSON.parse(readFileSync(receiptPath, "utf8")), packet: JSON.parse(readFileSync(packetPath, "utf8")) });
+    assert.equal(verified.verified, true, `C11: the receipt still verifies: ${JSON.stringify(verified.violations)}`);
+  },
+
+  // C12, terminal diagnostic progression: a run stopped before any packet
+  // still permits cleanup.
+  "C12 cleanup after an early lifecycle failure": () => {
+    const preparation = preparedSubject();
+    const outcome = cycle({ intent: intentFor(preparation, { supportingFiles: [{ path: "missing.txt" }] }), resolveRuntime: judging("APPROVED") });
+    assert.equal(outcome.route, "BLOCKED", JSON.stringify(buildRunCommandOutput(outcome)));
+    assert.equal(outcome.packetPath, undefined, "C12: the run stopped before the packet");
+    assertRemoved(cleanup(preparation), preparation, "C12");
+  },
+
+  // C13, E7: a prepared subject that was never reviewed and has no handoff
+  // can still be disposed of.
+  "C13 cleanup with no run and no handoff": () => {
+    const preparation = preparedSubject();
+    assertRemoved(cleanup(preparation), preparation, "C13");
+  },
+
+  // C14: argument errors are usage (64); a preparation result that cannot
+  // be read, or does not describe a prepared subject, refuses (21).
+  "C14 inputs are checked before anything else": () => {
+    const preparation = preparedSubject();
+    const file = jsonFile("c14", preparation);
+    for (const args of [[], ["--preparation"], ["--preparation", file, "--preparation", file], ["--preparation", file, "--bogus"], ["--root", preparation.temp as string]]) {
+      const { status, stderr } = runCleanupCli(args);
+      assert.equal(status, 64, `C14 ${args.join(" ")}: exit 64`);
+      assert.match(stderr, /cleanup-subject/, "C14: usage names the command");
+    }
+    const help = runCleanupCli(["--help"]);
+    assert.equal(help.status, 0);
+    assert.match(help.stdout, /not atomic/, "C14: the help states the race bound");
+    const missing = runCleanupCli(["--preparation", path.join(work, "c14-missing.json")]);
+    assert.equal(missing.status, 21);
+    assert.equal(missing.json?.problem, "preparation-unreadable");
+    const garbled = path.join(work, "c14-garbled.json");
+    writeFileSync(garbled, "{not json");
+    assert.equal(runCleanupCli(["--preparation", garbled]).json?.problem, "preparation-unreadable");
+    assertRefused(cleanup({ ...preparation, prepared: false }), "preparation-invalid", "C14 prepared false");
+    assertRefused(cleanup({ ...preparation, source: "relative/source" }), "preparation-invalid", "C14 relative source");
+    assertRefused(cleanup(withOwnership(preparation, { token: "short" })), "preparation-invalid", "C14 malformed token");
+    assertRefused(cleanup([preparation]), "preparation-invalid", "C14 not an object");
+    assert.ok(existsSync(preparation.temp as string), "C14: nothing was removed");
+  },
+
+  // C15: the marker is the ownership authority. An interrupted cleanup
+  // (repo already gone) finishes, and preparation.json need not match.
+  "C15 an interrupted cleanup finishes while the marker is valid": () => {
+    const interrupted = preparedSubject();
+    rmSync(interrupted.repo as string, { recursive: true });
+    assertRemoved(cleanup(interrupted), interrupted, "C15 repo gone");
+    const missing = preparedSubject();
+    unlinkSync(path.join(missing.temp as string, "preparation.json"));
+    assertRemoved(cleanup(missing), missing, "C15 preparation.json missing");
+    const corrupted = preparedSubject();
+    writeFileSync(path.join(corrupted.temp as string, "preparation.json"), "{corrupt");
+    assertRemoved(cleanup(corrupted), corrupted, "C15 preparation.json corrupted");
+  },
+
+  // C16: on POSIX the root and the marker must both belong to the current
+  // user. The uid seam is consulted root first, then marker.
+  "C16 a root or marker owned by another user refuses": () => {
+    if (process.platform === "win32") return;
+    const uid = process.getuid?.() as number;
+    const rootOwned = preparedSubject();
+    const before = snapshot(rootOwned.temp as string);
+    assertRefused(cleanup(rootOwned, { currentUid: () => uid + 1 }), "subject-root-not-owned", "C16 root");
+    assert.deepEqual(snapshot(rootOwned.temp as string), before, "C16: the subject is intact");
+    let calls = 0;
+    assertRefused(cleanup(rootOwned, { currentUid: () => (calls++ === 0 ? uid : uid + 1) }), "marker-not-owned", "C16 marker");
+    assert.deepEqual(snapshot(rootOwned.temp as string), before, "C16: the subject is still intact");
   },
 
   // Compatibility: verify is unchanged, so every frozen receipt, including
