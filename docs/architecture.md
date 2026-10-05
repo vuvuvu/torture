@@ -127,13 +127,14 @@ It does not repair a failed candidate and it does not automatically start anothe
 
 ## CLI
 
-`src/cli.ts` exposes four public operations:
+`src/cli.ts` exposes five public operations:
 
 ```text
 torture prepare-subject
 torture run
 torture verify
 torture handoff
+torture cleanup-subject
 ```
 
 `prepare-subject` creates the disposable review repository outside the source, with a positive ownership record. Its logic is `src/prepare-subject.ts`, which the bundled skill script also runs. It is not part of the review cycle: it derives no route and the kernel does not read its result.
@@ -143,6 +144,8 @@ torture handoff
 `verify` re-derives supported receipt invariants from stored artifacts without another critic call and without needing access to the reviewed repository.
 
 `handoff` is caller-side: it binds the preparation result, the caller's declared scope disposition, the run result and the persisted packet and receipt into one command result, using the verifier on the receipt. Its logic is `src/handoff.ts`. It writes nothing, invokes no critic, never changes the receipt's route and grants no authority. The caller still produces the protocol's handoff.
+
+`cleanup-subject` is caller-side disposal of a prepared subject. Its logic is `src/cleanup-subject.ts`. It consumes the complete `prepare-subject` result, read from a JSON file, whose ownership record is the disposal identity, and removes the subject only when that ownership is positively established, refusing otherwise without removing anything. It reads no review state, invokes no critic, derives no route and grants no authority. Its checks are not atomic against a same-user process swapping paths while it runs.
 
 ## Evidence packet
 

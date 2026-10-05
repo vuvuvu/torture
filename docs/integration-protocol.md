@@ -212,9 +212,13 @@ unverified**.
   critic scratch directories, failed partial preparation state) have
   implementation-local lifetimes and may be disposed of earlier by the
   component that created them.
-- The caller owns disposition of a successfully prepared subject after
-  verification and handoff. Disposition may be delayed where diagnostic
-  retention is required.
+- The caller owns disposition of a successfully prepared subject, and its
+  timing. On a successful review path the subject is disposed of after
+  verification and handoff. On a terminal-failure or no-review path it may
+  be disposed of without successful verification or handoff. Disposition
+  may be delayed where diagnostic retention is required.
+- Cleanup grants no review authority and cannot make an unverified result
+  actionable.
 - The kernel must not delete the prepared subject.
 - Any cleanup mechanism acts only on positively identified, owned disposable
   state. It must not infer ownership from a naming convention, path shape or
@@ -250,8 +254,11 @@ unverified**.
     live inside the prepared subject, and lifecycle artifacts respect
     separation from the source workspace.
 11. **I11 Owned disposal.** Only positively identified, owned disposable state
-    is removed, and the prepared subject only after verification and handoff
-    disposition.
+    is removed. Cleanup timing is caller-owned: successful review paths
+    dispose of the prepared subject after verification and handoff;
+    terminal-failure or no-review paths may dispose of it without
+    successful verification or handoff. Cleanup grants no review authority
+    and cannot make an unverified result actionable.
 
 ## Conformance
 
@@ -279,9 +286,9 @@ Known non-conformance of the current implementation:
 | Operational failure vs route | Narrowed. An unreadable or invalid intent, an invalid budget or timeout configuration, and an unavailable kernel version report `route: null` as operational failures with no receipt. Remaining: this is a bounded classification, not the final taxonomy; an unadmitted reviewer, an unavailable prompt or schema, and workspace, range and evidence failures still report route `BLOCKED`, and operational failures share exit code 21 with `BLOCKED`. |
 | Preparation interface | Narrowed. `torture prepare-subject`, backed by importable logic that the bundled skill script now wraps, establishes the prepared subject and reports its identity, kernel version, source and subject paths, Git identities, included material and observable omissions, plus a positive ownership record. Expected preparation failures are structured operational failures (exit 21), never routes. Remaining: `run` does not consume the preparation result, so the kernel still does not know the source workspace (see Intent placement and Artifact placement); see Preparation omissions and Prepared-subject cleanup for what preparation still does not report or dispose of. |
 | Handoff interface | Narrowed. `torture handoff`, backed by importable logic, is a caller-side tool that assembles one handoff from the state the caller supplies: an optional preparation result (an equivalent mechanism is allowed), an explicit caller-declared scope disposition that is never inferred, the run result, and the persisted packet and receipt, which it verifies with zero critic calls. It reports separately, without collapsing them: preparation continuity (subject identity and every reported omission carried into the persisted packet), verification status, run-result continuity, scope disposition and critic invocation state, plus provenance, remaining disposable state and the authority boundary. Persisted packet, receipt and verifier establish the review subject and route; the run result contributes only ephemeral facts, and a disagreeing run result never changes the route. A missing preparation result, or a prepared subject whose own record no longer exists, keeps the lifecycle from being reported as verified. The result is a command result, not a durable artifact. Remaining: the caller still produces and delivers the handoff; continuity covers only omissions preparation reports; a preparation result cannot be cross-checked once its subject is gone; receipts still do not carry invocation state, so it is unavailable without the original run result. |
-| Prepared-subject cleanup | No supported cleanup operation exists for surviving successfully prepared subjects. Preparation now writes a positive ownership marker into each subject root as early as practical (beside the review repository, matching the token in the preparation result), which a cleanup mechanism can require; nothing consumes it yet. A failure before the marker is written can leave an unmarked directory, which is not positively identifiable and must not be treated as owned. |
+| Prepared-subject cleanup | Narrowed. `torture cleanup-subject`, backed by importable logic, consumes the complete preparation result (from a JSON file), whose ownership record is the disposal identity, and removes the subject only when ownership is positively established: the root is still the canonical path preparation recorded and a directory the current user owns; it does not overlap the source or the default artifact root in either direction; the marker is a regular file the current user owns and matches the result's identity and token; and the root holds nothing preparation did not create. Any failed check refuses and removes nothing; the marker is removed last so an interrupted cleanup can be finished. It needs no handoff or verified review, invokes no critic, derives no route and grants no authority. Remaining: a failure before the marker is written can leave an unmarked directory, which is never treated as owned and stays the operator's to remove; the checks are not atomic, so a same-user process that swaps paths during cleanup is outside what they protect against; a run directory written inside the subject root makes cleanup refuse rather than move it (see Artifact placement). |
 | Intent placement | Intent outside the subject is caller-enforced; the kernel cannot fully enforce it because it does not know the source-workspace boundary. |
-| Artifact placement | Narrowed. Packet and receipt containment is enforced against the prepared subject, where the kernel has the path information. Without `--out`, packet and receipt go together to a durable default root (`$TORTURE_HOME/runs`, else `~/.torture/runs`) that does not depend on the working directory. Containment in the observed review repository is checked in preflight, before declared checks run, and again for the run directory before the packet is written. Remaining: an explicit `--out` or `TORTURE_HOME` is not checked against the source workspace, which the kernel does not know; a source workspace that contains the default root (for example a repository rooted at the home directory) is not detected; whether the destination can be written is found only when the packet is written. |
+| Artifact placement | Narrowed. Packet and receipt containment is enforced at runtime against the observed review repository (`repo`), which is what the kernel knows; `run` does not know the enclosing prepared-subject root, so an artifact base beside `repo` inside the subject is not refused. `torture cleanup-subject` detects such sibling content and refuses to remove the subject. Without `--out`, packet and receipt go together to a durable default root (`$TORTURE_HOME/runs`, else `~/.torture/runs`) that does not depend on the working directory. Containment in the observed review repository is checked in preflight, before declared checks run, and again for the run directory before the packet is written. Remaining: an explicit `--out` or `TORTURE_HOME` is not checked against the source workspace, which the kernel does not know; a source workspace that contains the default root (for example a repository rooted at the home directory) is not detected; whether the destination can be written is found only when the packet is written. |
 | Critic isolation | Packet-only evidence use is normative. Technical enforcement differs by adapter, and Codex read isolation remains unproven. |
 | Preparation omissions | Current preparation does not enumerate every class of omitted material; ignored files are not reported. |
 
