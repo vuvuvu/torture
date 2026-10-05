@@ -573,6 +573,7 @@ function startLifecycle(label: string, options: { submodule?: boolean } = {}): L
   assert.match(String(preparation.candidate), /^[0-9a-f]{40}$/, `${label}: the candidate is a full commit`);
   const omitted = preparation.omittedEvidence as string[];
   if (options.submodule === true) assert.ok(omitted.length > 0, `${label}: preparation reports the submodule omission`);
+  assertSourceUnchanged("the scope gate");
   const intentValue = intentFor(preparation, {
     mission: "Change a.txt to three and keep the notes.",
     callerRequest: "Change a.txt to three and keep the notes.",
@@ -584,6 +585,7 @@ function startLifecycle(label: string, options: { submodule?: boolean } = {}): L
   for (const file of [preparationFile, intentFile]) {
     assert.ok(!isWithin(file, preparation.temp as string) && !isWithin(file, source.dir), `${label}: ${path.basename(file)} is outside the subject and the source`);
   }
+  assertSourceUnchanged("intent");
   return {
     label,
     source: source.dir,
@@ -2550,6 +2552,10 @@ const cases: Record<string, () => void> = {
             return completed();
           }
         })
+      })],
+      ["exit observation unavailable", "invoked", (lifecycle) => ({
+        resolveRuntime: countedResolver(lifecycle, approving),
+        snapshotReader: { ...createGitSnapshotReader(), observeWorkspace: observeThenThrow() }
       })],
       ["receipt write returns a failure", "invoked", (lifecycle) => ({ resolveRuntime: countedResolver(lifecycle, approving), artifactStore: store(lifecycle, () => ({ ok: false, problem: "disk-full" })) })],
       ["receipt write throws", "invoked", (lifecycle) => ({ resolveRuntime: countedResolver(lifecycle, approving), artifactStore: store(lifecycle, () => { throw new Error("disk exploded"); }) })],

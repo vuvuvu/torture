@@ -382,6 +382,7 @@ try {
   assert.equal(lifecyclePreparation.prepared, true, "scope gate: the subject is prepared");
   assert.equal(lifecyclePreparation.base, lifecycleBase, "scope gate: the prepared base is the requested base");
   assert.equal(lifecyclePreparation.kernelVersion, expectedVersion);
+  assert.equal(fingerprint(lifecycleSource), lifecycleBefore, "the scope gate must leave the source unchanged");
   const lifecyclePreparationPath = path.join(work, "lifecycle-preparation.json");
   writeFileSync(lifecyclePreparationPath, JSON.stringify(lifecyclePreparation));
   const lifecycleIntentPath = path.join(work, "lifecycle-intent.json");
@@ -400,6 +401,7 @@ try {
     knownRisks: [],
     omittedEvidence: [...(lifecyclePreparation.omittedEvidence as string[])]
   }, null, 2)}\n`);
+  assert.equal(fingerprint(lifecycleSource), lifecycleBefore, "establishing intent must leave the source unchanged");
 
   // 12. Installed prepare-only on the prepared subject, handed off with the
   // preparation result: packet-only, no review occurred.
