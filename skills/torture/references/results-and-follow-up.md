@@ -13,13 +13,23 @@ Read the structured CLI result, including `route`, `routeReason`, `reviewerInvoc
 | `BLOCKED` | 21 | Report the evidence, workspace, reviewer, or persistence blocker. |
 | `ESCALATE` | 22 | Return the identified decision to its owner. |
 
-When a receipt persisted, verify it against its packet with the same installed executable:
+Then assemble the handoff with the same installed executable, from the files where you saved the preparation and run results:
 
 ```sh
-torture verify --receipt /absolute/path/to/receipt-ID.json --packet /absolute/path/to/packet.json
+torture handoff --scope accepted --preparation /absolute/path/to/preparation-result.json --run-result /absolute/path/to/run-result.json
 ```
 
-Verification uses no critic call. It confirms supported artifact invariants, not semantic correctness or the current source state. A valid receipt may record any route. If persistence fails, report the completed route separately from the lack of a verified durable receipt; do not buy another critic call automatically. Report `packetPath` and the persisted receipt path as the durable artifact locations; they stay in one run directory after the review repository is removed.
+`--scope` is your scope-gate decision, never inferred: `accepted`, `claims-narrowed` if you narrowed worker claims or claimed coverage to the evidence, `rejected`, or `not-reached` if the lifecycle stopped before there was a scope to judge (for example a preparation failure). Omit `--preparation` only if you prepared the subject some other way. The handoff verifies the persisted receipt against its packet itself, with no critic call, and checks that the preparation is the subject that was reviewed and that every reported omission reached the packet.
+
+Report from the handoff output, not from your own reading of the run result:
+
+- `lifecycle.state`: `verified`, `unverified` (nothing contradicts it, but a check could not be made, such as no TORTURE preparation result) or `incomplete`, with `lifecycle.reasons`. Exit 21 means incomplete. Do not describe an `unverified` or `incomplete` lifecycle as verified.
+- `review.route`, `routeReason`, `findings` and `blocker`. The route comes from the persisted receipt and is never rewritten by a verification or persistence failure. A verified BLOCKED review is still BLOCKED.
+- `verification.state`: only `verified` makes a persisted review result usable. `packet-only` with `review.occurred: false` is prepare-only, not a review. `packet-only` with `unpersistedReceipt` is a completed review whose receipt was not persisted (`receiptPersistence` names the storage failure): report the route separately from the missing durable receipt, and do not buy another critic call. `none` with `packetViolations` means a named packet could not be read or does not validate.
+- `invocation.state`, `preparation.continuity`, `runResult.continuity` and `provenance`.
+- `verification.packetPath` and `receiptPath` as the durable artifact locations; they stay in one run directory after the review repository is removed. `remainingState.preparedSubject` is the subject still yours to dispose of.
+
+Verification confirms supported artifact invariants, not semantic correctness or the current source state. `torture verify` remains available for checking a receipt on its own.
 
 Report which source state was requested, the original base, the exact candidate ID, whether that candidate is a temporary review commit, and that it was created only in the review repository. Report any material omissions and the declared check outcomes. For a committed historical candidate, make clear that current dirty source files were outside the review.
 

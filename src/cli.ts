@@ -2,6 +2,7 @@
 import path from "node:path";
 import { readJsonFile } from "./adapters/fs-artifact-store.ts";
 import { buildRunCommandOutput } from "./cli-output.ts";
+import { assembleHandoff, HANDOFF_USAGE, handoffInputFromArgs, parseHandoffArgs } from "./handoff.ts";
 import { parsePrepareSubjectArgs, prepareSubject, PREPARE_SUBJECT_USAGE } from "./prepare-subject.ts";
 import { operationalFailure, readKernelVersion, runCycle } from "./run.ts";
 import { verifyReceipt } from "./verify.ts";
@@ -12,6 +13,7 @@ usage:
   torture prepare-subject --source <repo> --base <commit> (--candidate <commit> | --current) [--temp-parent <dir>]
   torture run --intent <intent.json> [options]
   torture verify --receipt <receipt.json> [--packet <packet.json>]
+  torture handoff --scope <disposition> [--preparation <file>] [--run-result <file>] [--packet <file>] [--receipt <file>]
 
 run options:
   --reviewer <name>       reviewer runtime to use (codex, claude); default: auto-resolve
@@ -52,6 +54,13 @@ identities, kernel version and ownership record. It derives no route. Exit 0
 prepared (or prepared false for no-reviewable-superproject-change), 21 an
 expected preparation failure, 64 usage, 1 internal error. See
 torture prepare-subject --help.
+
+handoff assembles one lifecycle handoff from the preparation result, the
+caller's declared scope disposition, the run result and the persisted
+packet and receipt, which it verifies. It invokes no critic, writes
+nothing, never changes the review route, and grants no authority. Exit 0
+lifecycle verified or unverified, 21 incomplete, 64 usage, 1 internal
+error. See torture handoff --help.
 `;
 
 interface RunFlags {
@@ -198,6 +207,21 @@ if (command === "prepare-subject") {
         violations: outcome.violations
       });
       process.exitCode = outcome.verified ? 0 : 21;
+    }
+  }
+} else if (command === "handoff") {
+  if (rest.length === 1 && (rest[0] === "--help" || rest[0] === "help")) {
+    console.log(HANDOFF_USAGE);
+    process.exitCode = 0;
+  } else {
+    const args = parseHandoffArgs(rest);
+    if (args === null) {
+      console.error(HANDOFF_USAGE);
+      process.exitCode = 64;
+    } else {
+      const outcome = assembleHandoff(handoffInputFromArgs(args));
+      printJson(outcome.result);
+      process.exitCode = outcome.exitCode;
     }
   }
 } else if (command === "--version" || command === "version") {

@@ -236,12 +236,14 @@ try {
     [{ ...process.env, TORTURE_HOME: tortureHome }, path.join(tortureHome, "runs")],
     [{ ...process.env, TORTURE_HOME: "", HOME: fakeHome, USERPROFILE: fakeHome }, path.join(fakeHome, ".torture", "runs")]
   ];
+  let prepareOnlyResult = "";
   for (const [env, expectedRoot] of defaultRoots) {
     const defaulted = runCommand(installedBin, ["run", "--intent", intentPath, "--prepare-only"], { cwd: consumerDir, env });
     assert.equal(defaulted.status, 0, `installed default-root prepare-only failed: ${defaulted.stdout}${defaulted.stderr}`);
     const defaultedOutcome = JSON.parse(defaulted.stdout) as { packetPath?: string };
     assert.equal(path.dirname(path.dirname(defaultedOutcome.packetPath as string)), expectedRoot, "installed default artifact root must not depend on the working directory");
     assert.ok(existsSync(defaultedOutcome.packetPath as string), "installed default-root packet must exist");
+    prepareOnlyResult = defaulted.stdout;
   }
   assert.deepEqual(readdirSync(consumerDir).sort(), consumerEntries, "installed run without --out must not write to the working directory");
 
@@ -271,8 +273,21 @@ try {
   }
   const usage = runCommand(installedBin, ["prepare-subject"], { cwd: consumerDir });
   assert.equal(usage.status, 64, "installed prepare-subject usage error must exit 64");
+
+  // 9. The lifecycle handoff through the installed command, on a
+  // critic-free path: a prepare-only run hands off as packet-only, no
+  // review occurred, incomplete.
+  const runResultPath = path.join(work, "prepare-only-result.json");
+  writeFileSync(runResultPath, prepareOnlyResult);
+  const handedOff = runCommand(installedBin, ["handoff", "--scope", "accepted", "--run-result", runResultPath], { cwd: consumerDir });
+  assert.equal(handedOff.status, 21, `installed handoff of a prepare-only run must be incomplete: ${handedOff.stdout}${handedOff.stderr}`);
+  const handoffResult = JSON.parse(handedOff.stdout) as { verification?: { state?: string }; review?: { occurred?: unknown }; kernelVersion?: string };
+  assert.equal(handoffResult.verification?.state, "packet-only", "installed handoff must report packet-only");
+  assert.equal(handoffResult.review?.occurred, false, "installed handoff must say no review occurred");
+  assert.equal(handoffResult.kernelVersion, expectedVersion, "installed handoff must name the installed kernel");
+  assert.equal(runCommand(installedBin, ["handoff"], { cwd: consumerDir }).status, 64, "installed handoff usage error must exit 64");
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
 
-console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, prepare-only asset resolution, default artifact root, prepare-subject via bin, packaged and copied-out skill script)");
+console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, prepare-only asset resolution, default artifact root, prepare-subject via bin, packaged and copied-out skill script, handoff via bin)");
