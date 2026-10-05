@@ -30,7 +30,7 @@ The result is structured JSON on stdout. Preparation is not a review: it derives
 - **Internal error**, exit `1`: `problem: "internal-error"` with `detail`, for an unexpected failure such as a failed Git or filesystem operation; no subject is kept.
 - **Usage error**, exit `64`: usage on stderr, no JSON.
 
-`ownership` is `{ marker, token, root }`. Before anything else is written into the subject, preparation creates `root` and writes the marker file `torture-ownership.json` in it, beside `repo`, owner-only, holding the same `token` (256 random bits) with the `preparationId`, `root`, `source`, `kernelVersion` and creation time. Once the marker has been written, it positively identifies `root` as this preparation's subject, so disposal never has to infer ownership from the `torture-review-` name, which the kernel's own scratch directories also use. A process or host failure between creating `root` and writing the marker can leave an unmarked directory; such a leftover is not identifiable as TORTURE-owned and must never be treated as owned because its name or location resembles a prepared subject. The subject belongs to the caller, who disposes of it after verification and handoff (`torture handoff` reports it under `remainingState`); TORTURE has no cleanup command yet. `preparation.json` beside `repo` repeats the result. `run` does not read either file.
+`ownership` is `{ marker, token, root }`. Before anything else is written into the subject, preparation creates `root` and writes the marker file `torture-ownership.json` in it, beside `repo`, owner-only, holding the same `token` (256 random bits) with the `preparationId`, `root`, `source`, `kernelVersion` and creation time. Once the marker has been written, it positively identifies `root` as this preparation's subject, so disposal never has to infer ownership from the `torture-review-` name, which the kernel's own scratch directories also use. A process or host failure between creating `root` and writing the marker can leave an unmarked directory; such a leftover is not identifiable as TORTURE-owned and must never be treated as owned because its name or location resembles a prepared subject. The subject belongs to the caller, who disposes of it with `torture cleanup-subject` (see [Cleanup](#cleanup); `torture handoff` reports it under `remainingState`). `preparation.json` beside `repo` repeats the result. `run` does not read either file.
 
 ## Intent
 
@@ -75,7 +75,7 @@ Each run writes `packet.json` and, when a receipt is persisted, `receipt-<id>.js
 - `$TORTURE_HOME/runs` when `TORTURE_HOME` is set to a non-empty absolute path;
 - otherwise `~/.torture/runs`.
 
-The default does not depend on the working directory, so starting TORTURE inside the source workspace or the prepared review repository does not put artifacts there. A relative `TORTURE_HOME`, or a home directory that cannot be determined, is the operational failure `invalid-artifact-root`; TORTURE never falls back to the working directory. `--out <dir>` remains an explicit override for CI, harnesses and tests, with its existing meaning (a relative `--out` is relative to the working directory); keep it outside both the source and the prepared review repository. Packet and receipt paths in the structured result are the authoritative locations.
+The default does not depend on the working directory, so starting TORTURE inside the source workspace or the prepared review repository does not put artifacts there. A relative `TORTURE_HOME`, or a home directory that cannot be determined, is the operational failure `invalid-artifact-root`; TORTURE never falls back to the working directory. `--out <dir>` remains an explicit override for CI, harnesses and tests, with its existing meaning (a relative `--out` is relative to the working directory); keep it outside both the source and the prepared subject. `run` refuses an artifact base inside the review repository (`repo`), but it does not know the prepared-subject root around it, so an `--out` beside `repo` is accepted; `cleanup-subject` then refuses to remove that subject rather than delete the run directory. Packet and receipt paths in the structured result are the authoritative locations.
 
 The prepared subject, check extraction directories and critic scratch are disposable and live in OS temporary storage. Run directories are durable and retained: packets contain source, diffs, check output and project information, so TORTURE creates new artifact directories owner-only (`0700`) and writes packets and receipts owner-only (`0600`) where the platform supports it; existing directories keep their permissions. Disposing of the prepared subject never deletes run directories. TORTURE has no listing or pruning command and never deletes run directories itself; removing old ones is the operator's decision.
 
@@ -145,3 +145,32 @@ The handoff is a command result on stdout. It writes nothing, invokes no critic,
 `lifecycle.state` summarises without replacing them. `verified` needs preparation continuity `verified` with `subjectRecord: "matched"`, scope `accepted` or `claims-narrowed`, verification `verified` and a consistent run result. `unverified` means nothing contradicts the lifecycle but a check could not be made: no TORTURE preparation result, or its subject record is gone. Anything else is `incomplete`, and `lifecycle.reasons` names every shortfall. A verified lifecycle with route `BLOCKED` is a verified BLOCKED review: lifecycle state is about consistency, not the outcome, and never about authority. There is no `actionable` flag.
 
 Exit `0`: verified or unverified. Exit `21`: incomplete. Exit `64`: usage. Exit `1`: an unexpected internal error.
+
+## Cleanup
+
+`torture cleanup-subject` disposes of a prepared subject (lifecycle stage 8). Its only input is the JSON `prepare-subject` printed:
+
+```sh
+torture cleanup-subject --preparation prepare-subject-result.json
+```
+
+When to clean up is the caller's decision, and the command does not enforce an order. After a successful review, dispose of the subject after verification and handoff. After a terminal failure, or when the subject was never reviewed, it may be disposed of without a successful verification or handoff. Cleanup needs no run result, handoff or verified receipt, invokes no critic, derives no route, and grants no review authority: it cannot make an unverified result actionable.
+
+Before removing anything it checks, in order, and the first failure refuses the cleanup (`cleanup: "refused"`, exit `21`) with `problem` naming it:
+
+| Problem | Check |
+| --- | --- |
+| `preparation-unreadable`, `preparation-invalid` | The file reads as a `prepared: true` result with `preparationId`, `kernelVersion`, an absolute `source`, and an ownership record whose `root` is `temp`, whose `marker` is `torture-ownership.json` in it, and whose token is 64 hex digits. |
+| `subject-root-not-canonical` | The root still resolves to exactly the path preparation recorded, so a symlink at the root or any ancestor is refused. |
+| `subject-not-directory`, `subject-root-not-owned` | The root is a directory owned by the current user (POSIX). |
+| `target-overlaps-source` | The root is not the source, inside it, or around it. |
+| `target-overlaps-artifact-root` | The root is not the default artifact root (`$TORTURE_HOME/runs`, else `~/.torture/runs`), inside it, or around it. If the default root is misconfigured, this check reports `artifactRootCheck: "not-checkable"` and does not refuse. |
+| `marker-absent`, `marker-not-regular-file`, `marker-not-owned` | The marker exists, is a regular file rather than a symlink, and is owned by the current user (POSIX). An unmarked directory is never removed, whatever its name. |
+| `marker-malformed`, `marker-mismatch` | The marker is a JSON object whose `kind` is `torture-prepared-subject` and whose `preparationId`, `token`, `root`, `source` and `kernelVersion` equal the preparation result. Values are never printed. |
+| `unexpected-subject-content` | The root holds only what preparation created: the marker, `preparation.json` and `repo`. A run directory written there with `--out` refuses the cleanup. |
+
+Path overlap is decided after resolving symlinks, through the nearest existing ancestor for a path that does not exist, as `run` resolves artifact placement. The owner checks are defence in depth; the marker and its token are the ownership identity. `preparation.json` is not required to match, so a damaged copy does not block disposal.
+
+When every check passes, cleanup removes everything except the marker (symlinks inside are unlinked, not followed), then the marker, then the empty root, and reports `cleanup: "removed"`, exit `0`. Because the marker goes last, a cleanup interrupted part way can be finished by running it again. A root that no longer exists is `cleanup: "already-absent"`, exit `0`: nothing was removed, and nothing needed to be. An unexpected filesystem failure is `cleanup: "failed"`, `problem: "internal-error"`, exit `1`, with `markerRetained` saying whether the marker is still there. Usage errors exit `64`. Packets, receipts and the source are never touched; a receipt still verifies after cleanup, and a later handoff reports the subject record `absent`.
+
+These checks guard against accidental deletion and path confusion already in place when cleanup is called: a wrong or reused preparation result, a replaced or symlinked root, a symlinked marker, a root that is the source or the run root, an unmarked leftover, unexpected content. They are not atomic. A same-user process that swaps paths between the checks and the removal is out of scope, and nothing here claims protection against it.
