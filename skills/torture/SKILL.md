@@ -1,6 +1,6 @@
 ---
 name: torture
-skillVersion: "0.1.3+repair.7"
+skillVersion: "0.1.3+repair.8"
 description: Review current or committed code through an isolated temporary Git candidate, one evidence-bound critic cycle, and a verified receipt. Use when the user asks for a TORTURE review.
 ---
 
