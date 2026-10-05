@@ -141,7 +141,7 @@ At the current contract, that includes:
 
 If the judgment contradicts those conditions, deterministic validation does not admit it as approval.
 
-These rules act on what the critic recorded, plus one fact the kernel reads from the packet itself: a failed or timed-out declared check blocks approval whatever the critic recorded. Deterministic validation cannot detect a material problem the critic failed to record, and it does not review source semantics. Whether a critic searched hard enough is measured separately (`scripts/adversarial-probe.ts`), per runtime and model, and is not a guarantee of the kernel.
+These rules act on what the critic recorded, plus one fact the kernel reads from the packet itself: a failed or timed-out declared check blocks approval whatever the critic recorded. Deterministic validation cannot detect a material problem the critic failed to record, and it does not review source semantics. Whether a critic searched hard enough is measured separately (`scripts/adversarial-probe.ts`) against the recorded reviewer configuration and provenance, and is not a guarantee of the kernel. The underlying model identity may be unknown; current measurements do not attest it, and results may depend on it even when it is not observable through the reviewer boundary (D2 in the [integration protocol](integration-protocol.md#d2-reviewer-and-policy-identity)).
 
 ## Routes
 

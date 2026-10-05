@@ -291,8 +291,12 @@ The contract has three layers, kept separate:
    does not review source code semantics.
 3. **Critic diligence.** Whether the critic searched hard enough, found the
    material problems and avoided immaterial ones is a property of the
-   critic. It is measured empirically, per runtime, model and version, and
-   is never protocol conformance.
+   critic. It is measured empirically against the recorded reviewer
+   configuration and provenance (runtime, runtime version, kernel version,
+   effective policy identity), and is never protocol conformance. The
+   underlying model identity may be unknown: current measurements do not
+   attest it (D2), and results may depend on the model even when it is not
+   observable through the reviewer boundary.
 
 That admission cannot detect an unrecorded problem is a limit of what the
 validator currently knows, not behaviour this protocol requires TORTURE to
@@ -351,9 +355,10 @@ Protocol-conformance evidence lives only in
 [`tests/protocol-conformance.ts`](../tests/protocol-conformance.ts), and
 each case there names the requirement it proves. It covers only the rows
 narrowed below and the deterministic side of the Review contract: that the
-bundled critic policy carries the contract into every bundled adapter's
-invocation and policy identity, and that admission refuses an approval that
-contradicts the recorded judgment or a failed or timed-out declared check.
+bundled critic policy reaches each bundled adapter's invocation while the
+generic policy-identity mechanism records the effective prompt identity, and
+that admission refuses an approval that contradicts the recorded judgment or
+a failed or timed-out declared check.
 Those cases prove admission, not critic diligence.
 
 Known non-conformance of the current implementation:
@@ -368,7 +373,7 @@ Known non-conformance of the current implementation:
 | Prepared-subject cleanup | Narrowed. `torture cleanup-subject`, backed by importable logic, consumes the complete preparation result (from a JSON file), whose ownership record is the disposal identity, and removes the subject only when ownership is positively established: the root is still the canonical path preparation recorded and a directory the current user owns; it does not overlap the source or the default artifact root in either direction; the marker is a regular file the current user owns and matches the result's identity and token; and the root holds nothing preparation did not create. Any failed check refuses and removes nothing; the marker is removed last so an interrupted cleanup can be finished. It needs no handoff or verified review, invokes no critic, derives no route and grants no authority. Remaining: a failure before the marker is written can leave an unmarked directory, which is never treated as owned and stays the operator's to remove; the checks are not atomic, so a same-user process that swaps paths during cleanup is outside what they protect against; a run directory written inside the subject root makes cleanup refuse rather than move it (see Artifact placement). |
 | Intent placement | Intent outside the subject is caller-enforced; the kernel cannot fully enforce it because it does not know the source-workspace boundary. |
 | Artifact placement | Narrowed. Packet and receipt containment is enforced at runtime against the observed review repository (`repo`), which is what the kernel knows; `run` does not know the enclosing prepared-subject root, so an artifact base beside `repo` inside the subject is not refused. `torture cleanup-subject` detects such sibling content and refuses to remove the subject. Without `--out`, packet and receipt go together to a durable default root (`$TORTURE_HOME/runs`, else `~/.torture/runs`) that does not depend on the working directory. Containment in the observed review repository is checked in preflight, before declared checks run, and again for the run directory before the packet is written. Remaining: an explicit `--out` or `TORTURE_HOME` is not checked against the source workspace, which the kernel does not know; a source workspace that contains the default root (for example a repository rooted at the home directory) is not detected; whether the destination can be written is found only when the packet is written. |
-| Adversarial diligence | Measured, not conformed. Whether a live critic finds the material problems in a packet, and leaves immaterial ones alone, depends on the critic. `scripts/adversarial-probe.ts` measures it over a fixed scenario corpus (`scripts/adversarial-scenarios.ts`), on request only, recording runtime, version, kernel, policy identity and corpus identity. Its results are evidence about one critic configuration, not conformance, not a release gate, and not a comparison with ordinary review. |
+| Adversarial diligence | Measured, not conformed. Whether a live critic finds the material problems in a packet, and leaves immaterial ones alone, depends on the critic. `scripts/adversarial-probe.ts` measures it over a fixed scenario corpus (`scripts/adversarial-scenarios.ts`), on request only, recording runtime, runtime version, kernel version, policy identity and corpus identity. Its results are evidence about the recorded reviewer configuration, whose underlying model identity may be unknown and is not attested (D2); they are not conformance, not a release gate, and not a comparison with ordinary review. |
 | Critic isolation | Packet-only evidence use is normative. Technical enforcement differs by adapter, and Codex read isolation remains unproven. |
 | Preparation omissions | Current preparation does not enumerate every class of omitted material; ignored files are not reported. |
 

@@ -27,10 +27,11 @@
 // already in place when cleanup is called; the checks are not atomic, and
 // a same-user process racing the removal is out of scope. The A cases cover
 // the review contract's deterministic side: the bundled critic policy
-// carries the adversarial contract into every bundled adapter invocation,
-// and judgment admission refuses an approval that contradicts what the
-// critic recorded or the packet's own check results. They prove admission,
-// not critic diligence: whether a live critic finds a problem is measured
+// reaches every bundled adapter invocation while the generic
+// policy-identity mechanism records the effective prompt identity, and
+// judgment admission refuses an approval that contradicts what the critic
+// recorded or the packet's own check results. They prove admission, not
+// critic diligence: whether a live critic finds a problem is measured
 // separately (scripts/adversarial-probe.ts) and is never conformance.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -2094,10 +2095,11 @@ const cases: Record<string, () => void> = {
 
   // A1, review contract: the policy chain. The bundled critic policy states
   // the adversarial contract; runCycle passes exactly that policy through
-  // the reviewer port; each bundled adapter's invocation keeps it in the
-  // effective prompt argument; the receipt's policy identity is the hash of
-  // that effective prompt. This shows what TORTURE hands a reviewer, not
-  // that any model received, obeyed or processed it.
+  // the reviewer port; each bundled adapter's buildInvocation() keeps it in
+  // the effective prompt argument (zero-model, no adapter is run); and the
+  // generic policy-identity mechanism records the effective prompt's hash on
+  // the receipt, shown here with the stub runtime. This shows what TORTURE
+  // hands a reviewer, not that any model received, obeyed or processed it.
   "A1 the bundled critic policy carries the adversarial contract into every bundled adapter invocation": () => {
     const bundled = readFileSync(path.join(root, "prompts", "critic.md"), "utf8");
     for (const term of ADVERSARIAL_CONTRACT_TERMS) {
