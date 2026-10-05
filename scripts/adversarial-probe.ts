@@ -3,9 +3,14 @@
 // repository and reviewed by the real kernel cycle with the admitted
 // reviewer: real policy, schema, invocation, packet and receipt.
 //
-// This is a measurement, not a gate and not protocol conformance. Its result
-// depends on the runtime, model, version and the adapter's information
-// boundary, and a single run of a stochastic critic is one sample. It spends
+// This is a measurement, not a gate and not protocol conformance. It is
+// measured against the recorded reviewer configuration and provenance:
+// runtime, runtime CLI version, kernel version, effective critic prompt hash,
+// corpus identity, date and repeat count. The underlying model identity may
+// be unknown; this probe does not attest it (open decision D2). Results may
+// still depend on that model even when the current reviewer boundary cannot
+// observe it, and on the adapter's information boundary. A single run of a
+// stochastic critic is one sample. It spends
 // one live reviewer call per scenario per repeat, so it refuses to run
 // without --live.
 //
@@ -20,7 +25,7 @@
 // For the pre-Slice-6 policy: git show 13da786:prompts/critic.md > before.md
 // and pass --prompt before.md. Results print as Markdown and are written,
 // with JSON, under --out (a fresh temporary directory by default).
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -113,6 +118,10 @@ function main(): number {
     return 64;
   }
   const outDir = path.resolve(parsed.out ?? mkdtempSync(path.join(tmpdir(), "torture-adversarial-probe-")));
+  // Created up front: when every scenario stops before an artifact is
+  // persisted (no admitted reviewer, a bad --prompt), nothing else creates
+  // it, and the report must still be written.
+  mkdirSync(outDir, { recursive: true });
   const repoDir = mkdtempSync(path.join(tmpdir(), "torture-adversarial-repos-"));
   const scores: Score[] = [];
   const provenance = {
@@ -156,7 +165,7 @@ function main(): number {
 
   const lines: string[] = [];
   lines.push("# Adversarial probe results", "");
-  lines.push("A measurement of one critic configuration, not conformance and not a release gate.", "");
+  lines.push("A measurement against the recorded reviewer configuration and provenance below, not conformance and not a release gate. The underlying model identity may be unknown and is not attested; results may depend on it even when it is not observable.", "");
   for (const [key, value] of Object.entries(provenance)) lines.push(`- ${key}: ${String(value)}`);
   const metApproval = scores.filter((result) => result.approvalExpectation === "met").length;
   const verdictLines = scores.flatMap((result) => result.verdicts);
