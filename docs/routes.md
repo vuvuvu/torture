@@ -40,7 +40,7 @@ An approval means the bounded approval contract holds for the reviewed subject a
 Among the maintained requirements:
 
 - the judgment binds to the packet;
-- no material findings are recorded;
+- no findings are recorded (findings are for material problems only, and every recorded finding, `minor` included, blocks approval);
 - no unsupported or ambiguous claims are recorded;
 - every declared obligation (each acceptance criterion and each worker claim) has exactly one verdict, and every verdict is `PASS`;
 - checked evidence required for approval is reported as passing;

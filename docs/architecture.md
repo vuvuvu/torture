@@ -159,7 +159,7 @@ The packet is canonically hashed. The critic's judgment must bind back to that p
 
 The critic returns structured JSON matching the judgment contract.
 
-The critic supplies the semantic review: it tries to defeat the stated claims with the admitted evidence, may surface material problems the worker did not claim, and reports observed defects separately from claims the packet does not establish. Its output carries findings, evidence assessment, unsupported or ambiguous claims, and a requested route.
+The critic supplies the semantic review: it tries to defeat the stated claims with the packet's observed evidence, may surface material, review-relevant problems the worker did not claim, and reports observed defects separately from claims the packet does not establish. Its output carries findings, evidence assessment, unsupported or ambiguous claims, and a requested route.
 
 The critic does not decide whether its own response satisfies the protocol.
 
