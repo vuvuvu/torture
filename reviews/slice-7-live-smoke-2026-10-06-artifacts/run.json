@@ -1,0 +1,168 @@
+{
+  "prepared": true,
+  "prepareOnly": false,
+  "route": "APPROVED",
+  "reviewerInvocation": "invoked",
+  "exitCode": 0,
+  "routeReason": "valid-judgment",
+  "packetSha256": "f6ef3c1e4fc539c4552b52fb5c232c387890e91632766de8839086d60794b5db",
+  "packetPath": "/tmp/claude-0/-home-claude-torture/31b0e5ff-b46f-54e6-aa55-404319cf00d8/scratchpad/smoke2/home/runs/20261005162644-f6ef3c1e/packet.json",
+  "receiptPath": "/tmp/claude-0/-home-claude-torture/31b0e5ff-b46f-54e6-aa55-404319cf00d8/scratchpad/smoke2/home/runs/20261005162644-f6ef3c1e/receipt-77d25717781d2859.json",
+  "receipt": {
+    "packageType": "torture-receipt",
+    "version": "1.4",
+    "kernelVersion": "0.1.3+repair.9",
+    "receiptId": "77d25717781d2859f9000d08a5593440",
+    "createdAt": "2026-10-05T16:26:51.671Z",
+    "subject": {
+      "repo": "/tmp/claude-0/-home-claude-torture/31b0e5ff-b46f-54e6-aa55-404319cf00d8/scratchpad/smoke2/torture-review-qD3Yvl/repo",
+      "base": "caf9b45a38afe378224e435979b491092df2b832",
+      "candidate": "c9cfa22621dad56e033ba07025d81cadb936b505",
+      "mission": "Make greet() return \"Hello, <name>!\".",
+      "acceptanceCriteria": [
+        "greet(\"Ada\") returns \"Hello, Ada!\""
+      ],
+      "candidateTree": "96a7dce163bc788490f3343b08d32f0ce738653e",
+      "intentSource": "verbatim-request",
+      "callerRequest": "Make greet() return \"Hello, <name>!\".",
+      "workerClaims": [
+        "Changed greet() to return \"Hello, <name>!\""
+      ]
+    },
+    "evidenceIdentity": {
+      "packetSha256": "f6ef3c1e4fc539c4552b52fb5c232c387890e91632766de8839086d60794b5db",
+      "packetBytes": 1920
+    },
+    "reviewerBoundary": {
+      "runtime": {
+        "runtime": "claude",
+        "version": "2.1.289 (Claude Code)",
+        "admitted": true,
+        "invocationFlags": [
+          "--print",
+          "--output-format",
+          "json",
+          "--permission-mode",
+          "plan",
+          "--no-session-persistence",
+          "--restricted",
+          "--strict-mcp-config",
+          "--json-schema",
+          "{\"title\":\"torture Critic Judgment\",\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"packageType\",\"version\",\"packetSha256\",\"status\",\"findings\",\"evidenceChecked\",\"unsupportedOrAmbiguousClaims\",\"obligationVerdicts\",\"criticRouting\"],\"properties\":{\"packageType\":{\"type\":\"string\",\"const\":\"torture-judgment\"},\"version\":{\"type\":\"string\",\"const\":\"1.0\"},\"packetSha256\":{\"type\":\"string\",\"pattern\":\"^[0-9a-f]{64}$\"},\"status\":{\"type\":\"string\",\"enum\":[\"APPROVED\",\"LOOP\",\"BLOCKED\",\"ESCALATE\"]},\"findings\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"severity\",\"faultDomain\",\"confidence\",\"issue\",\"evidence\",\"requiredAction\",\"requiredEvidence\",\"suggestedResolution\"],\"properties\":{\"severity\":{\"type\":\"string\",\"enum\":[\"critical\",\"major\",\"minor\"]},\"faultDomain\":{\"type\":\"string\",\"enum\":[\"IMPLEMENTATION_DEFECT\",\"EVIDENCE_GAP\",\"SPEC_AMBIGUITY\",\"SCHEMA_OR_HARNESS_DEFECT\",\"CRITIC_ERROR\",\"ENVIRONMENT_FAILURE\",\"UNCLASSIFIED\"]},\"confidence\":{\"type\":\"string\",\"enum\":[\"LOW\",\"MEDIUM\",\"HIGH\",\"UNKNOWN\"]},\"issue\":{\"type\":\"string\",\"minLength\":1},\"evidence\":{\"type\":\"string\",\"minLength\":1},\"requiredAction\":{\"type\":\"string\",\"minLength\":1},\"requiredEvidence\":{\"type\":\"string\",\"minLength\":1},\"suggestedResolution\":{\"type\":\"string\",\"minLength\":1}}}},\"evidenceChecked\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"label\",\"result\",\"notes\"],\"properties\":{\"label\":{\"type\":\"string\",\"minLength\":1},\"result\":{\"type\":\"string\",\"enum\":[\"PASS\",\"FAIL\",\"NOT_RUN\"]},\"notes\":{\"type\":\"string\"}}}},\"unsupportedOrAmbiguousClaims\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"claim\",\"status\",\"requiredResolution\"],\"properties\":{\"claim\":{\"type\":\"string\",\"minLength\":1},\"status\":{\"type\":\"string\",\"enum\":[\"AMBIGUOUS\",\"UNSUPPORTED\"]},\"requiredResolution\":{\"type\":\"string\",\"minLength\":1}}}},\"obligationVerdicts\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"obligation\",\"index\",\"result\",\"evidence\"],\"properties\":{\"obligation\":{\"type\":\"string\",\"enum\":[\"criterion\",\"claim\"]},\"index\":{\"type\":\"integer\",\"minimum\":0},\"result\":{\"type\":\"string\",\"enum\":[\"PASS\",\"FAIL\",\"UNSUPPORTED\"]},\"evidence\":{\"type\":\"string\",\"minLength\":1}}}},\"criticRouting\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"returnTo\",\"reason\"],\"properties\":{\"returnTo\":{\"type\":\"string\",\"enum\":[\"Worker\",\"Planner\",\"Human\",\"Landing\"]},\"reason\":{\"type\":\"string\",\"minLength\":1}}}}}"
+        ],
+        "execution": {
+          "status": "completed",
+          "failureReason": null,
+          "exitStatus": 0,
+          "signal": null,
+          "errorCode": null
+        },
+        "stderrBounded": "",
+        "outputBounded": "{\"packageType\":\"torture-judgment\",\"version\":\"1.0\",\"packetSha256\":\"f6ef3c1e4fc539c4552b52fb5c232c387890e91632766de8839086d60794b5db\",\"status\":\"APPROVED\",\"findings\":[],\"evidenceChecked\":[{\"label\":\"diff and full-file content of greet.py\",\"result\":\"PASS\",\"notes\":\"Return changed to \\\"Hello, \\\" + name + \\\"!\\\"; matches the requested format.\"},{\"label\":\"check: assert greet(\\\"Ada\\\") == \\\"Hello, Ada!\\\"\",\"result\":\"PASS\",\"notes\":\"Exit status 0, not timed out, run on the candidate commit.\"}],\"unsupportedOrAmbiguousClaims\":[],\"obligationVerdicts\":[{\"obligation\":\"criterion\",\"index\":0,\"result\":\"PASS\",\"evidence\":\"The recorded check asserts greet(\\\"Ada\\\") == \\\"Hello, Ada!\\\" and exited 0 on the candidate commit. The full-file content confirms the implementation.\"},{\"obligation\":\"claim\",\"index\":0,\"result\":\"PASS\",\"evidence\":\"The diff changes the return from \\\"Hello \\\" + name to \\\"Hello, \\\" + name + \\\"!\\\", which matches the claim and the caller request. The passing check supports it.\"}],\"criticRouting\":{\"returnTo\":\"Landing\",\"reason\":\"No material problems found. The change is a one-line fix matching the request, and the recorded check exercises the criterion.\"}}"
+      },
+      "isolation": {
+        "contractVersion": "reviewer-isolation-evidence-v2",
+        "trustLevel": "permission-policy-contract",
+        "strongIsolationEquivalent": false,
+        "backend": "direct-cli",
+        "basis": "configured-flags-measured-once-by-canary-probe",
+        "contextBoundary": {
+          "mode": "restricted-file-tools-scratch-directory",
+          "flag": "--restricted",
+          "expectation": "file tools are confined to the scratch directory holding the packet and output contract; code-running tools and WebFetch are removed; user, project and local settings files are ignored"
+        },
+        "mcp": {
+          "mode": "native-flag",
+          "flag": "--strict-mcp-config",
+          "expectation": "no MCP servers are loaded"
+        },
+        "freshContext": {
+          "mode": "native-flag",
+          "flag": "--no-session-persistence"
+        },
+        "readOnly": {
+          "mode": "permission-mode",
+          "flag": "--permission-mode plan",
+          "expectation": "plan mode permits analysis tools but not edits"
+        },
+        "credentialIsolation": {
+          "mode": "no-code-execution",
+          "expectation": "the critic process inherits the kernel's environment, but no tool that could read it is available"
+        },
+        "networkPolicy": {
+          "mode": "not-controlled-by-harness",
+          "expectation": "WebFetch is removed by --restricted; other network access is not constrained by the harness"
+        },
+        "gaps": [
+          "boundary properties are configured by CLI flags and were measured once by a canary probe; they are not re-measured on each run",
+          "claude plan mode and --restricted are permission policies, not an OS-level sandbox",
+          "context the Claude CLI injects from its own environment (for example user identity and harness reminders) was observed reaching the critic and is not removed by these flags",
+          "network policy is not controlled by the harness for the direct adapter"
+        ]
+      },
+      "usage": {
+        "source": "claude-result-json",
+        "status": "captured",
+        "inputTokens": 4,
+        "outputTokens": 759,
+        "totalCostUsd": 0.0667526
+      }
+    },
+    "judgment": {
+      "packageType": "torture-judgment",
+      "version": "1.0",
+      "packetSha256": "f6ef3c1e4fc539c4552b52fb5c232c387890e91632766de8839086d60794b5db",
+      "status": "APPROVED",
+      "findings": [],
+      "evidenceChecked": [
+        {
+          "label": "diff and full-file content of greet.py",
+          "result": "PASS",
+          "notes": "Return changed to \"Hello, \" + name + \"!\"; matches the requested format."
+        },
+        {
+          "label": "check: assert greet(\"Ada\") == \"Hello, Ada!\"",
+          "result": "PASS",
+          "notes": "Exit status 0, not timed out, run on the candidate commit."
+        }
+      ],
+      "unsupportedOrAmbiguousClaims": [],
+      "obligationVerdicts": [
+        {
+          "obligation": "criterion",
+          "index": 0,
+          "result": "PASS",
+          "evidence": "The recorded check asserts greet(\"Ada\") == \"Hello, Ada!\" and exited 0 on the candidate commit. The full-file content confirms the implementation."
+        },
+        {
+          "obligation": "claim",
+          "index": 0,
+          "result": "PASS",
+          "evidence": "The diff changes the return from \"Hello \" + name to \"Hello, \" + name + \"!\", which matches the claim and the caller request. The passing check supports it."
+        }
+      ],
+      "criticRouting": {
+        "returnTo": "Landing",
+        "reason": "No material problems found. The change is a one-line fix matching the request, and the recorded check exercises the criterion."
+      }
+    },
+    "validation": {
+      "valid": true,
+      "violations": []
+    },
+    "route": "APPROVED",
+    "routeReason": "valid-judgment",
+    "mutationCheck": {
+      "checked": true,
+      "changed": false
+    },
+    "policyIdentity": {
+      "effectiveCriticPromptSha256": "fe9fdd14e5ebf3190a78ba1e741b32f0ed24d42b54ebb2a1a8274039fdb37c66",
+      "effectiveJudgmentSchemaSha256": "c59b9a8adbbf22c13dac216549d0de1dccdfeaf7d936758781e07af30237fc20"
+    }
+  },
+  "receiptPersistence": {
+    "state": "persisted",
+    "path": "/tmp/claude-0/-home-claude-torture/31b0e5ff-b46f-54e6-aa55-404319cf00d8/scratchpad/smoke2/home/runs/20261005162644-f6ef3c1e/receipt-77d25717781d2859.json"
+  }
+}
