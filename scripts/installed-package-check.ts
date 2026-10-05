@@ -263,6 +263,12 @@ try {
     ["installed skill script", runCommand(process.execPath, [path.join(installedPackage, "skills", "torture", "scripts", "prepare-review.mjs"), ...prepareArgs], { cwd: consumerDir })],
     ["copied-out skill script", runCommand(process.execPath, [path.join(copiedSkill, "scripts", "prepare-review.mjs"), ...prepareArgs], { cwd: consumerDir, env: binPath })]
   ];
+  const sourceStatus = (): string => {
+    const status = runCommand("git", ["status", "--porcelain", "--untracked-files=all", "--ignored"], { cwd: subjectDir });
+    const head = runCommand("git", ["rev-parse", "HEAD"], { cwd: subjectDir });
+    return `${head.stdout}${status.stdout}`;
+  };
+  const sourceBefore = sourceStatus();
   for (const [label, prepared] of preparations) {
     assert.equal(prepared.status, 0, `${label} failed: ${prepared.stdout}${prepared.stderr}`);
     const preparation = JSON.parse(prepared.stdout) as { prepared?: boolean; candidate?: string; kernelVersion?: string; ownership?: { marker?: string } };
@@ -286,8 +292,23 @@ try {
   assert.equal(handoffResult.review?.occurred, false, "installed handoff must say no review occurred");
   assert.equal(handoffResult.kernelVersion, expectedVersion, "installed handoff must name the installed kernel");
   assert.equal(runCommand(installedBin, ["handoff"], { cwd: consumerDir }).status, 64, "installed handoff usage error must exit 64");
+
+  // 10. A real cleanup through the installed command: the installed
+  // prepare-subject result from step 8, written to a file, removes exactly
+  // that subject and leaves the source unchanged.
+  const installedPreparation = preparations[0]?.[1].stdout ?? "";
+  const preparedRoot = (JSON.parse(installedPreparation) as { ownership?: { root?: string } }).ownership?.root ?? "";
+  assert.ok(existsSync(preparedRoot), "the installed preparation's subject must exist before cleanup");
+  const preparationPath = path.join(work, "installed-preparation.json");
+  writeFileSync(preparationPath, installedPreparation);
+  const cleaned = runCommand(installedBin, ["cleanup-subject", "--preparation", preparationPath], { cwd: consumerDir, env: { ...process.env, TORTURE_HOME: tortureHome } });
+  assert.equal(cleaned.status, 0, `installed cleanup-subject failed: ${cleaned.stdout}${cleaned.stderr}`);
+  assert.equal((JSON.parse(cleaned.stdout) as { cleanup?: string }).cleanup, "removed", "installed cleanup-subject must report removed");
+  assert.equal(existsSync(preparedRoot), false, "installed cleanup-subject must remove the subject root");
+  assert.equal(sourceStatus(), sourceBefore, "installed cleanup-subject must leave the source unchanged");
+  assert.equal(runCommand(installedBin, ["cleanup-subject"], { cwd: consumerDir }).status, 64, "installed cleanup-subject usage error must exit 64");
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
 
-console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, prepare-only asset resolution, default artifact root, prepare-subject via bin, packaged and copied-out skill script, handoff via bin)");
+console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, prepare-only asset resolution, default artifact root, prepare-subject via bin, packaged and copied-out skill script, handoff via bin, cleanup-subject via bin)");

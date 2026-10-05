@@ -2,6 +2,7 @@
 import path from "node:path";
 import { readJsonFile } from "./adapters/fs-artifact-store.ts";
 import { buildRunCommandOutput } from "./cli-output.ts";
+import { CLEANUP_SUBJECT_USAGE, cleanupSubject, parseCleanupSubjectArgs } from "./cleanup-subject.ts";
 import { assembleHandoff, HANDOFF_USAGE, handoffInputFromArgs, parseHandoffArgs } from "./handoff.ts";
 import { parsePrepareSubjectArgs, prepareSubject, PREPARE_SUBJECT_USAGE } from "./prepare-subject.ts";
 import { operationalFailure, readKernelVersion, runCycle } from "./run.ts";
@@ -14,6 +15,7 @@ usage:
   torture run --intent <intent.json> [options]
   torture verify --receipt <receipt.json> [--packet <packet.json>]
   torture handoff --scope <disposition> [--preparation <file>] [--run-result <file>] [--packet <file>] [--receipt <file>]
+  torture cleanup-subject --preparation <file>
 
 run options:
   --reviewer <name>       reviewer runtime to use (codex, claude); default: auto-resolve
@@ -61,6 +63,14 @@ packet and receipt, which it verifies. It invokes no critic, writes
 nothing, never changes the review route, and grants no authority. Exit 0
 lifecycle verified or unverified, 21 incomplete, 64 usage, 1 internal
 error. See torture handoff --help.
+
+cleanup-subject removes a prepared subject only when its preparation result
+positively establishes ownership, and refuses otherwise without removing
+anything. It needs no handoff or verified review, invokes no critic and
+never touches packets, receipts or the source. Its checks are not atomic
+against a same-user process swapping paths while it runs. Exit 0 removed
+or already absent, 21 refused, 64 usage, 1 internal error. See
+torture cleanup-subject --help.
 `;
 
 interface RunFlags {
@@ -220,6 +230,21 @@ if (command === "prepare-subject") {
       process.exitCode = 64;
     } else {
       const outcome = assembleHandoff(handoffInputFromArgs(args));
+      printJson(outcome.result);
+      process.exitCode = outcome.exitCode;
+    }
+  }
+} else if (command === "cleanup-subject") {
+  if (rest.length === 1 && (rest[0] === "--help" || rest[0] === "help")) {
+    console.log(CLEANUP_SUBJECT_USAGE);
+    process.exitCode = 0;
+  } else {
+    const args = parseCleanupSubjectArgs(rest);
+    if (args === null) {
+      console.error(CLEANUP_SUBJECT_USAGE);
+      process.exitCode = 64;
+    } else {
+      const outcome = cleanupSubject({ preparation: readJsonFile(args.preparation) });
       printJson(outcome.result);
       process.exitCode = outcome.exitCode;
     }

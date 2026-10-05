@@ -331,7 +331,7 @@ function executionFrom(result: RuntimeInvocationResult): RuntimeExecution {
 // through realpath so symlinked roots (for example /var mapped onto
 // /private/var) cannot hide containment; not-yet-existing candidates are
 // resolved through their nearest existing ancestor.
-function resolveRealPath(target: string): string {
+export function resolveRealPath(target: string): string {
   const resolved = path.resolve(target);
   try {
     return realpathSync(resolved);
