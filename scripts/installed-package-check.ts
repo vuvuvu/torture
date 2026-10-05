@@ -7,7 +7,7 @@
 // emitted dist/ layout (src/run.ts resolves all three via ../ from its own
 // module URL).
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -307,8 +307,229 @@ try {
   assert.equal(existsSync(preparedRoot), false, "installed cleanup-subject must remove the subject root");
   assert.equal(sourceStatus(), sourceBefore, "installed cleanup-subject must leave the source unchanged");
   assert.equal(runCommand(installedBin, ["cleanup-subject"], { cwd: consumerDir }).status, 64, "installed cleanup-subject usage error must exit 64");
+
+  // 11-17. One composed lifecycle through the installed public CLI, on
+  // critic-free paths only. Route-bearing installed runs need a real critic
+  // and are the live smoke test's job, never a fake reviewer's. A
+  // marker-writing claude and codex sit first on PATH for every step except
+  // step 13, so any reviewer execution is observable; the source has dirty
+  // current work and is compared after every step.
+  const fakeBin = path.join(work, "fake-reviewers");
+  const criticMarker = path.join(work, "critic-ran");
+  mkdirSync(fakeBin);
+  for (const name of ["claude", "codex"]) {
+    writeFileSync(path.join(fakeBin, name), `#!/bin/sh\nprintf ran >> '${criticMarker}'\n`, { mode: 0o755 });
+  }
+  const lifecycleHome = path.join(work, "lifecycle-home");
+  const lifecycleEnv = { ...process.env, TORTURE_HOME: lifecycleHome, PATH: `${fakeBin}${path.delimiter}${process.env.PATH ?? ""}` };
+  const tree = (dir: string): string[] => {
+    const entries: string[] = [];
+    const walk = (current: string, relative: string): void => {
+      const stat = lstatSync(current);
+      if (stat.isSymbolicLink()) entries.push(`${relative} -> ${readlinkSync(current)}`);
+      else if (stat.isDirectory()) {
+        entries.push(`${relative}/`);
+        for (const name of readdirSync(current).sort()) walk(path.join(current, name), relative === "" ? name : `${relative}/${name}`);
+      } else entries.push(`${relative} ${readFileSync(current).toString("base64")}`);
+    };
+    walk(dir, "");
+    return entries;
+  };
+  const sourceGit = (dir: string, args: string[]): string => {
+    const result = runCommand("git", args, { cwd: dir });
+    assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
+    return result.stdout;
+  };
+  const fingerprint = (dir: string): string => JSON.stringify({
+    head: sourceGit(dir, ["rev-parse", "HEAD"]),
+    branch: sourceGit(dir, ["symbolic-ref", "-q", "HEAD"]),
+    refs: sourceGit(dir, ["for-each-ref"]),
+    stash: sourceGit(dir, ["stash", "list"]),
+    status: sourceGit(dir, ["status", "--porcelain", "--untracked-files=all", "--ignored"]),
+    index: readFileSync(path.join(dir, ".git", "index")).toString("base64"),
+    files: tree(dir).filter((entry) => !entry.startsWith(".git/"))
+  });
+  const json = (result: CommandResult, label: string): Record<string, any> => {
+    try {
+      return JSON.parse(result.stdout) as Record<string, any>;
+    } catch {
+      assert.fail(`${label} must print a structured result (status ${result.status}): ${result.stdout}${result.stderr}`);
+    }
+  };
+  const lifecycleSource = path.join(work, "lifecycle-source");
+  mkdirSync(lifecycleSource);
+  const lifecycleBase = buildCommittedRepo(lifecycleSource).candidate;
+  writeFileSync(path.join(lifecycleSource, "a.txt"), "line1\nline2 changed again\nline3\n");
+  writeFileSync(path.join(lifecycleSource, "c.txt"), "untracked current work\n");
+  const lifecycleBefore = fingerprint(lifecycleSource);
+  const installed = (args: string[], label: string, env: NodeJS.ProcessEnv = lifecycleEnv): { status: number | null; result: Record<string, any> } => {
+    const ran = runCommand(installedBin, args, { cwd: consumerDir, env });
+    const result = json(ran, label);
+    assert.equal(fingerprint(lifecycleSource), lifecycleBefore, `${label} must leave the source unchanged`);
+    assert.equal(existsSync(criticMarker), false, `${label} must invoke no reviewer`);
+    return { status: ran.status, result };
+  };
+
+  // 11. Installed prepare-subject of current work; the complete result is
+  // kept in a file outside the subject. The caller's scope gate, then
+  // intent outside the subject whose only declared check needs node, the
+  // one program step 13's reviewer-free PATH provides besides git.
+  const lifecycleParent = path.join(work, "lifecycle-parent");
+  mkdirSync(lifecycleParent);
+  const prepared = installed(["prepare-subject", "--source", lifecycleSource, "--base", lifecycleBase, "--current", "--temp-parent", lifecycleParent], "installed lifecycle prepare-subject");
+  assert.equal(prepared.status, 0, JSON.stringify(prepared.result));
+  const lifecyclePreparation = prepared.result;
+  assert.equal(lifecyclePreparation.prepared, true, "scope gate: the subject is prepared");
+  assert.equal(lifecyclePreparation.base, lifecycleBase, "scope gate: the prepared base is the requested base");
+  assert.equal(lifecyclePreparation.kernelVersion, expectedVersion);
+  assert.equal(fingerprint(lifecycleSource), lifecycleBefore, "the scope gate must leave the source unchanged");
+  const lifecyclePreparationPath = path.join(work, "lifecycle-preparation.json");
+  writeFileSync(lifecyclePreparationPath, JSON.stringify(lifecyclePreparation));
+  const lifecycleIntentPath = path.join(work, "lifecycle-intent.json");
+  writeFileSync(lifecycleIntentPath, `${JSON.stringify({
+    intentVersion: "2",
+    repo: lifecyclePreparation.repo,
+    base: lifecyclePreparation.base,
+    candidate: lifecyclePreparation.candidate,
+    mission: "Change line 2 again and add c.txt.",
+    acceptanceCriteria: ["a.txt line 2 changed again", "c.txt exists"],
+    intentSource: "verbatim-request",
+    callerRequest: "Change line 2 again and add c.txt.",
+    workerClaims: ["Changed a.txt line 2", "Added c.txt"],
+    checks: [{ command: "node -e \"process.exit(0)\"" }],
+    supportingFiles: [],
+    knownRisks: [],
+    omittedEvidence: [...(lifecyclePreparation.omittedEvidence as string[])]
+  }, null, 2)}\n`);
+  assert.equal(fingerprint(lifecycleSource), lifecycleBefore, "establishing intent must leave the source unchanged");
+
+  // 12. Installed prepare-only on the prepared subject, handed off with the
+  // preparation result: packet-only, no review occurred.
+  const prepareOnlyRun = installed(["run", "--intent", lifecycleIntentPath, "--prepare-only"], "installed lifecycle prepare-only");
+  assert.equal(prepareOnlyRun.status, 0, JSON.stringify(prepareOnlyRun.result));
+  assert.equal(prepareOnlyRun.result.reviewerInvocation, "not-invoked");
+  const lifecyclePacket = prepareOnlyRun.result.packetPath as string;
+  assert.equal(path.dirname(path.dirname(lifecyclePacket)), path.join(lifecycleHome, "runs"), "the packet is in the lifecycle's default root");
+  const prepareOnlyRunPath = path.join(work, "lifecycle-prepare-only-run.json");
+  writeFileSync(prepareOnlyRunPath, JSON.stringify(prepareOnlyRun.result));
+  const prepareOnlyHandoff = installed(["handoff", "--scope", "accepted", "--preparation", lifecyclePreparationPath, "--run-result", prepareOnlyRunPath], "installed lifecycle prepare-only handoff");
+  assert.equal(prepareOnlyHandoff.status, 21);
+  assert.equal(prepareOnlyHandoff.result.verification.state, "packet-only");
+  assert.equal(prepareOnlyHandoff.result.review.occurred, false);
+  assert.equal(prepareOnlyHandoff.result.review.route, null);
+  assert.equal(prepareOnlyHandoff.result.preparation.continuity, "verified");
+  assert.equal(prepareOnlyHandoff.result.lifecycle.state, "incomplete");
+
+  // 13. Installed run, BLOCKED before the critic: on a PATH holding only node
+  // and git, no reviewer can be admitted, named or auto-resolved. No packet,
+  // no receipt, no run directory; the handoff carries the run result's
+  // route and is incomplete.
+  const reviewerFree = path.join(work, "reviewer-free-bin");
+  mkdirSync(reviewerFree);
+  symlinkSync(process.execPath, path.join(reviewerFree, "node"));
+  const gitPath = runCommand("sh", ["-c", "command -v git"], { cwd: work }).stdout.trim();
+  assert.ok(path.isAbsolute(gitPath), "git must be on PATH");
+  symlinkSync(gitPath, path.join(reviewerFree, "git"));
+  const runsBefore = readdirSync(path.join(lifecycleHome, "runs")).sort();
+  let blockedRunPath = "";
+  for (const reviewerArgs of [["--reviewer", "claude"], []]) {
+    const blocked = installed(["run", "--intent", lifecycleIntentPath, ...reviewerArgs], `installed lifecycle run ${reviewerArgs.join(" ") || "auto-resolve"}`, { ...process.env, TORTURE_HOME: lifecycleHome, PATH: reviewerFree });
+    assert.equal(blocked.status, 21, JSON.stringify(blocked.result));
+    assert.equal(blocked.result.route, "BLOCKED");
+    assert.equal(blocked.result.routeReason, "no-admitted-reviewer");
+    assert.equal(blocked.result.reviewerInvocation, "not-invoked");
+    assert.equal(blocked.result.packetPath, undefined, "a pre-critic stop writes no packet");
+    assert.equal(blocked.result.receiptPath, undefined, "a pre-critic stop writes no receipt");
+    blockedRunPath = path.join(work, "lifecycle-blocked-run.json");
+    writeFileSync(blockedRunPath, JSON.stringify(blocked.result));
+  }
+  assert.deepEqual(readdirSync(path.join(lifecycleHome, "runs")).sort(), runsBefore, "a pre-critic stop creates no run directory");
+  const blockedHandoff = installed(["handoff", "--scope", "accepted", "--preparation", lifecyclePreparationPath, "--run-result", blockedRunPath], "installed lifecycle BLOCKED handoff");
+  assert.equal(blockedHandoff.status, 21);
+  assert.equal(blockedHandoff.result.lifecycle.state, "incomplete");
+  assert.equal(blockedHandoff.result.review.route, "BLOCKED");
+  assert.equal(blockedHandoff.result.review.routeSource, "run-result");
+  assert.equal(blockedHandoff.result.invocation.state, "not-invoked");
+
+  // 14. Installed verify: every frozen receipt re-derives through the
+  // installed bin (the fixtures are read from the checkout, not shipped).
+  // A receipt whose binding field subject.mission is tampered fails verify,
+  // and the installed handoff keeps the route recorded before the tamper.
+  const compat = path.join(root, "fixtures", "receipt-compat");
+  let frozen = 0;
+  for (const version of readdirSync(compat, { withFileTypes: true }).filter((entry) => entry.isDirectory())) {
+    for (const scenario of readdirSync(path.join(compat, version.name), { withFileTypes: true }).filter((entry) => entry.isDirectory())) {
+      const dir = path.join(compat, version.name, scenario.name);
+      const verified = installed(["verify", "--receipt", path.join(dir, "receipt.json"), "--packet", path.join(dir, "packet.json")], `installed verify ${version.name}/${scenario.name}`);
+      assert.equal(verified.status, 0, `installed verify ${version.name}/${scenario.name}: ${JSON.stringify(verified.result.violations)}`);
+      assert.equal(verified.result.verified, true);
+      frozen += 1;
+    }
+  }
+  assert.ok(frozen > 0, "frozen receipts were verified");
+  const tamperDir = path.join(work, "tampered-receipt");
+  mkdirSync(tamperDir);
+  const frozenReceipt = JSON.parse(readFileSync(path.join(compat, "v1.4", "approved", "receipt.json"), "utf8")) as { route: string; subject: Record<string, unknown> };
+  writeFileSync(path.join(tamperDir, "receipt.json"), JSON.stringify({ ...frozenReceipt, subject: { ...frozenReceipt.subject, mission: "a different mission" } }));
+  cpSync(path.join(compat, "v1.4", "approved", "packet.json"), path.join(tamperDir, "packet.json"));
+  const tamperedVerify = installed(["verify", "--receipt", path.join(tamperDir, "receipt.json")], "installed verify of a tampered receipt");
+  assert.equal(tamperedVerify.status, 21);
+  assert.ok((tamperedVerify.result.violations as Array<{ rule: string }>).some((entry) => entry.rule === "verify.binding.subject.mission"));
+  const tamperedHandoff = installed(["handoff", "--scope", "accepted", "--receipt", path.join(tamperDir, "receipt.json")], "installed handoff of a tampered receipt");
+  assert.equal(tamperedHandoff.status, 21);
+  assert.equal(tamperedHandoff.result.verification.state, "verification-failed");
+  assert.equal(tamperedHandoff.result.review.route, frozenReceipt.route, "the route is the one recorded before the tamper");
+
+  // 15. Installed handoff fails closed when the preparation is not the
+  // reviewed subject: step 11's preparation with a prepare-only run of
+  // step 8's skill-script subject.
+  const otherPreparation = JSON.parse(preparations[1]?.[1].stdout ?? "{}") as Record<string, unknown>;
+  const otherIntentPath = path.join(work, "other-intent.json");
+  writeFileSync(otherIntentPath, JSON.stringify({ ...(JSON.parse(readFileSync(lifecycleIntentPath, "utf8")) as object), repo: otherPreparation.repo, base: otherPreparation.base, candidate: otherPreparation.candidate, omittedEvidence: otherPreparation.omittedEvidence }));
+  const otherRun = installed(["run", "--intent", otherIntentPath, "--prepare-only"], "installed prepare-only of another subject");
+  assert.equal(otherRun.status, 0, JSON.stringify(otherRun.result));
+  const otherRunPath = path.join(work, "other-run.json");
+  writeFileSync(otherRunPath, JSON.stringify(otherRun.result));
+  const mismatched = installed(["handoff", "--scope", "accepted", "--preparation", lifecyclePreparationPath, "--run-result", otherRunPath], "installed handoff of a mismatched subject");
+  assert.equal(mismatched.status, 21);
+  assert.equal(mismatched.result.preparation.continuity, "failed");
+  assert.equal(mismatched.result.lifecycle.state, "incomplete");
+
+  // 16. Installed cleanup: a forged ownership token refuses and removes
+  // nothing; the genuine result removes only this subject, leaving step 8's
+  // other subjects and every run directory intact; the copied-out skill
+  // script's preparation is accepted too.
+  const lifecycleRoot = lifecyclePreparation.temp as string;
+  const forgedPath = path.join(work, "forged-preparation.json");
+  writeFileSync(forgedPath, JSON.stringify({ ...lifecyclePreparation, ownership: { ...(lifecyclePreparation.ownership as object), token: "0".repeat(64) } }));
+  const subjectBefore = tree(lifecycleRoot);
+  const forged = installed(["cleanup-subject", "--preparation", forgedPath], "installed cleanup with a forged token");
+  assert.equal(forged.status, 21);
+  assert.equal(forged.result.cleanup, "refused");
+  assert.equal(forged.result.problem, "marker-mismatch");
+  assert.deepEqual(tree(lifecycleRoot), subjectBefore, "a refused cleanup removes nothing");
+  const otherRoot = otherPreparation.temp as string;
+  const copiedPreparation = JSON.parse(preparations[2]?.[1].stdout ?? "{}") as Record<string, unknown>;
+  const copiedRoot = copiedPreparation.temp as string;
+  const untouched = [otherRoot, copiedRoot, path.join(lifecycleHome, "runs")].map((dir) => [dir, tree(dir)] as const);
+  const lifecycleCleaned = installed(["cleanup-subject", "--preparation", lifecyclePreparationPath], "installed lifecycle cleanup");
+  assert.equal(lifecycleCleaned.status, 0, JSON.stringify(lifecycleCleaned.result));
+  assert.equal(lifecycleCleaned.result.cleanup, "removed");
+  assert.equal(existsSync(lifecycleRoot), false, "the prepared subject is gone");
+  for (const [dir, before] of untouched) assert.deepEqual(tree(dir), before, `cleanup leaves ${dir} intact`);
+  assert.ok(existsSync(lifecyclePacket), "the prepare-only packet survives cleanup");
+  const copiedPath = path.join(work, "copied-preparation.json");
+  writeFileSync(copiedPath, preparations[2]?.[1].stdout ?? "");
+  const copiedCleanup = installed(["cleanup-subject", "--preparation", copiedPath], "installed cleanup of the copied-out skill preparation");
+  assert.equal(copiedCleanup.status, 0, JSON.stringify(copiedCleanup.result));
+  assert.equal(copiedCleanup.result.cleanup, "removed");
+  assert.equal(existsSync(copiedRoot), false);
+  assert.ok(existsSync(otherRoot), "an unrelated subject survives");
+
+  // 17. No reviewer ran anywhere in the installed lifecycle.
+  assert.equal(existsSync(criticMarker), false, "the installed lifecycle invoked no reviewer");
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
 
-console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, prepare-only asset resolution, default artifact root, prepare-subject via bin, packaged and copied-out skill script, handoff via bin, cleanup-subject via bin)");
+console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, prepare-only asset resolution, default artifact root, prepare-subject via bin, packaged and copied-out skill script, handoff via bin, cleanup-subject via bin, critic-free installed lifecycle: prepare-only, pre-critic BLOCKED, verify, handoff, cleanup)");

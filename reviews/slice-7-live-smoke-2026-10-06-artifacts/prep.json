@@ -1,0 +1,22 @@
+{
+  "preparationId": "6077f241-6789-479c-b3b3-9622dfd91045",
+  "kernelVersion": "0.1.3+repair.9",
+  "source": "/tmp/claude-0/-home-claude-torture/31b0e5ff-b46f-54e6-aa55-404319cf00d8/scratchpad/smoke2/fixture",
+  "base": "caf9b45a38afe378224e435979b491092df2b832",
+  "originalCandidate": "caf9b45a38afe378224e435979b491092df2b832",
+  "sourceHead": "caf9b45a38afe378224e435979b491092df2b832",
+  "repo": "/tmp/claude-0/-home-claude-torture/31b0e5ff-b46f-54e6-aa55-404319cf00d8/scratchpad/smoke2/torture-review-qD3Yvl/repo",
+  "temp": "/tmp/claude-0/-home-claude-torture/31b0e5ff-b46f-54e6-aa55-404319cf00d8/scratchpad/smoke2/torture-review-qD3Yvl",
+  "candidate": "c9cfa22621dad56e033ba07025d81cadb936b505",
+  "candidateTree": "96a7dce163bc788490f3343b08d32f0ce738653e",
+  "prepared": true,
+  "temporaryCommit": true,
+  "includedUntracked": [],
+  "omittedEvidence": [],
+  "ownership": {
+    "marker": "/tmp/claude-0/-home-claude-torture/31b0e5ff-b46f-54e6-aa55-404319cf00d8/scratchpad/smoke2/torture-review-qD3Yvl/torture-ownership.json",
+    "token": "b8830df426af59909660babf5637e3309f82846399a3d56ec14aec6a39416b1b",
+    "root": "/tmp/claude-0/-home-claude-torture/31b0e5ff-b46f-54e6-aa55-404319cf00d8/scratchpad/smoke2/torture-review-qD3Yvl"
+  },
+  "exitCode": 0
+}

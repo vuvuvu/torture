@@ -359,7 +359,17 @@ bundled critic policy reaches each bundled adapter's invocation while the
 generic policy-identity mechanism records the effective prompt identity, and
 that admission refuses an approval that contradicts the recorded judgment or
 a failed or timed-out declared check.
-Those cases prove admission, not critic diligence.
+Those cases prove admission, not critic diligence. It also covers the
+composed lifecycle: complete, independent lifecycles from preparation
+through the public `verify`, `handoff` and `cleanup-subject` commands,
+with a stub reviewer and no external critic, for each review route, a stop
+before the critic, a reviewer failure after the packet, prepare-only and a
+receipt that fails verification. They check that the source is unchanged
+at every stage boundary, that the packet and receipt survive cleanup and
+still verify, and that consuming a failed review never invokes another
+critic. They prove that the stages compose, not that a live critic
+behaves; the installed-package check exercises the same lifecycle through
+the packed CLI on critic-free paths only.
 
 Known non-conformance of the current implementation:
 
