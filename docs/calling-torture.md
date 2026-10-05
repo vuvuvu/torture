@@ -148,10 +148,10 @@ Exit `0`: verified or unverified. Exit `21`: incomplete. Exit `64`: usage. Exit 
 
 ## Cleanup
 
-`torture cleanup-subject` disposes of a prepared subject (lifecycle stage 8). Its only input is the JSON `prepare-subject` printed:
+`torture cleanup-subject` disposes of a prepared subject (lifecycle stage 8). Its only input is the path of a JSON file holding the complete result `prepare-subject` printed, not inline JSON and not the `ownership` object alone; `ownership` within that result is the disposal identity. Persist the complete result outside the prepared subject as soon as preparation succeeds, because cleanup may be needed before any handoff:
 
 ```sh
-torture cleanup-subject --preparation prepare-subject-result.json
+torture cleanup-subject --preparation <prepare-subject-result.json>
 ```
 
 When to clean up is the caller's decision, and the command does not enforce an order. After a successful review, dispose of the subject after verification and handoff. After a terminal failure, or when the subject was never reviewed, it may be disposed of without a successful verification or handoff. Cleanup needs no run result, handoff or verified receipt, invokes no critic, derives no route, and grants no review authority: it cannot make an unverified result actionable.
@@ -171,6 +171,6 @@ Before removing anything it checks, in order, and the first failure refuses the 
 
 Path overlap is decided after resolving symlinks, through the nearest existing ancestor for a path that does not exist, as `run` resolves artifact placement. The owner checks are defence in depth; the marker and its token are the ownership identity. `preparation.json` is not required to match, so a damaged copy does not block disposal.
 
-When every check passes, cleanup removes everything except the marker (symlinks inside are unlinked, not followed), then the marker, then the empty root, and reports `cleanup: "removed"`, exit `0`. Because the marker goes last, a cleanup interrupted part way can be finished by running it again. A root that no longer exists is `cleanup: "already-absent"`, exit `0`: nothing was removed, and nothing needed to be. An unexpected filesystem failure is `cleanup: "failed"`, `problem: "internal-error"`, exit `1`, with `markerRetained` saying whether the marker is still there. Usage errors exit `64`. Packets, receipts and the source are never touched; a receipt still verifies after cleanup, and a later handoff reports the subject record `absent`.
+When every check passes, cleanup removes everything except the marker (symlinks inside are unlinked, not followed), then the marker, then the empty root, and reports `cleanup: "removed"`, exit `0`. Because the marker goes last, a cleanup interrupted part way can be finished by running it again. A root that no longer exists is `cleanup: "already-absent"`, exit `0`: nothing was removed, and nothing needed to be. An unexpected failure is `cleanup: "failed"`, `problem: "internal-error"`, exit `1`. If it occurs after removal has begun, `markerRetained` reports whether the ownership marker still exists; an internal failure during an earlier check may omit that field. Usage errors exit `64`. Packets, receipts and the source are never touched; a receipt still verifies after cleanup, and a later handoff reports the subject record `absent`.
 
 These checks guard against accidental deletion and path confusion already in place when cleanup is called: a wrong or reused preparation result, a replaced or symlinked root, a symlinked marker, a root that is the source or the run root, an unmarked leftover, unexpected content. They are not atomic. A same-user process that swaps paths between the checks and the removal is out of scope, and nothing here claims protection against it.
