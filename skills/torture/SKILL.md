@@ -1,6 +1,6 @@
 ---
 name: torture
-skillVersion: "0.2.0-rc.1"
+skillVersion: "0.2.0-rc.2"
 description: Review current or committed code through an isolated temporary Git candidate, one evidence-bound critic cycle, and a verified receipt. Use when the user asks for a TORTURE review.
 ---
 
@@ -15,7 +15,7 @@ The worker made or handles the change. You are the caller; you may also be the w
 0. Check readiness before preparing anything. Run this command with the installed executable exactly as written; its version is this copy of the skill's own:
 
    ```sh
-   torture doctor --expect-version 0.2.0-rc.1
+   torture doctor --expect-version 0.2.0-rc.2
    ```
 
    If the human named a reviewer runtime, add `--reviewer <name>`. Doctor is read-only: it invokes no critic, reads no repository and writes nothing. On exit 21, stop before preparation and report each entry in `problems` with its `detail` and the remedy in the [troubleshooting guide](https://github.com/vuvuvu/torture/blob/main/docs/troubleshooting.md); this is setup, not a review, so there is no route. `version-mismatch` means this skill copy and the installed CLI differ: refresh the copy from the installed package before reviewing. Then choose the reviewer runtime: the one the human named; otherwise, if `installedReviewerRuntimes` has exactly one entry, that one, and say which you chose; if it has several, ask the human which to use, naming each and whether it is in `admittedReviewerRuntimes`, with no default preference. If the chosen runtime is not admitted, report its probe errors and stop: switching to another runtime changes the reviewer authority and needs the human's agreement. Report the chosen runtime, its version and authentication state, every warning, and doctor's `limits` line on invocation features. Doctor's result is not a selection and grants nothing; your choice reaches the review only through `--reviewer` in step 5.
