@@ -92,7 +92,8 @@ When storage succeeds, the refusal itself is recorded evidence.
 
 **Computed:** unknown flags, missing required flag values, a live run
 without a reviewer selection, and invalid reviewer-timeout values cause
-usage to be printed and exit 64. Numeric options
+usage to be printed and exit 64; a missing reviewer selection is named
+on its own line before the usage. Numeric options
 should be supplied as plain positive decimal integers; callers should not rely
 on permissive parsing details. The intent file is read and parsed as JSON; an
 unreadable or unparseable intent prints a `BLOCKED`-shaped summary and exits 21

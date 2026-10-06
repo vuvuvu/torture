@@ -61,6 +61,8 @@ Use the TORTURE skill to review my current changes.
 Use TORTURE to check whether this implementation satisfies <requirement>.
 ```
 
+To choose the reviewer, name it: "Use the TORTURE skill with the Codex reviewer to review my current changes." If you name none, the skill may use the only installed reviewer CLI and tells you which; if both are installed, it asks you.
+
 Your source repository may be dirty. Staged and unstaged work, deletions, renames, and untracked files can be represented in a temporary review repository without committing or cleaning your project. The skill may create an ephemeral commit **there** so the kernel can review an exact candidate. For current work, preparation includes every tracked change and all non-ignored untracked files, not only files already known to be relevant; the caller must inspect `includedUntracked` and the candidate scope to ensure unrelated files have not been swept into the review. Ignored untracked files are excluded by default and are not discovered or reported automatically; the calling agent must inspect them separately, and a material ignored file must be explicitly incorporated into the review candidate or disclosed as omitted evidence. An existing committed candidate can be reviewed separately even while your current worktree is dirty.
 
 ## What the result means
@@ -80,7 +82,13 @@ The skill identifies the requested source state and creates a disposable review 
 
 The kernel requires the repository named by `intent.repo` to be Git-clean and checked out at the exact candidate. That requirement applies to the **review repository**, not your active source worktree. It captures the base-to-candidate Git evidence, runs declared checks on a clean extraction, builds and binds the packet, invokes one fresh non-editing critic, validates the structured judgment, derives the route, and writes a receipt. Receipt verification checks recorded artifact consistency; it does not prove software correctness.
 
-The `torture` CLI is the low-level integration mechanism for harness authors and programmatic callers: `torture prepare-subject` prepares the review subject, `torture run` reviews it, `torture handoff` assembles the verified lifecycle handoff, and `torture cleanup-subject` disposes of the prepared subject only when its ownership record checks out. See the [CLI integration contract](docs/calling-torture.md) for `intent.json`, invocation, and artifact details. The [integration protocol](docs/integration-protocol.md) states what every integration must preserve, from preparation to cleanup.
+The `torture` CLI is the low-level integration mechanism for harness authors and programmatic callers: `torture prepare-subject` prepares the review subject, `torture run` reviews it, `torture handoff` assembles the verified lifecycle handoff, and `torture cleanup-subject` disposes of the prepared subject only when its ownership record checks out. A live review always names the reviewer runtime:
+
+```sh
+torture run --intent /absolute/path/to/intent.json --reviewer claude
+```
+
+`--reviewer codex` works the same way; without `--reviewer`, `run` refuses with a usage error unless `--prepare-only` is given. See the [CLI integration contract](docs/calling-torture.md) for `intent.json`, invocation, and artifact details. The [integration protocol](docs/integration-protocol.md) states what every integration must preserve, from preparation to cleanup.
 
 ## Documentation
 
