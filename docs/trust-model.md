@@ -110,6 +110,8 @@ TORTURE does not pass a model identifier or reasoning-effort override. Reviewer 
 
 The adapters request fresh, non-editing execution and record the runtime facts used for the review.
 
+A live review hands the packet to the reviewer CLI the caller named. The packet holds source, diffs, check output and project information. The CLI normally sends what it reads to its vendor's hosted model; what happens to it there is the CLI's and the vendor's policy, and TORTURE makes no claim about it. The Codex adapter's reads are not confined to the packet (see below), so a Codex critic can read, and send on, local files beyond it. `run --prepare-only` and `torture doctor` send no packet to any reviewer.
+
 The non-editing boundary is a runtime policy/flag contract. It should not be interpreted as a stronger operating-system isolation guarantee than the selected CLI actually provides.
 
 In particular, restricting writes does not necessarily prevent a reviewer process from reading other accessible paths. The packet defines the intended review context; the kernel records the actual reviewer boundary it used.

@@ -57,9 +57,9 @@ accept an omission or change task meaning without delegated authority.**
 
 **Reviewer selection is caller authority; TORTURE executes it faithfully.**
 Every live review cycle needs an explicit reviewer runtime selection from the
-caller. TORTURE must not discover, prefer or choose a reviewer runtime for
-the caller, and must not substitute another runtime for the one selected: it
-admits or refuses the selected runtime and invokes only that runtime. A live
+caller. A live review cycle must not discover, prefer, choose, or substitute
+a reviewer runtime for the caller: it admits or refuses the selected runtime
+and invokes only that runtime. A live
 review without a selection is a usage or input failure, not a review, and no
 reviewer is probed or invoked. Discovery for convenience belongs to a caller
 or integration layer, such as the bundled skill, which then passes its choice
@@ -119,6 +119,25 @@ cleanup; successful verification is not required for either.
 **Prepare-only.** A prepare-only operation produces preparation artifacts
 only. It invokes no critic, derives no route, is not a TORTURE review, and
 must not be handed off as though a review occurred.
+
+**Readiness.** A caller may inspect readiness before the lifecycle, for
+example with `torture doctor`. Readiness is optional and is not a lifecycle
+stage: the lifecycle still starts at subject selection, and nothing requires
+a readiness result.
+
+- The reviewer runtime used is the one the caller selected, and the run
+  result and the receipt name it. A caller that wants to confirm before a
+  live review can inspect readiness first.
+- Expected-version enforcement is caller-owned. A caller that declares the
+  TORTURE version it expects decides what a mismatch means. No caller is
+  required to declare or match a version.
+- No readiness result may be presented as proving live provider access,
+  reviewer invocation compatibility, model identity, or that a later review
+  will admit the same reviewer runtime.
+- A caller-invoked readiness inspection may enumerate the supported reviewer
+  runtimes and their state. It selects none and grants no authority to a
+  later review: a review cycle never consumes its result as a selection, and
+  admits the runtime the caller selects again.
 
 ### Within the review cycle
 
@@ -374,7 +393,12 @@ a failed or timed-out declared check.
 Those cases prove admission, not critic diligence. They also cover the
 reviewer-selection boundary: a live cycle without a caller selection probes
 and invokes no reviewer, and TORTURE admits and invokes only the runtime
-selected. It also covers the
+selected. They cover readiness inspection: it never substitutes a
+reviewer runtime for the one named, never reports a differing expected
+version as ready, creates or changes nothing TORTURE owns, invokes no
+critic, and grants a later review no reviewer authority; and an
+incompatible reviewer CLI, which fails at invocation, never yields approval
+and is never invoked twice. It also covers the
 composed lifecycle: complete, independent lifecycles from preparation
 through the public `verify`, `handoff` and `cleanup-subject` commands,
 with a stub reviewer and no external critic, for each review route, a stop
@@ -396,6 +420,7 @@ Known non-conformance of the current implementation:
 | Preparation interface | Narrowed. `torture prepare-subject`, backed by importable logic that the bundled skill script now wraps, establishes the prepared subject and reports its identity, kernel version, source and subject paths, Git identities, included material and observable omissions, plus a positive ownership record. Expected preparation failures are structured operational failures (exit 21), never routes. Remaining: `run` does not consume the preparation result, so the kernel still does not know the source workspace (see Intent placement and Artifact placement); see Preparation omissions and Prepared-subject cleanup for what preparation still does not report or dispose of. |
 | Handoff interface | Narrowed. `torture handoff`, backed by importable logic, is a caller-side tool that assembles one handoff from the state the caller supplies: an optional preparation result (an equivalent mechanism is allowed), an explicit caller-declared scope disposition that is never inferred, the run result, and the persisted packet and receipt, which it verifies with zero critic calls. It reports separately, without collapsing them: preparation continuity (subject identity and every reported omission carried into the persisted packet), verification status, run-result continuity, scope disposition and critic invocation state, plus provenance, remaining disposable state and the authority boundary. Persisted packet, receipt and verifier establish the review subject and route; the run result contributes only ephemeral facts, and a disagreeing run result never changes the route. A missing preparation result, or a prepared subject whose own record no longer exists, keeps the lifecycle from being reported as verified. The result is a command result, not a durable artifact. Remaining: the caller still produces and delivers the handoff; continuity covers only omissions preparation reports; a preparation result cannot be cross-checked once its subject is gone; receipts still do not carry invocation state, so it is unavailable without the original run result. |
 | Prepared-subject cleanup | Narrowed. `torture cleanup-subject`, backed by importable logic, consumes the complete preparation result (from a JSON file), whose ownership record is the disposal identity, and removes the subject only when ownership is positively established: the root is still the canonical path preparation recorded and a directory the current user owns; it does not overlap the source or the default artifact root in either direction; the marker is a regular file the current user owns and matches the result's identity and token; and the root holds nothing preparation did not create. Any failed check refuses and removes nothing; the marker is removed last so an interrupted cleanup can be finished. It needs no handoff or verified review, invokes no critic, derives no route and grants no authority. Remaining: a failure before the marker is written can leave an unmarked directory, which is never treated as owned and stays the operator's to remove; the checks are not atomic, so a same-user process that swaps paths during cleanup is outside what they protect against; a run directory written inside the subject root makes cleanup refuse rather than move it (see Artifact placement). |
+| Readiness | Narrowed. `torture doctor`, backed by importable logic, is an optional caller-side report: the installed version, Node, Git, the default artifact root and temporary parent, and every bundled reviewer runtime (or only the one named) with whether it is installed and admitted. It selects no runtime, invokes no critic and creates or changes nothing TORTURE owns. Remaining: it is a point-in-time report and a review admits its runtime again; reviewer invocation features are not preflighted, so an incompatible reviewer CLI is admitted and fails at invocation, after the invocation boundary is crossed; its no-write guarantee covers TORTURE's own side effects, not the probe programs'; location checks are indicative, and whether a destination can be written is found only when written. |
 | Intent placement | Intent outside the subject is caller-enforced; the kernel cannot fully enforce it because it does not know the source-workspace boundary. |
 | Artifact placement | Narrowed. Packet and receipt containment is enforced at runtime against the observed review repository (`repo`), which is what the kernel knows; `run` does not know the enclosing prepared-subject root, so an artifact base beside `repo` inside the subject is not refused. `torture cleanup-subject` detects such sibling content and refuses to remove the subject. Without `--out`, packet and receipt go together to a durable default root (`$TORTURE_HOME/runs`, else `~/.torture/runs`) that does not depend on the working directory. Containment in the observed review repository is checked in preflight, before declared checks run, and again for the run directory before the packet is written. Remaining: an explicit `--out` or `TORTURE_HOME` is not checked against the source workspace, which the kernel does not know; a source workspace that contains the default root (for example a repository rooted at the home directory) is not detected; whether the destination can be written is found only when the packet is written. |
 | Adversarial diligence | Measured, not conformed. Whether a live critic finds the material problems in a packet, and leaves immaterial ones alone, depends on the critic. `scripts/adversarial-probe.ts` measures it over a fixed scenario corpus (`scripts/adversarial-scenarios.ts`), on request only, recording runtime, runtime version, kernel version, policy identity and corpus identity. Its results are evidence about the recorded reviewer configuration, whose underlying model identity may be unknown and is not attested (D2); they are not conformance, not a release gate, and not a comparison with ordinary review. |

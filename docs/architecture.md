@@ -127,15 +127,18 @@ It does not repair a failed candidate and it does not automatically start anothe
 
 ## CLI
 
-`src/cli.ts` exposes five public operations:
+`src/cli.ts` exposes six public operations:
 
 ```text
+torture doctor
 torture prepare-subject
 torture run
 torture verify
 torture handoff
 torture cleanup-subject
 ```
+
+`doctor` is an optional, read-only readiness report on the environment it runs in. Its logic is `src/doctor.ts`. It is not a lifecycle stage and has no review semantics: it reads no intent or repository, writes nothing, derives no route and invokes no critic. It probes every bundled reviewer runtime, or only the one named, through the same by-name resolution `run` uses, lists which are installed and which are admitted, and selects none; `run` admits the selected runtime again.
 
 `prepare-subject` creates the disposable review repository outside the source, with a positive ownership record. Its logic is `src/prepare-subject.ts`, which the bundled skill script also runs. It is not part of the review cycle: it derives no route and the kernel does not read its result.
 
@@ -218,6 +221,7 @@ src/ports/                  kernel-owned interfaces
 src/adapters/               Git, reviewer, check, and storage adapters
 src/run.ts                  one-cycle composition
 src/verify.ts               zero-model receipt verification
+src/doctor.ts               read-only readiness report
 src/prepare-subject.ts      review-subject preparation
 src/handoff.ts              caller-side lifecycle handoff
 src/cli.ts                  CLI
