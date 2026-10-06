@@ -421,9 +421,11 @@ try {
   assert.equal(prepareOnlyHandoff.result.lifecycle.state, "incomplete");
 
   // 13. Installed run, BLOCKED before the critic: on a PATH holding only node
-  // and git, no reviewer can be admitted, named or auto-resolved. No packet,
-  // no receipt, no run directory; the handoff carries the run result's
-  // route and is incomplete.
+  // and git, the selected reviewer cannot be admitted, and TORTURE does not
+  // fall back to another. A live run without --reviewer is a usage error:
+  // TORTURE never chooses a reviewer. No packet, no receipt, no run
+  // directory; the handoff carries the run result's route and is
+  // incomplete.
   const reviewerFree = path.join(work, "reviewer-free-bin");
   mkdirSync(reviewerFree);
   symlinkSync(process.execPath, path.join(reviewerFree, "node"));
@@ -432,8 +434,12 @@ try {
   symlinkSync(gitPath, path.join(reviewerFree, "git"));
   const runsBefore = readdirSync(path.join(lifecycleHome, "runs")).sort();
   let blockedRunPath = "";
-  for (const reviewerArgs of [["--reviewer", "claude"], []]) {
-    const blocked = installed(["run", "--intent", lifecycleIntentPath, ...reviewerArgs], `installed lifecycle run ${reviewerArgs.join(" ") || "auto-resolve"}`, { ...process.env, TORTURE_HOME: lifecycleHome, PATH: reviewerFree });
+  const unselected = runCommand(installedBin, ["run", "--intent", lifecycleIntentPath], { cwd: consumerDir, env: { ...process.env, TORTURE_HOME: lifecycleHome, PATH: reviewerFree } });
+  assert.equal(unselected.status, 64, `installed live run without --reviewer must be a usage error: ${unselected.stdout}${unselected.stderr}`);
+  assert.equal(unselected.stdout, "", "a usage error prints no run result");
+  assert.equal(fingerprint(lifecycleSource), lifecycleBefore, "a usage error must leave the source unchanged");
+  for (const reviewer of ["claude", "codex"]) {
+    const blocked = installed(["run", "--intent", lifecycleIntentPath, "--reviewer", reviewer], `installed lifecycle run --reviewer ${reviewer}`, { ...process.env, TORTURE_HOME: lifecycleHome, PATH: reviewerFree });
     assert.equal(blocked.status, 21, JSON.stringify(blocked.result));
     assert.equal(blocked.result.route, "BLOCKED");
     assert.equal(blocked.result.routeReason, "no-admitted-reviewer");

@@ -20,7 +20,7 @@
 // defect is admitted. A future kernel that detects more stays conformant.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -79,6 +79,7 @@ function cycleFor(intent: Record<string, unknown>, options: Partial<CycleOptions
     intent,
     snapshotReader: createGitSnapshotReader(),
     artifactStore: createFsArtifactStore({ baseDir: path.join(work, `runs-${runs}`) }),
+    reviewerName: "stub",
     ...options
   } as CycleOptions);
 }
@@ -141,6 +142,25 @@ const cases: Record<string, () => void> = {
         assert.ok(verdict.index < declared.length, `${scenario.id}: scored ${verdict.obligation} ${verdict.index} exists`);
       }
     }
+  },
+
+  // The probe is a caller: it names the reviewer runtime it measures and
+  // never leaves the choice to TORTURE. Without --runtime it refuses before
+  // building any scenario. The PATH holds no reviewer, so even an older
+  // kernel that auto-resolved could not reach a live critic here.
+  "probe: --live without --runtime is a usage error before anything runs": () => {
+    const outDir = path.join(work, "probe-out-unselected");
+    const reviewerFree = path.join(work, "probe-reviewer-free-bin");
+    mkdirSync(reviewerFree, { recursive: true });
+    const git = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+    symlinkSync(git, path.join(reviewerFree, "git"));
+    const probe = spawnSync(process.execPath, [
+      path.join(root, "scripts", "adversarial-probe.ts"),
+      "--live",
+      "--out", outDir
+    ], { cwd: work, encoding: "utf8", env: { ...process.env, PATH: reviewerFree } });
+    assert.equal(probe.status, 64, `a missing --runtime is a usage error: ${probe.stdout}${probe.stderr}`);
+    assert.equal(existsSync(outDir), false, "no report directory is created");
   },
 
   // The live probe's reporter must still write its report when every

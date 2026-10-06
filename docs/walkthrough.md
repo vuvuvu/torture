@@ -86,12 +86,16 @@ When storage succeeds, the refusal itself is recorded evidence.
 
 **Source:** `src/cli.ts` (usage text, flag parsing, and command dispatch)
 
-**In:** `process.argv` — a `run` command, a path to an intent file, and
-optional flags (`--reviewer`, `--prepare-only`, `--out`, byte budget,
-critic timeout).
+**In:** `process.argv` — a `run` command, a path to an intent file,
+either `--reviewer <name>` or `--prepare-only` (exactly one), and optional
+flags (`--out`, byte budget, critic timeout).
 
-**Computed:** unknown flags, missing required flag values, and invalid
-reviewer-timeout values cause usage to be printed and exit 64. Numeric options
+**Computed:** unknown flags, missing required flag values, a live run
+without a reviewer selection, `--reviewer` combined with `--prepare-only`,
+a missing, empty or option-like `--reviewer` value, and invalid
+reviewer-timeout values cause
+usage to be printed and exit 64; a missing reviewer selection is named
+on its own line before the usage, as are the other `--reviewer` errors. Numeric options
 should be supplied as plain positive decimal integers; callers should not rely
 on permissive parsing details. The intent file is read and parsed as JSON; an
 unreadable or unparseable intent prints a `BLOCKED`-shaped summary and exits 21
@@ -309,7 +313,7 @@ any reviewer is paid.
 
 ## Stage 6 — Reviewer admission: probe before spend
 
-**Source:** `src/adapters/reviewer/resolve.ts` (resolution order) and
+**Source:** `src/adapters/reviewer/resolve.ts` (resolution by name) and
 the probes in `src/adapters/reviewer/claude.ts` and
 `src/adapters/reviewer/codex.ts`, invoked from `admitLiveReview` in
 `src/run.ts`
@@ -318,20 +322,23 @@ the probes in `src/adapters/reviewer/claude.ts` and
 evidence capture, so before any declared check runs. Prepare-only skips
 this stage and Stage 7 entirely.
 
-**In:** an optional reviewer preference (default: try `codex`, then
-`claude`).
+**In:** the caller's reviewer selection. TORTURE never chooses one: a
+live cycle without it stops earlier as the operational failure
+`reviewer-not-selected`, and the CLI refuses it as a usage error.
 
-**Computed:** each candidate runtime is *probed*, not assumed: the binary
+**Computed:** the selected runtime, and only that runtime, is *probed*,
+not assumed: the binary
 must be found on `PATH`, `--version` must succeed, and the CLI's own
 auth-status command must not explicitly report "not logged in". If the auth
 state cannot be recognized, the runtime may still be admitted and can fail
 later at invocation. Probes are cheap local commands with a 15-second timeout
-— no model calls. The first
-admitted runtime wins; every probe result (including failures) is kept.
+— no model calls. An unadmitted selection is refused, never replaced by
+another runtime, and a resolution that returns a runtime other than the
+one selected is refused too. The probe result is kept.
 
 **Out:** a resolved, admitted runtime, kept for the one critic call and
 never resolved or probed again — or a plain **`BLOCKED` outcome** with
-routeReason `no-admitted-reviewer` and every probe summarized in its
+routeReason `no-admitted-reviewer` and the probe summarized in its
 violations, with no packet and no receipt. An invalid reviewer timeout is
 caught earlier still, as the operational failure `invalid-reviewer-timeout`.
 
@@ -654,7 +661,7 @@ their guard sites:
 | `workspace-candidate-mismatch` | entry gate in `src/run.ts` | workspace `HEAD` is not the declared candidate |
 | `workspace-observation-unavailable` | entry and exit observation in `src/run.ts` | the workspace could not be observed; at exit this blocks approval and outranks reviewer failure |
 | `artifact-dir-inside-review-workspace` | preflight artifact-base check and run-dir containment check in `src/run.ts` | the artifact directory lies inside the review repository (Git-ignored ones included) |
-| `no-admitted-reviewer` | preflight reviewer resolution | no runtime passed probe; no kernel critic was invoked |
+| `no-admitted-reviewer` | preflight reviewer resolution | the selected runtime did not pass its probe; no kernel critic was invoked |
 | `schema-unavailable` | preflight contract guards | judgment schema missing, empty, or unparseable |
 | `prompt-unavailable` | preflight contract guards | critic prompt unreadable |
 | `invalid-judgment` | deterministic validation | the critic answered, but the answer failed validation |

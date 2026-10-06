@@ -39,7 +39,10 @@
 // commands), checking the source at every stage boundary, that no
 // external critic runs, that the durable packet and receipt survive
 // cleanup, and that consuming a failed review never invokes another
-// critic. They add no behaviour; they prove the stages compose.
+// critic. They add no behaviour; they prove the stages compose. The V
+// cases cover the reviewer-authority boundary: the caller selects the
+// reviewer runtime for every live review, TORTURE never discovers or
+// chooses one, and it admits and invokes only the runtime selected.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -136,6 +139,7 @@ function cycle(options: Partial<CycleOptions>): CycleOutcome {
     intent,
     snapshotReader: createGitSnapshotReader(),
     artifactStore: createFsArtifactStore({ baseDir: path.join(work, `runs-${runCounter}`) }),
+    reviewerName: "stub",
     resolveRuntime: admitted(stubRuntime({})),
     ...options
   }));
@@ -641,6 +645,7 @@ function runLifecycle(lifecycle: Lifecycle, options: Partial<CycleOptions>): { o
   const outcome = withEnv("TORTURE_HOME", lifecycle.home, () => record(runCycle({
     intent: lifecycle.intent,
     snapshotReader: createGitSnapshotReader(),
+    reviewerName: "stub",
     ...options
   })));
   const run = JSON.parse(JSON.stringify(buildRunCommandOutput(outcome))) as Record<string, unknown>;
@@ -731,12 +736,12 @@ function completeVerifiedLifecycle(lifecycle: Lifecycle, run: Record<string, unk
 const cases: Record<string, () => void> = {
   // R1, I8: an unreadable intent file is an input failure, not BLOCKED.
   "R1 unreadable intent is operational": () => {
-    const { status, json } = runCli(["run", "--intent", path.join(work, "missing-intent.json")]);
+    const { status, json } = runCli(["run", "--intent", path.join(work, "missing-intent.json"), "--reviewer", "no-such-reviewer"]);
     assertOperational(json, "file-unreadable", "R1");
     assert.equal(status, 21);
     const unparseable = path.join(work, "unparseable-intent.json");
     writeFileSync(unparseable, "{ not json\n");
-    const second = runCli(["run", "--intent", unparseable]);
+    const second = runCli(["run", "--intent", unparseable, "--reviewer", "no-such-reviewer"]);
     assertOperational(second.json, "file-unparseable", "R1 unparseable");
     assert.equal(second.status, 21);
   },
@@ -748,7 +753,7 @@ const cases: Record<string, () => void> = {
     assert.ok(Array.isArray(outcome.violations) && outcome.violations.length > 0, "R2: the intent violations are reported");
     const badIntent = path.join(work, "bad-intent.json");
     writeFileSync(badIntent, "{}\n");
-    const { status, json } = runCli(["run", "--intent", badIntent]);
+    const { status, json } = runCli(["run", "--intent", badIntent, "--reviewer", "no-such-reviewer"]);
     assertOperational(json, "invalid-intent", "R2 via CLI");
     assert.equal(status, 21);
   },
@@ -944,6 +949,7 @@ const cases: Record<string, () => void> = {
     const scratch = mkdtempSync(path.join(work, "tmp-d4-"));
     const subject = buildRepo();
     const outcome = withEnv("TORTURE_HOME", home, () => withEnv("TMPDIR", scratch, () => record(runCycle({
+      reviewerName: "stub",
       intent: { ...intent, repo: subject.dir, base: subject.base, candidate: subject.candidate },
       snapshotReader: createGitSnapshotReader(),
       resolveRuntime: admitted(stubRuntime({ extractJudgment: (_result, request) => ({ judgment: approvingJudgment(request) as CriticJudgment, outputBounded: "", usage: null }) }))
@@ -1070,7 +1076,7 @@ const cases: Record<string, () => void> = {
     assertBeforeChecks(outcome, subject, "P2");
     assert.equal(resolver.calls(), 0, "P2: configuration is resolved before reviewer admission");
     const viaCli = marked("p2-cli");
-    const { status, json } = runCli(["run", "--intent", writeIntentFile(viaCli.intent), "--out", path.join(work, "runs-p2-cli")], { ...process.env, TORTURE_REVIEWER_TIMEOUT_MS: "abc" });
+    const { status, json } = runCli(["run", "--intent", writeIntentFile(viaCli.intent), "--reviewer", "no-such-reviewer", "--out", path.join(work, "runs-p2-cli")], { ...process.env, TORTURE_REVIEWER_TIMEOUT_MS: "abc" });
     assertOperational(json, "invalid-reviewer-timeout", "P2 via CLI");
     assertBeforeChecks(json, viaCli, "P2 via CLI");
     assert.equal(status, 21);
@@ -1134,7 +1140,7 @@ const cases: Record<string, () => void> = {
     const atRoot = marked("p5-root", subject);
     assertBlockedBeforeChecks(cycle({ intent: atRoot.intent, artifactStore: undefined, outDir: subject.dir }), atRoot, "artifact-dir-inside-review-workspace", "P5 repository root");
     const relative = marked("p5-relative", subject);
-    const { status, json } = runCli(["run", "--intent", writeIntentFile(relative.intent), "--out", "rel-runs"], process.env, subject.dir);
+    const { status, json } = runCli(["run", "--intent", writeIntentFile(relative.intent), "--reviewer", "no-such-reviewer", "--out", "rel-runs"], process.env, subject.dir);
     assertBlockedBeforeChecks(json, relative, "artifact-dir-inside-review-workspace", "P5 relative via CLI");
     assert.equal(status, 21);
     assert.equal(git(subject.dir, ["status", "--porcelain", "--untracked-files=all", "--ignored"]), "", "P5: the review repository is untouched");
@@ -1160,11 +1166,11 @@ const cases: Record<string, () => void> = {
   "P7 configured or default artifact root inside the review repository fails before checks": () => {
     const subject = buildRepo();
     const configured = marked("p7-configured", subject);
-    const first = runCli(["run", "--intent", writeIntentFile(configured.intent)], envWith({ TORTURE_HOME: path.join(subject.dir, "torture-home") }));
+    const first = runCli(["run", "--intent", writeIntentFile(configured.intent), "--reviewer", "no-such-reviewer"], envWith({ TORTURE_HOME: path.join(subject.dir, "torture-home") }));
     assertBlockedBeforeChecks(first.json, configured, "artifact-dir-inside-review-workspace", "P7 TORTURE_HOME");
     assert.equal(first.status, 21);
     const builtIn = marked("p7-default", subject);
-    const second = runCli(["run", "--intent", writeIntentFile(builtIn.intent)], envWith({ HOME: subject.dir, USERPROFILE: subject.dir }));
+    const second = runCli(["run", "--intent", writeIntentFile(builtIn.intent), "--reviewer", "no-such-reviewer"], envWith({ HOME: subject.dir, USERPROFILE: subject.dir }));
     assertBlockedBeforeChecks(second.json, builtIn, "artifact-dir-inside-review-workspace", "P7 ~/.torture/runs");
     assert.equal(second.status, 21);
     const prepareOnly = marked("p7-prepare", subject);
@@ -1195,7 +1201,7 @@ const cases: Record<string, () => void> = {
     assert.equal(existsSync(subject.marker), true, "P8: prepare-only still runs declared checks");
     const viaCli = marked("p8-cli");
     const { status, json } = runCli(
-      ["run", "--intent", writeIntentFile(viaCli.intent), "--prepare-only", "--reviewer", "no-such-reviewer", "--out", path.join(work, "runs-p8-cli")],
+      ["run", "--intent", writeIntentFile(viaCli.intent), "--prepare-only", "--out", path.join(work, "runs-p8-cli")],
       { ...process.env, TORTURE_REVIEWER_TIMEOUT_MS: "abc" }
     );
     assert.equal(status, 0, JSON.stringify(json));
@@ -1236,10 +1242,10 @@ const cases: Record<string, () => void> = {
       intent: subject.intent,
       judgmentSchemaPathOverride: schemaPath,
       criticPromptPathOverride: promptPath,
-      resolveRuntime: (preference) => {
+      resolveRuntime: (name) => {
         resolutions += 1;
         markerAtResolution = existsSync(subject.marker);
-        return resolveReviewer({ preference: preference ?? "stub", runtimeFactory: () => runtime });
+        return resolveReviewer({ name, runtimeFactory: () => runtime });
       }
     });
     assert.equal(outcome.route, "APPROVED", JSON.stringify(outcome.violations ?? outcome.problem));
@@ -1287,6 +1293,114 @@ const cases: Record<string, () => void> = {
     const prepared = cycle({ intent: { ...readable.intent, supportingFiles: [{ path: "a.txt" }] }, prepareOnly: true });
     assert.equal(prepared.prepared, true, JSON.stringify(prepared));
     assert.equal(existsSync(readable.marker), true, "P10: checks run when supporting content resolves");
+  },
+
+  // V1, reviewer authority: the caller selects the reviewer runtime and
+  // TORTURE never chooses one. A live cycle without a caller selection,
+  // absent or empty, is not a review: it resolves, probes and invokes no
+  // reviewer runtime, runs no declared check, writes nothing and derives no
+  // route (I8). Prepare-only needs no selection. Through the CLI, reviewer
+  // binaries on PATH that record every execution prove that nothing was
+  // discovered or probed. How the refusal is reported (problem name, exit
+  // status) is implementation detail and is pinned in check.ts, not here.
+  "V1 a live cycle without a caller reviewer selection chooses no reviewer": () => {
+    let invokes = 0;
+    const runtime = stubRuntime({ invoke: () => { invokes += 1; return completed(); } });
+    for (const [label, reviewerName] of [["absent", undefined], ["empty", ""]] as const) {
+      const subject = marked(`v1-${label}`);
+      const resolver = countingResolver({ ok: true, runtime, probes: [runtime.probe()] });
+      const outcome = cycle({ intent: subject.intent, reviewerName, resolveRuntime: resolver.resolve });
+      assert.equal(resolver.calls(), 0, `V1 ${label}: no reviewer runtime is resolved or probed for the caller`);
+      assert.equal(outcome.route, null, `V1 ${label}: a missing selection is not a review route: ${JSON.stringify(outcome)}`);
+      assert.equal(outcome.routeReason, undefined, `V1 ${label}: no routeReason without a route`);
+      assertBeforeChecks(outcome, subject, `V1 ${label}`);
+    }
+    assert.equal(invokes, 0, "V1: no critic is invoked");
+    const prepareOnly = marked("v1-prepare-only");
+    const resolver = countingResolver({ ok: true, runtime, probes: [runtime.probe()] });
+    const prepared = cycle({ intent: prepareOnly.intent, reviewerName: undefined, prepareOnly: true, resolveRuntime: resolver.resolve });
+    assert.equal(prepared.prepared, true, `V1: prepare-only needs no selection: ${JSON.stringify(prepared)}`);
+    assert.equal(existsSync(prepareOnly.marker), true, "V1: prepare-only still runs declared checks");
+    assert.equal(resolver.calls(), 0);
+
+    const probeLog = path.join(work, "v1-reviewer-executions.log");
+    const bin = path.join(work, "v1-reviewer-bin");
+    mkdirSync(bin);
+    for (const name of ["claude", "codex"]) {
+      writeFileSync(path.join(bin, name), `#!/bin/sh\nprintf '%s\\n' "${name} $*" >> '${probeLog}'\nexit 1\n`, { mode: 0o755 });
+    }
+    const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
+    for (const flags of [[], ["--reviewer"], ["--reviewer", ""]]) {
+      const viaCli = marked(`v1-cli-${flags.length}`);
+      const out = path.join(work, `runs-v1-cli-${flags.length}`);
+      const result = spawnSync(process.execPath, [cli, "run", "--intent", writeIntentFile(viaCli.intent), "--out", out, ...flags], { cwd: work, encoding: "utf8", env });
+      const label = `V1 via CLI ${JSON.stringify(flags)}`;
+      assert.notEqual(result.status, 0, `${label}: refused: ${result.stdout}${result.stderr}`);
+      assert.equal(existsSync(probeLog), false, `${label}: no reviewer runtime was discovered, probed or invoked: ${existsSync(probeLog) ? readFileSync(probeLog, "utf8") : ""}`);
+      assert.equal(existsSync(viaCli.marker), false, `${label}: declared checks did not run`);
+      assert.equal(existsSync(out), false, `${label}: no run directory was created`);
+      if (result.stdout.trim().length > 0) {
+        assert.equal((JSON.parse(result.stdout) as { route?: unknown }).route ?? null, null, `${label}: no review route`);
+      }
+    }
+    const preparedViaCli = marked("v1-cli-prepare-only");
+    const { status, json } = runCli(["run", "--intent", writeIntentFile(preparedViaCli.intent), "--prepare-only", "--out", path.join(work, "runs-v1-cli-prepare-only")], env);
+    assert.equal(status, 0, JSON.stringify(json));
+    assert.equal(json.prepareOnly, true);
+    assert.equal(existsSync(probeLog), false, "V1 prepare-only via CLI: no reviewer runtime was probed");
+  },
+
+  // V2, reviewer authority: TORTURE executes the caller's selection
+  // faithfully. The selection reaches reviewer resolution unchanged; the
+  // runtime that is admitted and invoked is the one selected; an unadmitted
+  // selection is never replaced by another runtime that would be admitted;
+  // and a resolution that hands back a runtime other than the selection is
+  // refused before invocation. The refused cases assert only that no critic
+  // was invoked and nothing was approved, not which route reports it.
+  "V2 TORTURE admits and invokes only the reviewer runtime the caller selected": () => {
+    const probeFor = (name: string, admittedState: boolean) => () => ({ runtime: name, binaryPath: name, version: "0.0.0", authenticated: admittedState, admitted: admittedState, warnings: [], errors: admittedState ? [] : ["not logged in"] });
+    let invokes = 0;
+    const counted = (name: string, admittedState: boolean, extra: Partial<ReviewerRuntimePort> = {}) => stubRuntime({
+      name,
+      probe: probeFor(name, admittedState),
+      invoke: () => { invokes += 1; return completed(); },
+      ...extra
+    });
+
+    const seen: string[] = [];
+    const chosen = counted("chosen", true, { extractJudgment: (_result, request) => ({ judgment: approvingJudgment(request) as CriticJudgment, outputBounded: "", usage: null }) });
+    const selected = marked("v2-selected");
+    const approved = cycle({
+      intent: selected.intent,
+      reviewerName: "chosen",
+      resolveRuntime: (name) => { seen.push(name); return { ok: true, runtime: chosen, probes: [chosen.probe()] }; }
+    });
+    assert.deepEqual(seen, ["chosen"], "V2: the caller's selection reaches resolution unchanged");
+    assert.equal(approved.route, "APPROVED", JSON.stringify(approved.violations ?? approved.problem));
+    assert.equal(invokes, 1);
+    assert.equal(approved.receipt?.reviewerBoundary.runtime?.runtime, "chosen", "V2: the receipt names the selected runtime");
+
+    invokes = 0;
+    const constructed: string[] = [];
+    const factory = (name: string): ReviewerRuntimePort => {
+      constructed.push(name);
+      return counted(name, name !== "selected");
+    };
+    const unadmitted = marked("v2-unadmitted");
+    const refused = cycle({ intent: unadmitted.intent, reviewerName: "selected", resolveRuntime: (name) => resolveReviewer({ name, runtimeFactory: factory }) });
+    assert.deepEqual(constructed, ["selected"], "V2: no other runtime is constructed or probed in place of the selection");
+    assert.equal(invokes, 0, "V2: an unadmitted selection invokes no critic");
+    assert.equal(refused.reviewerInvocation, "not-invoked");
+    assert.notEqual(refused.route, "APPROVED");
+    assertBeforeChecks(refused, unadmitted, "V2 unadmitted selection");
+
+    const other = counted("other", true);
+    const substituted = marked("v2-substituted");
+    const mismatch = cycle({ intent: substituted.intent, reviewerName: "selected", resolveRuntime: () => ({ ok: true, runtime: other, probes: [other.probe()] }) });
+    assert.equal(invokes, 0, "V2: a runtime other than the selection is never invoked");
+    assert.equal(mismatch.reviewerInvocation, "not-invoked");
+    assert.notEqual(mismatch.route, "APPROVED");
+    assertBeforeChecks(mismatch, substituted, "V2 substituted runtime");
   },
 
   // S1, lifecycle stage 2: preparation is reachable through a supported

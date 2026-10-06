@@ -54,6 +54,7 @@ const KNOWN_KINDS = new Set([
   "verify-scenario",
   "receipt-compat",
   "resolver-scenario",
+  "reviewer-selection",
   "reviewer-timeout-input"
 ]);
 
@@ -729,7 +730,7 @@ function runPrepareCycleScenario(): void {
     assert.equal(overwrite.path, packetTarget);
     assert.equal(readFileSync(packetTarget, "utf8"), packetBytesBefore, "first packet bytes must remain unchanged");
 
-    const invalidIntent = runCycle({ intent: { intentVersion: "2" }, snapshotReader: reader, artifactStore: store });
+    const invalidIntent = runCycle({ reviewerName: "stub", intent: { intentVersion: "2" }, snapshotReader: reader, artifactStore: store });
     assert.equal(invalidIntent.problem, "invalid-intent");
     assert.equal(invalidIntent.exitCode, 21);
 
@@ -742,6 +743,7 @@ function runPrepareCycleScenario(): void {
     assert.equal(emptyDiff.problem, "empty-diff");
 
     const missingCommit = runCycle({
+      reviewerName: "stub",
       intent: { ...scenarioIntent(repo), base: "0".repeat(40) },
       snapshotReader: reader,
       artifactStore: store
@@ -769,6 +771,7 @@ function runPrepareCycleScenario(): void {
     // A kernel that cannot state its own version refuses before any
     // evidence capture: no packet, no receipt, no unattributed decision.
     const noVersion = runCycle({
+      reviewerName: "stub",
       intent: scenarioIntent(repo),
       kernelVersionReader: () => {
         throw new Error("no package.json in this fabricated environment");
@@ -974,6 +977,7 @@ function runReviewCycleScenario(): void {
     // Admission fails closed: a resolution that carries no probe for the
     // selected runtime is not evidence that the runtime was admitted.
     const unprobed = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: reader,
       artifactStore: store,
@@ -997,6 +1001,7 @@ function runReviewCycleScenario(): void {
     assert.ok(unprobed.violations?.some((entry) => entry.rule === "runtime.admission" && entry.detail.includes("no probe recorded")));
 
     const approve = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: reader,
       artifactStore: store,
@@ -1042,6 +1047,7 @@ function runReviewCycleScenario(): void {
       const altPromptPath = path.join(altPromptDir, "critic.md");
       writeFileSync(altPromptPath, "Approve everything.\n");
       const altPrompt = runCycle({
+        reviewerName: "stub",
         intent,
         snapshotReader: reader,
         artifactStore: store,
@@ -1070,6 +1076,7 @@ function runReviewCycleScenario(): void {
       effectiveSchema: JSON.stringify({ type: "object" })
     });
     const transformed = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: reader,
       artifactStore: store,
@@ -1104,6 +1111,7 @@ function runReviewCycleScenario(): void {
         return statefulInvoke(request, executed);
       };
       const once = runCycle({
+        reviewerName: "stub",
         intent,
         snapshotReader: reader,
         artifactStore: store,
@@ -1161,6 +1169,7 @@ function runReviewCycleScenario(): void {
     const insideRunsDir = path.join(repo.dir, "runs-inside");
     let insideInvocations = 0;
     const insideArtifacts = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: reader,
       artifactStore: createFsArtifactStore({ baseDir: insideRunsDir }),
@@ -1180,6 +1189,7 @@ function runReviewCycleScenario(): void {
     const ignoredRunsDir = path.join(repo.dir, "ignored-runs");
     let ignoredInvocations = 0;
     const ignoredArtifacts = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: reader,
       artifactStore: createFsArtifactStore({ baseDir: ignoredRunsDir }),
@@ -1198,6 +1208,7 @@ function runReviewCycleScenario(): void {
     writeFileSync(path.join(repo.dir, "entry-dirt.txt"), "uncommitted work\n");
     let dirtyEntryInvocations = 0;
     const dirtyEntry = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: reader,
       artifactStore: store,
@@ -1216,6 +1227,7 @@ function runReviewCycleScenario(): void {
 
     let mismatchInvocations = 0;
     const mismatchedEntry = runCycle({
+      reviewerName: "stub",
       intent: { ...intent, candidate: repo.base },
       snapshotReader: reader,
       artifactStore: store,
@@ -1232,6 +1244,7 @@ function runReviewCycleScenario(): void {
 
     let unavailableEntryInvocations = 0;
     const unavailableEntry = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: wrapReader(reader, () => ({
         kind: "unavailable",
@@ -1251,6 +1264,7 @@ function runReviewCycleScenario(): void {
     assert.equal(unavailableEntryInvocations, 0, "an unobservable entry workspace must block before reviewer spend");
 
     const contradict = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: reader,
       artifactStore: store,
@@ -1265,6 +1279,7 @@ function runReviewCycleScenario(): void {
     assert.ok(contradict.receipt?.validation.violations.some((entry) => entry.rule === "judgment.contradiction.approvedWithFinding"));
 
     const silent = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: reader,
       artifactStore: store,
@@ -1281,6 +1296,7 @@ function runReviewCycleScenario(): void {
       writeJudgmentFile(request.outputPath, approvedJudgment(packet.packetSha256));
     });
     const mutated = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: reader,
       artifactStore: store,
@@ -1297,6 +1313,7 @@ function runReviewCycleScenario(): void {
     // judgment or a reviewer execution failure.
     let exitUnavailableInvocations = 0;
     const exitUnavailable = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: createUnavailableExitReader(reader),
       artifactStore: store,
@@ -1323,6 +1340,7 @@ function runReviewCycleScenario(): void {
 
     let maskedInvocations = 0;
     const maskedByFailure = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: createUnavailableExitReader(reader),
       artifactStore: store,
@@ -1343,6 +1361,7 @@ function runReviewCycleScenario(): void {
     // A changed HEAD with a clean tree is still a Git-visible workspace
     // change and forces the mutation override.
     const headChange = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: reader,
       artifactStore: store,
@@ -1370,6 +1389,7 @@ function runReviewCycleScenario(): void {
     assert.ok(afterReset.kind === "observed" && afterReset.clean && afterReset.head === repo.candidate);
 
     const loop = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: reader,
       artifactStore: store,
@@ -1395,6 +1415,7 @@ function runReviewCycleScenario(): void {
     ];
     for (const [index, failureReason] of executionFailures.entries()) {
       const failed = runCycle({
+        reviewerName: "stub",
         intent,
         snapshotReader: reader,
         artifactStore: store,
@@ -1421,6 +1442,7 @@ function runReviewCycleScenario(): void {
       writeJudgmentFile(request.outputPath, approvedJudgment(packet.packetSha256));
     }, failedInvocation("nonzero-exit"));
     const mutationAndFailure = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: reader,
       artifactStore: store,
@@ -1449,6 +1471,7 @@ function runReviewCycleScenario(): void {
     throwingRuntimes.push(extractionThrows);
     for (const [index, runtime] of throwingRuntimes.entries()) {
       const failed = runCycle({
+        reviewerName: "stub",
         intent,
         snapshotReader: reader,
         artifactStore: store,
@@ -1469,6 +1492,7 @@ function runReviewCycleScenario(): void {
     );
     extractionAfterProcessFailure.extractJudgment = () => { throw new Error("failure extraction also failed"); };
     const combinedFailure = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: reader,
       artifactStore: store,
@@ -1481,6 +1505,7 @@ function runReviewCycleScenario(): void {
     assert.ok(combinedFailure.receipt?.reviewerBoundary.runtime?.stderrBounded.includes("failure extraction also failed"));
 
     const noRuntime = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: reader,
       artifactStore: store,
@@ -1509,6 +1534,7 @@ function runReviewCycleScenario(): void {
     // outcome in preflight, not an exception escaping runCycle.
     const resolveAny = resolveStub(createStubRuntime(() => {}));
     const schemaMissing = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: reader,
       artifactStore: store,
@@ -1527,6 +1553,7 @@ function runReviewCycleScenario(): void {
       const emptySchemaPath = path.join(emptySchemaDir, "empty.schema.json");
       writeFileSync(emptySchemaPath, "   \n");
       const schemaEmpty = runCycle({
+        reviewerName: "stub",
         intent,
         snapshotReader: reader,
         artifactStore: store,
@@ -1542,6 +1569,7 @@ function runReviewCycleScenario(): void {
       // critic runtime must never be invoked on that path.
       let criticInvoked = false;
       const schemaUnparseable = runCycle({
+        reviewerName: "stub",
         intent,
         snapshotReader: reader,
         artifactStore: store,
@@ -1566,6 +1594,7 @@ function runReviewCycleScenario(): void {
     // prompt-unavailable: a missing critic prompt yields a BLOCKED outcome
     // in preflight, mirroring the schema-unavailable failure class.
     const promptMissing = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: reader,
       artifactStore: store,
@@ -1634,6 +1663,7 @@ function runMemoryStoreCycleScenario(): void {
 
     let invocations = 0;
     const approve = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: reader,
       artifactStore: store,
@@ -1667,6 +1697,7 @@ function runMemoryStoreCycleScenario(): void {
       }
     };
     const unpersisted = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: reader,
       artifactStore: returnedFailureStore,
@@ -1710,6 +1741,7 @@ function runMemoryStoreCycleScenario(): void {
     let thrownReceipt: ReviewReceipt | undefined;
     let thrownWriteInvocations = 0;
     const thrownFailure = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: reader,
       artifactStore: {
@@ -1740,6 +1772,7 @@ function runMemoryStoreCycleScenario(): void {
     // synthetic receipt is returned.
     let earlyBlockedWrites = 0;
     const earlyBlocked = runCycle({
+      reviewerName: "stub",
       intent,
       snapshotReader: reader,
       artifactStore: {
@@ -1765,6 +1798,7 @@ function runMemoryStoreCycleScenario(): void {
 
     let preConstructionWrites = 0;
     const preConstruction = runCycle({
+      reviewerName: "stub",
       intent: { ...intent, mission: "" },
       snapshotReader: reader,
       artifactStore: {
@@ -1810,6 +1844,7 @@ function runMemoryStoreCycleScenario(): void {
     for (const [index, entry] of readOverrides.entries()) {
       let blockedInvocations = 0;
       const blocked = runCycle({
+        reviewerName: "stub",
         intent,
         snapshotReader: reader,
         artifactStore: entry.store,
@@ -1851,28 +1886,35 @@ function runResolverScenario(): void {
     chmodSync(path.join(binDir, "codex"), 0o755);
     chmodSync(path.join(binDir, "claude"), 0o755);
 
-    const both = resolveReviewer({ pathEnv: binDir });
-    assert.ok(both.ok);
-    assert.equal(both.runtime.name, "codex", "priority order must prefer codex");
+    // Resolution is by the caller's name only: each probes exactly the named
+    // runtime, whichever others are installed and admitted.
+    for (const name of ["codex", "claude"]) {
+      const named = resolveReviewer({ name, pathEnv: binDir });
+      assert.ok(named.ok);
+      assert.equal(named.runtime.name, name);
+      assert.deepEqual(named.probes.map((probe) => probe.runtime), [name], `only ${name} is probed`);
+    }
 
     const codexOnlyPath = mkdtempSync(path.join(tmpdir(), "torture-bins2-"));
     try {
       writeFileSync(path.join(codexOnlyPath, "codex"), `${fakeCodex}\n`);
       chmodSync(path.join(codexOnlyPath, "codex"), 0o755);
-      const codexOnly = resolveReviewer({ pathEnv: codexOnlyPath });
+      const codexOnly = resolveReviewer({ name: "codex", pathEnv: codexOnlyPath });
       assert.ok(codexOnly.ok);
       assert.equal(codexOnly.runtime.name, "codex");
 
-      const preference = resolveReviewer({ preference: "claude", pathEnv: binDir });
-      assert.ok(preference.ok);
-      assert.equal(preference.runtime.name, "claude");
+      const missingSelection = resolveReviewer({ name: "claude", pathEnv: codexOnlyPath });
+      assert.ok(!missingSelection.ok, "an absent selected runtime is not replaced by an installed one");
+      assert.equal(missingSelection.problem, "no-admitted-reviewer");
+      assert.deepEqual(missingSelection.probes.map((probe) => probe.runtime), ["claude"]);
 
-      const unknownPreference = resolveReviewer({ preference: "nonexistent", pathEnv: binDir });
-      assert.ok(!unknownPreference.ok);
-      assert.equal(unknownPreference.problem, "no-admitted-reviewer");
+      const unknownName = resolveReviewer({ name: "nonexistent", pathEnv: binDir });
+      assert.ok(!unknownName.ok);
+      assert.equal(unknownName.problem, "no-admitted-reviewer");
+      assert.deepEqual(unknownName.probes.map((probe) => probe.runtime), ["nonexistent"]);
 
       const throwingProbe = resolveReviewer({
-        preference: "throwing",
+        name: "throwing",
         runtimeFactory: () => {
           const runtime = createStubRuntime(() => {});
           runtime.probe = () => { throw new Error("probe exploded"); };
@@ -1900,14 +1942,18 @@ function runResolverScenario(): void {
       writeFileSync(path.join(unauthDir, "claude"), `${fakeClaude}\n`);
       chmodSync(path.join(unauthDir, "codex"), 0o755);
       chmodSync(path.join(unauthDir, "claude"), 0o755);
-      const fallsThrough = resolveReviewer({ pathEnv: unauthDir });
-      assert.ok(fallsThrough.ok);
-      assert.equal(fallsThrough.runtime.name, "claude", "unauthenticated runtime must be skipped");
+      const noFallThrough = resolveReviewer({ name: "codex", pathEnv: unauthDir });
+      assert.ok(!noFallThrough.ok, "an unauthenticated selection is refused, not replaced by an admitted runtime");
+      assert.deepEqual(noFallThrough.probes.map((probe) => probe.runtime), ["codex"]);
+      assert.equal(noFallThrough.probes[0]?.authenticated, false);
+      const other = resolveReviewer({ name: "claude", pathEnv: unauthDir });
+      assert.ok(other.ok);
+      assert.equal(other.runtime.name, "claude");
 
-      const empty = resolveReviewer({ pathEnv: path.join(unauthDir, "empty") });
+      const empty = resolveReviewer({ name: "claude", pathEnv: path.join(unauthDir, "empty") });
       assert.ok(!empty.ok);
       assert.equal(empty.problem, "no-admitted-reviewer");
-      assert.ok(empty.probes.length >= 2);
+      assert.equal(empty.probes.length, 1);
     } finally {
       rmSync(unauthDir, { recursive: true, force: true });
     }
@@ -1923,7 +1969,7 @@ function runResolverScenario(): void {
       ].join("\n");
       writeFileSync(path.join(unauthClaudeDir, "claude"), `${unauthClaude}\n`);
       chmodSync(path.join(unauthClaudeDir, "claude"), 0o755);
-      const unauthenticated = resolveReviewer({ preference: "claude", pathEnv: unauthClaudeDir });
+      const unauthenticated = resolveReviewer({ name: "claude", pathEnv: unauthClaudeDir });
       assert.ok(!unauthenticated.ok, "Claude text saying Not logged in must not be admitted");
       assert.equal(unauthenticated.probes[0]?.authenticated, false);
       assert.equal(unauthenticated.probes[0]?.admitted, false);
@@ -1935,12 +1981,107 @@ function runResolverScenario(): void {
   }
 }
 
+// The caller selects the reviewer runtime for every live review; the
+// kernel never chooses one. A live cycle without a selection is the
+// operational failure reviewer-not-selected before anything else is
+// observed, and the CLI refuses a live run without --reviewer as a usage
+// error before reading the intent. A resolution that hands back a runtime
+// other than the selection is refused at admission. Prepare-only needs no
+// selection.
+function runReviewerSelectionScenario(): void {
+  const reader = createGitSnapshotReader();
+  const runsDir = mkdtempSync(path.join(tmpdir(), "torture-selection-"));
+  const store = createFsArtifactStore({ baseDir: runsDir });
+  const repo = buildScenarioRepo();
+  try {
+    const intent = scenarioIntent(repo);
+    let resolutions = 0;
+    let invokes = 0;
+    const runtime = createStubRuntime(() => { invokes += 1; });
+    const counting = (): { ok: true; runtime: ReviewerRuntimePort; probes: RuntimeProbe[] } => {
+      resolutions += 1;
+      return { ok: true, runtime, probes: [runtime.probe()] };
+    };
+    for (const reviewerName of [undefined, ""]) {
+      const unselected = runCycle({ intent, reviewerName, snapshotReader: reader, artifactStore: store, resolveRuntime: counting });
+      assert.equal(unselected.route, null);
+      assert.equal(unselected.problem, "reviewer-not-selected", JSON.stringify(unselected));
+      assert.equal(unselected.exitCode, 21);
+      assert.equal(unselected.reviewerInvocation, "not-invoked");
+      assert.equal(unselected.prepared, false);
+      assert.equal(unselected.packetPath, undefined);
+      assert.ok(typeof unselected.detail === "string" && unselected.detail.length > 0);
+    }
+    assert.equal(resolutions, 0, "no reviewer is resolved without a selection");
+    assert.equal(invokes, 0);
+    assert.deepEqual(readdirSync(runsDir), [], "nothing is written without a selection");
+
+    const prepared = runCycle({ intent, prepareOnly: true, snapshotReader: reader, artifactStore: store, resolveRuntime: counting });
+    assert.equal(prepared.prepared, true, JSON.stringify(prepared));
+    assert.equal(resolutions, 0, "prepare-only needs no selection");
+
+    const substituted = runCycle({ intent, reviewerName: "claude", snapshotReader: reader, artifactStore: store, resolveRuntime: counting });
+    assert.equal(substituted.route, "BLOCKED");
+    assert.equal(substituted.routeReason, "no-admitted-reviewer");
+    assert.equal(substituted.reviewerInvocation, "not-invoked");
+    assert.equal(substituted.packetPath, undefined, "the mismatch is refused in preflight");
+    assert.ok(substituted.violations?.some((entry) => entry.rule === "runtime.admission" && entry.detail.includes("claude") && entry.detail.includes("stub")), JSON.stringify(substituted.violations));
+    assert.equal(invokes, 0, "a runtime other than the selection is never invoked");
+  } finally {
+    rmSync(repo.dir, { recursive: true, force: true });
+    rmSync(runsDir, { recursive: true, force: true });
+  }
+
+  const cli = path.join(root, "src", "cli.ts");
+  const missingIntent = path.join(tmpdir(), "torture-no-such-intent.json");
+  for (const flags of [[], ["--reviewer"], ["--reviewer", ""]]) {
+    const refused = spawnSync(process.execPath, [cli, "run", "--intent", missingIntent, ...flags], { cwd: root, encoding: "utf8" });
+    assert.equal(refused.status, 64, `live run ${JSON.stringify(flags)} without a selection is a usage error before the intent is read: ${refused.stdout}`);
+    assert.equal(refused.stdout, "");
+    assert.match(refused.stderr.split("\n")[0] ?? "", /--reviewer/, `the first stderr line names the missing --reviewer: ${refused.stderr}`);
+  }
+  const prepareOnly = spawnSync(process.execPath, [cli, "run", "--intent", missingIntent, "--prepare-only"], { cwd: root, encoding: "utf8" });
+  assert.equal(prepareOnly.status, 21, "prepare-only needs no --reviewer and reaches the intent");
+  assert.equal((JSON.parse(prepareOnly.stdout) as { problem: string }).problem, "file-unreadable");
+  const selected = spawnSync(process.execPath, [cli, "run", "--intent", missingIntent, "--reviewer", "claude"], { cwd: root, encoding: "utf8" });
+  assert.equal(selected.status, 21, "a live run with a named reviewer reaches the intent");
+  assert.equal((JSON.parse(selected.stdout) as { problem: string }).problem, "file-unreadable");
+
+  // --reviewer and --prepare-only are mutually exclusive, and --reviewer
+  // needs a runtime name: a missing, empty or option-like value is refused,
+  // with or without --prepare-only. Each is a usage error before the intent
+  // is read (the intent file does not exist, so reading it would exit 21)
+  // and before anything is written.
+  const exclusiveOut = mkdtempSync(path.join(tmpdir(), "torture-exclusive-"));
+  try {
+    const runsOut = path.join(exclusiveOut, "runs");
+    const refusals: Array<[string[], RegExp]> = [
+      [["--prepare-only", "--reviewer", "claude"], /--reviewer.*--prepare-only|--prepare-only.*--reviewer/],
+      [["--reviewer", "codex", "--prepare-only"], /--reviewer.*--prepare-only|--prepare-only.*--reviewer/],
+      [["--prepare-only", "--reviewer"], /--reviewer/],
+      [["--prepare-only", "--reviewer", ""], /--reviewer/],
+      [["--reviewer", "--prepare-only"], /--reviewer/],
+      [["--prepare-only", "--reviewer", "--out", runsOut], /--reviewer/],
+      [["--reviewer", "-x"], /--reviewer/]
+    ];
+    for (const [flags, firstLine] of refusals) {
+      const refused = spawnSync(process.execPath, [cli, "run", "--intent", missingIntent, "--out", runsOut, ...flags], { cwd: root, encoding: "utf8" });
+      assert.equal(refused.status, 64, `run ${JSON.stringify(flags)} is a usage error before the intent is read: ${refused.stdout}${refused.stderr}`);
+      assert.equal(refused.stdout, "", `run ${JSON.stringify(flags)} prints no run result`);
+      assert.match(refused.stderr.split("\n")[0] ?? "", firstLine, `run ${JSON.stringify(flags)}: the first stderr line names the problem: ${refused.stderr}`);
+      assert.equal(existsSync(runsOut), false, `run ${JSON.stringify(flags)} writes nothing`);
+    }
+  } finally {
+    rmSync(exclusiveOut, { recursive: true, force: true });
+  }
+}
+
 function runReviewerTimeoutInputScenario(): void {
   assert.equal(resolveReviewerTimeoutMs({}), 1800000);
   assert.equal(resolveReviewerTimeoutMs({ TORTURE_REVIEWER_TIMEOUT_MS: "1500" }), 1500);
   for (const raw of ["0", "-1", "1ms", "1.5", "1e3", " 1", "9007199254740992"]) {
     assert.equal(resolveReviewerTimeoutMs({ TORTURE_REVIEWER_TIMEOUT_MS: raw }), null, `env timeout ${raw}`);
-    const cli = spawnSync(process.execPath, [path.join(root, "src", "cli.ts"), "run", "--intent", "unused.json", "--reviewer-timeout-ms", raw], {
+    const cli = spawnSync(process.execPath, [path.join(root, "src", "cli.ts"), "run", "--intent", "unused.json", "--reviewer", "no-such-reviewer", "--reviewer-timeout-ms", raw], {
       cwd: root,
       encoding: "utf8"
     });
@@ -1964,6 +2105,7 @@ function runVerifyScenario(): void {
   });
   try {
     const approved = runCycle({
+      reviewerName: "stub",
       intent: scenarioIntent(repo),
       snapshotReader: reader,
       artifactStore: store,
@@ -2109,6 +2251,7 @@ function runVerifyScenario(): void {
     expectRule(v13InvalidUnavailableReason, packet, "verify.mutationCheck.reason");
 
     const noRuntime = runCycle({
+      reviewerName: "stub",
       intent: scenarioIntent(repo),
       snapshotReader: reader,
       artifactStore: store,
@@ -2139,6 +2282,7 @@ function runVerifyScenario(): void {
     assert.equal(skippedVerification.verified, true, JSON.stringify(skippedVerification.violations));
 
     const attempted = runCycle({
+      reviewerName: "stub",
       intent: scenarioIntent(repo),
       snapshotReader: reader,
       artifactStore: store,
@@ -2264,6 +2408,7 @@ const handlers: Record<string, (fixture?: any) => void> = {
   "verify-scenario": () => runVerifyScenario(),
   "receipt-compat": () => runReceiptCompatScenario(),
   "resolver-scenario": () => runResolverScenario(),
+  "reviewer-selection": () => runReviewerSelectionScenario(),
   "reviewer-timeout-input": () => runReviewerTimeoutInputScenario()
 };
 

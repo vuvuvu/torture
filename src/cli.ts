@@ -12,13 +12,15 @@ const USAGE = `torture: one bounded review cycle - explicit evidence, one fresh 
 
 usage:
   torture prepare-subject --source <repo> --base <commit> (--candidate <commit> | --current) [--temp-parent <dir>]
-  torture run --intent <intent.json> [options]
+  torture run --intent <intent.json> (--reviewer <name> | --prepare-only) [options]
   torture verify --receipt <receipt.json> [--packet <packet.json>]
   torture handoff --scope <disposition> [--preparation <file>] [--run-result <file>] [--packet <file>] [--receipt <file>]
   torture cleanup-subject --preparation <file>
 
 run options:
-  --reviewer <name>       reviewer runtime to use (codex, claude); default: auto-resolve
+  --reviewer <name>       reviewer runtime to invoke (codex, claude); required for
+                          a live review. TORTURE never chooses one; a caller or
+                          skill may discover one and must pass it here.
   --prepare-only          stop after writing packet.json; no kernel critic call
   --out <dir>             base directory for run artifacts
                           (default: $TORTURE_HOME/runs, else ~/.torture/runs)
@@ -82,7 +84,14 @@ interface RunFlags {
   reviewerTimeoutMs?: number;
 }
 
-function parseFlags(args: string[]): RunFlags | null {
+// Reviewer-selection usage errors are named on their own line; the full
+// usage follows. --reviewer and --prepare-only are mutually exclusive, and
+// --reviewer takes a runtime name, never a missing, empty or option value.
+const MISSING_REVIEWER = "torture run: a live review needs --reviewer <name> (codex or claude); TORTURE does not choose one. Use --prepare-only to build the packet without a review.";
+const INVALID_REVIEWER = "torture run: --reviewer needs a runtime name (codex or claude), not a missing, empty or option value.";
+const REVIEWER_WITH_PREPARE_ONLY = "torture run: --reviewer and --prepare-only cannot be combined; --prepare-only builds the packet and invokes no reviewer.";
+
+function parseFlags(args: string[]): RunFlags | string | null {
   const flags: RunFlags = { prepareOnly: false };
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
@@ -92,10 +101,13 @@ function parseFlags(args: string[]): RunFlags | null {
         flags.intent = args[index + 1];
         index += 1;
         break;
-      case "--reviewer":
-        flags.reviewer = args[index + 1];
+      case "--reviewer": {
+        const value = args[index + 1];
+        if (value === undefined || value.length === 0 || value.startsWith("-")) return INVALID_REVIEWER;
+        flags.reviewer = value;
         index += 1;
         break;
+      }
       case "--prepare-only":
         flags.prepareOnly = true;
         break;
@@ -123,7 +135,11 @@ function parseFlags(args: string[]): RunFlags | null {
         return null;
     }
   }
-  return flags.intent === undefined ? null : flags;
+  if (flags.intent === undefined) return null;
+  if (flags.prepareOnly && flags.reviewer !== undefined) return REVIEWER_WITH_PREPARE_ONLY;
+  // A live review runs only the reviewer runtime the caller names.
+  if (!flags.prepareOnly && flags.reviewer === undefined) return MISSING_REVIEWER;
+  return flags;
 }
 
 function printJson(value: unknown): void {
@@ -166,7 +182,8 @@ if (command === "prepare-subject") {
   }
 } else if (command === "run") {
   const flags = parseFlags(rest);
-  if (flags === null) {
+  if (flags === null || typeof flags === "string") {
+    if (flags !== null) console.error(`${flags}\n`);
     console.error(USAGE);
     process.exitCode = 64;
   } else {
