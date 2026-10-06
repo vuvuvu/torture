@@ -87,13 +87,15 @@ When storage succeeds, the refusal itself is recorded evidence.
 **Source:** `src/cli.ts` (usage text, flag parsing, and command dispatch)
 
 **In:** `process.argv` — a `run` command, a path to an intent file,
-`--reviewer` (required unless `--prepare-only`), and optional flags
-(`--prepare-only`, `--out`, byte budget, critic timeout).
+either `--reviewer <name>` or `--prepare-only` (exactly one), and optional
+flags (`--out`, byte budget, critic timeout).
 
 **Computed:** unknown flags, missing required flag values, a live run
-without a reviewer selection, and invalid reviewer-timeout values cause
+without a reviewer selection, `--reviewer` combined with `--prepare-only`,
+a missing, empty or option-like `--reviewer` value, and invalid
+reviewer-timeout values cause
 usage to be printed and exit 64; a missing reviewer selection is named
-on its own line before the usage. Numeric options
+on its own line before the usage, as are the other `--reviewer` errors. Numeric options
 should be supplied as plain positive decimal integers; callers should not rely
 on permissive parsing details. The intent file is read and parsed as JSON; an
 unreadable or unparseable intent prints a `BLOCKED`-shaped summary and exits 21
