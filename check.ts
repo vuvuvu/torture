@@ -2043,6 +2043,37 @@ function runReviewerSelectionScenario(): void {
   const prepareOnly = spawnSync(process.execPath, [cli, "run", "--intent", missingIntent, "--prepare-only"], { cwd: root, encoding: "utf8" });
   assert.equal(prepareOnly.status, 21, "prepare-only needs no --reviewer and reaches the intent");
   assert.equal((JSON.parse(prepareOnly.stdout) as { problem: string }).problem, "file-unreadable");
+  const selected = spawnSync(process.execPath, [cli, "run", "--intent", missingIntent, "--reviewer", "claude"], { cwd: root, encoding: "utf8" });
+  assert.equal(selected.status, 21, "a live run with a named reviewer reaches the intent");
+  assert.equal((JSON.parse(selected.stdout) as { problem: string }).problem, "file-unreadable");
+
+  // --reviewer and --prepare-only are mutually exclusive, and --reviewer
+  // needs a runtime name: a missing, empty or option-like value is refused,
+  // with or without --prepare-only. Each is a usage error before the intent
+  // is read (the intent file does not exist, so reading it would exit 21)
+  // and before anything is written.
+  const exclusiveOut = mkdtempSync(path.join(tmpdir(), "torture-exclusive-"));
+  try {
+    const runsOut = path.join(exclusiveOut, "runs");
+    const refusals: Array<[string[], RegExp]> = [
+      [["--prepare-only", "--reviewer", "claude"], /--reviewer.*--prepare-only|--prepare-only.*--reviewer/],
+      [["--reviewer", "codex", "--prepare-only"], /--reviewer.*--prepare-only|--prepare-only.*--reviewer/],
+      [["--prepare-only", "--reviewer"], /--reviewer/],
+      [["--prepare-only", "--reviewer", ""], /--reviewer/],
+      [["--reviewer", "--prepare-only"], /--reviewer/],
+      [["--prepare-only", "--reviewer", "--out", runsOut], /--reviewer/],
+      [["--reviewer", "-x"], /--reviewer/]
+    ];
+    for (const [flags, firstLine] of refusals) {
+      const refused = spawnSync(process.execPath, [cli, "run", "--intent", missingIntent, "--out", runsOut, ...flags], { cwd: root, encoding: "utf8" });
+      assert.equal(refused.status, 64, `run ${JSON.stringify(flags)} is a usage error before the intent is read: ${refused.stdout}${refused.stderr}`);
+      assert.equal(refused.stdout, "", `run ${JSON.stringify(flags)} prints no run result`);
+      assert.match(refused.stderr.split("\n")[0] ?? "", firstLine, `run ${JSON.stringify(flags)}: the first stderr line names the problem: ${refused.stderr}`);
+      assert.equal(existsSync(runsOut), false, `run ${JSON.stringify(flags)} writes nothing`);
+    }
+  } finally {
+    rmSync(exclusiveOut, { recursive: true, force: true });
+  }
 }
 
 function runReviewerTimeoutInputScenario(): void {
