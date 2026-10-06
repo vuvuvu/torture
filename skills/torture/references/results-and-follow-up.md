@@ -33,4 +33,19 @@ Verification confirms supported artifact invariants, not semantic correctness or
 
 Report which source state was requested, the original base, the exact candidate ID, whether that candidate is a temporary review commit, and that it was created only in the review repository. Report any material omissions and the declared check outcomes. For a committed historical candidate, make clear that current dirty source files were outside the review.
 
+## Summary for the human
+
+Write the summary by reading fields from the doctor result, the handoff output and the saved preparation result. Never re-derive a route, a lifecycle state or a verification state. If the lifecycle is `incomplete` or `unverified`, say so first.
+
+- **Route or operational failure:** `review.route` and `routeReason`, or the run's `problem` when there was no review.
+- **Claim tested:** the mission and criteria from the intent, and the worker claims as narrowed at the scope gate.
+- **Findings or blocker:** `review.findings` or `review.blocker`.
+- **Checks:** each declared check and its outcome.
+- **Evidence scope:** the base, the exact candidate, whether it is a temporary review commit, and every omission.
+- **Reviewer runtime:** `provenance.reviewer.runtime` and `version`, and who chose it: the human, or you because it was the only installed reviewer runtime.
+- **Invocation:** `invocation.state`.
+- **Verification and receipt:** `verification.state` and the receipt path.
+- **Authority:** the route is review information and grants no authority to repair, re-review, merge or deploy.
+- **Source:** "TORTURE reviewed a disposable copy and has no write path to the source; this report did not re-check the source." Never say the source was verified untouched unless a check in this review observed it.
+
 Repair, source commits, another critic call, merge, and deployment require authority from the surrounding task. A changed candidate needs fresh intent and a fresh review; the old receipt does not transfer.
