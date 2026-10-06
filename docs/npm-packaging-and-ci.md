@@ -227,6 +227,11 @@ Package versions describe npm releases. Changing a package version does not by
 itself change kernel governance. Versions should reflect the actual release
 contents and the project's chosen versioning policy.
 
+Development builds before a release carry a prerelease version (for
+0.2.0, `0.2.0-rc.N`). They are committed but never published: the publish
+workflow accepts only stable tags. Receipts produced by such a build record
+its prerelease version.
+
 Do not infer new compatibility promises from the existence of an older npm
 version. Receipt and schema compatibility remain governed separately.
 
