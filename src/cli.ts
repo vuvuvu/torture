@@ -3,6 +3,7 @@ import path from "node:path";
 import { readJsonFile } from "./adapters/fs-artifact-store.ts";
 import { buildRunCommandOutput } from "./cli-output.ts";
 import { CLEANUP_SUBJECT_USAGE, cleanupSubject, parseCleanupSubjectArgs } from "./cleanup-subject.ts";
+import { DOCTOR_USAGE, parseDoctorArgs, runDoctor } from "./doctor.ts";
 import { assembleHandoff, HANDOFF_USAGE, handoffInputFromArgs, parseHandoffArgs } from "./handoff.ts";
 import { parsePrepareSubjectArgs, prepareSubject, PREPARE_SUBJECT_USAGE } from "./prepare-subject.ts";
 import { operationalFailure, readKernelVersion, runCycle } from "./run.ts";
@@ -11,6 +12,7 @@ import { verifyReceipt } from "./verify.ts";
 const USAGE = `torture: one bounded review cycle - explicit evidence, one fresh non-editing critic, one decision receipt
 
 usage:
+  torture doctor [--reviewer <name>] [--expect-version <version>]
   torture prepare-subject --source <repo> --base <commit> (--candidate <commit> | --current) [--temp-parent <dir>]
   torture run --intent <intent.json> (--reviewer <name> | --prepare-only) [options]
   torture verify --receipt <receipt.json> [--packet <packet.json>]
@@ -51,6 +53,13 @@ cause in problem and exits 21. An unexpected internal error reports
 problem internal-error and exits 1. reviewerInvocation reports not-invoked,
 invoked or indeterminate on every run result.
 The verify exit code is 0 when the receipt re-derives, 21 when it does not.
+
+doctor is an optional, read-only readiness report: the installed version,
+Node, Git, the default artifact root and temporary parent, and which
+reviewer runtimes are installed and admitted. It selects no reviewer
+runtime, invokes no critic and writes nothing; a live run still needs
+--reviewer. Exit 0 ready, 21 not ready, 64 usage, 1 internal error. See
+torture doctor --help.
 
 prepare-subject creates the disposable review repository a run reviews, outside
 the source and without changing it, and prints its identity, paths, Git
@@ -165,7 +174,23 @@ function parseVerifyFlags(args: string[]): { receipt: string; packet?: string } 
 
 const [command, ...rest] = process.argv.slice(2);
 
-if (command === "prepare-subject") {
+if (command === "doctor") {
+  if (rest.length === 1 && (rest[0] === "--help" || rest[0] === "help")) {
+    console.log(DOCTOR_USAGE);
+    process.exitCode = 0;
+  } else {
+    const parsed = parseDoctorArgs(rest);
+    if (!parsed.ok) {
+      if (parsed.message !== undefined) console.error(`${parsed.message}\n`);
+      console.error(DOCTOR_USAGE);
+      process.exitCode = 64;
+    } else {
+      const outcome = runDoctor(parsed.args);
+      printJson(outcome.result);
+      process.exitCode = outcome.exitCode;
+    }
+  }
+} else if (command === "prepare-subject") {
   if (rest.length === 1 && (rest[0] === "--help" || rest[0] === "help")) {
     console.log(PREPARE_SUBJECT_USAGE);
     process.exitCode = 0;

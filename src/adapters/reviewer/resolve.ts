@@ -7,12 +7,23 @@ export type RuntimeResolution =
   | { ok: true; runtime: ReviewerRuntimePort; probes: RuntimeProbe[] }
   | { ok: false; problem: "no-admitted-reviewer"; probes: RuntimeProbe[] };
 
-// Adding an agent is an adapter plus one entry here, never a core change.
+// The bundled reviewer runtimes, by name. Adding an agent is an adapter plus
+// one entry here, never a core change.
+const BUNDLED_RUNTIMES: Readonly<Record<string, (options: { pathEnv?: string }) => ReviewerRuntimePort>> = {
+  claude: createClaudeRuntime,
+  codex: createCodexRuntime
+};
+
+// The names a caller may select, sorted by name. This is a set, not a
+// preference order: nothing iterates it to choose a runtime. Readiness
+// inspection lists every entry for the caller's own discovery.
+export const BUNDLED_REVIEWER_RUNTIMES: readonly string[] = Object.freeze(Object.keys(BUNDLED_RUNTIMES).sort());
+
 export function createRuntimeFactory(pathEnv?: string): (name: string) => ReviewerRuntimePort {
   return (name: string) => {
-    if (name === "codex") return createCodexRuntime({ pathEnv });
-    if (name === "claude") return createClaudeRuntime({ pathEnv });
-    throw new Error(`unknown reviewer runtime: ${name}`);
+    const create = Object.hasOwn(BUNDLED_RUNTIMES, name) ? BUNDLED_RUNTIMES[name] : undefined;
+    if (create === undefined) throw new Error(`unknown reviewer runtime: ${name}`);
+    return create({ pathEnv });
   };
 }
 
