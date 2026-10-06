@@ -84,7 +84,11 @@ interface RunFlags {
   reviewerTimeoutMs?: number;
 }
 
-function parseFlags(args: string[]): RunFlags | null {
+// A missing reviewer selection is the one run usage error worth naming on
+// its own: the full usage follows it.
+const MISSING_REVIEWER = "torture run: a live review needs --reviewer <name> (codex or claude); TORTURE does not choose one. Use --prepare-only to build the packet without a review.";
+
+function parseFlags(args: string[]): RunFlags | typeof MISSING_REVIEWER | null {
   const flags: RunFlags = { prepareOnly: false };
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
@@ -127,7 +131,7 @@ function parseFlags(args: string[]): RunFlags | null {
   }
   if (flags.intent === undefined) return null;
   // A live review runs only the reviewer runtime the caller names.
-  if (!flags.prepareOnly && (flags.reviewer === undefined || flags.reviewer.length === 0)) return null;
+  if (!flags.prepareOnly && (flags.reviewer === undefined || flags.reviewer.length === 0)) return MISSING_REVIEWER;
   return flags;
 }
 
@@ -171,7 +175,8 @@ if (command === "prepare-subject") {
   }
 } else if (command === "run") {
   const flags = parseFlags(rest);
-  if (flags === null) {
+  if (flags === null || typeof flags === "string") {
+    if (flags !== null) console.error(`${flags}\n`);
     console.error(USAGE);
     process.exitCode = 64;
   } else {
