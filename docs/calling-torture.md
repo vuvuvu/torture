@@ -1,6 +1,20 @@
 # Low-level CLI and kernel integration contract
 
-This page is for harness authors and programmatic callers. The bundled [TORTURE skill](../skills/torture/SKILL.md) is the normal human-facing workflow. The CLI prepares the review subject (`prepare-subject`), runs one bounded review cycle (`run`), verifies its artifacts (`verify`) and assembles the lifecycle handoff (`handoff`); it does not decide what happens afterward.
+This page is for harness authors and programmatic callers. The bundled [TORTURE skill](../skills/torture/SKILL.md) is the normal human-facing workflow. The CLI reports readiness (`doctor`), prepares the review subject (`prepare-subject`), runs one bounded review cycle (`run`), verifies its artifacts (`verify`) and assembles the lifecycle handoff (`handoff`); it does not decide what happens afterward.
+
+## Readiness (optional)
+
+```sh
+torture doctor [--reviewer <name>] [--expect-version <version>]
+```
+
+`doctor` reports whether the environment it runs in can run a review: the installed version (`tortureVersion`, the same value `torture --version` prints), Node against the package's `engines`, Git 2.42 or newer, the default artifact root and the temporary parent, and the reviewer runtimes. It is optional and not a lifecycle stage. It reads no intent or repository, writes nothing, derives no route and invokes no critic; it runs only the reviewer CLIs' probe commands (`--version`, and `auth status` or `login status`) and `git --version`, whose own behaviour is theirs.
+
+Without `--reviewer` it probes every bundled reviewer runtime; with `--reviewer` it probes only that one and never substitutes another. `reviewerRuntimes` carries each probe verbatim, `installedReviewerRuntimes` lists the runtimes whose binary was found and `admittedReviewerRuntimes` those the probe admitted, all sorted by name. Installed implies nothing about authentication or admission. Doctor selects no runtime: a live `run` still needs `--reviewer`, and admits that runtime again.
+
+`--expect-version` compares exactly with the installed version and reports `expectedVersion.matches`. What a mismatch means is your decision; nothing requires you to declare or match a version. The bundled skill passes its own version and stops on a mismatch.
+
+The result is ready (exit `0`) when `problems` is empty. Each problem has a stable code and a `detail`: `node-unsupported`, `git-unavailable`, `git-unsupported`, `artifact-root-invalid`, `temp-parent-invalid`, `version-mismatch`, `no-admitted-reviewer` (no `--reviewer`, and no runtime is admitted) and `selected-reviewer-not-admitted`. Not ready exits `21`. Unknown authentication is a warning, never a problem. `--reviewer` or `--expect-version` with a missing, empty or option-like value, a malformed version, a repeated flag or an unknown flag exits `64` before any probe; a well-formed but unknown runtime name is probed and reported not admitted, as `run` reports it. `limits` states what the result does not show, including that reviewer invocation features are not preflighted. Location checks are indicative. The output describes this environment at this moment and holds local paths; it is a command result, not a durable artifact.
 
 ## Prepared review repository
 
@@ -66,7 +80,7 @@ The result is structured JSON on stdout. Preparation is not a review: it derives
 torture run --intent /absolute/path/to/intent.json --reviewer claude
 ```
 
-A live review needs `--reviewer codex` or `--reviewer claude`. The caller chooses the reviewer runtime; TORTURE never discovers or picks one, and never falls back to another runtime when the selected one is not admitted (that stops the run with route `BLOCKED`, `no-admitted-reviewer`, before any check runs). A caller or skill may look for installed reviewers for convenience, but must pass its choice here. Without `--reviewer`, `run` is a usage error unless `--prepare-only` is given. `--reviewer` and `--prepare-only` are mutually exclusive, and a missing, empty or option-like `--reviewer` value is a usage error too; each is refused before the intent is read. `--prepare-only` builds a packet and runs declared checks without resolving a reviewer or calling a critic; it is not approval. The CLI returns structured JSON, including the route and artifact paths. `APPROVED`, `LOOP`, `BLOCKED`, and `ESCALATE` are review routes, never workflow commands.
+A live review needs `--reviewer codex` or `--reviewer claude`. The caller chooses the reviewer runtime; `run` never discovers or picks one, and never falls back to another runtime when the selected one is not admitted (that stops the run with route `BLOCKED`, `no-admitted-reviewer`, before any check runs). A caller or skill may look for installed reviewers for convenience, but must pass its choice here. Without `--reviewer`, `run` is a usage error unless `--prepare-only` is given. `--reviewer` and `--prepare-only` are mutually exclusive, and a missing, empty or option-like `--reviewer` value is a usage error too; each is refused before the intent is read. `--prepare-only` builds a packet and runs declared checks without resolving a reviewer or calling a critic; it is not approval. The CLI returns structured JSON, including the route and artifact paths. `APPROVED`, `LOOP`, `BLOCKED`, and `ESCALATE` are review routes, never workflow commands.
 
 ### Where artifacts go
 

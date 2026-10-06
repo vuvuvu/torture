@@ -105,11 +105,13 @@ must remain honest unless a stronger boundary is demonstrated.
 This avoids coupling the kernel to model availability and prevents a CLI flag
 contract from being advertised as operating-system isolation.
 
-The caller selects the reviewer runtime for every live review. TORTURE does
-not discover, prefer or substitute one: it probes only the runtime named,
-refuses it when it is not admitted, and invokes only that runtime. A caller
-layer such as the bundled skill may discover what is installed, and then
-passes its choice explicitly.
+The caller selects the reviewer runtime for every live review. A live
+review does not discover, prefer, choose or substitute one: it probes only
+the runtime named, refuses it when it is not admitted, and invokes only that
+runtime. A caller layer such as the bundled skill may discover what is
+installed, for example with the read-only `torture doctor`, which reports
+every bundled runtime and selects none, and then passes its choice
+explicitly.
 
 Enforced by:
 

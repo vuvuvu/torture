@@ -41,8 +41,17 @@
 // cleanup, and that consuming a failed review never invokes another
 // critic. They add no behaviour; they prove the stages compose. The V
 // cases cover the reviewer-authority boundary: the caller selects the
-// reviewer runtime for every live review, TORTURE never discovers or
-// chooses one, and it admits and invokes only the runtime selected.
+// reviewer runtime for every live review, a live review cycle never
+// discovers, prefers, chooses or substitutes one, and it admits and invokes
+// only the runtime selected. The U cases cover optional readiness
+// inspection (`torture doctor`): it never substitutes a reviewer runtime
+// for the one named, never reports a differing expected version as ready,
+// creates or changes nothing TORTURE owns and invokes no critic, and its
+// result grants a later review no reviewer authority. F4 covers an
+// incompatible reviewer CLI: invocation features are not preflighted, so
+// such a CLI fails at invocation, never yields approval and is never
+// invoked a second time. Doctor's problem codes, exit statuses and output
+// shapes are pinned in tests/doctor.ts, not here.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -207,6 +216,20 @@ interface PrepareModule {
 }
 const prepareModuleUrl = new URL("../src/prepare-subject.ts", import.meta.url).href;
 const prepareModule = (await import(prepareModuleUrl).catch(() => null)) as PrepareModule | null;
+
+// The readiness module is loaded the same way, for the U cases.
+interface ReadinessResult {
+  ready: boolean;
+  expectedVersion: { value: string; matches: boolean } | null;
+  reviewerRuntimes: Array<{ runtime: string }>;
+  installedReviewerRuntimes: string[];
+  admittedReviewerRuntimes: string[];
+}
+interface DoctorModule {
+  runDoctor(args: { reviewer?: string; expectVersion?: string }, dependencies?: { env?: NodeJS.ProcessEnv; readHome?: () => string; nodeVersion?: string; tempParent?: string }): { exitCode: number; result: ReadinessResult };
+}
+const doctorModuleUrl = new URL("../src/doctor.ts", import.meta.url).href;
+const doctorModule = (await import(doctorModuleUrl).catch(() => null)) as DoctorModule | null;
 
 // Preparation results are not run results, so they stay out of the
 // reviewerInvocation sweep.
@@ -1401,6 +1424,112 @@ const cases: Record<string, () => void> = {
     assert.equal(mismatch.reviewerInvocation, "not-invoked");
     assert.notEqual(mismatch.route, "APPROVED");
     assertBeforeChecks(mismatch, substituted, "V2 substituted runtime");
+  },
+
+  // U5, readiness: doctor never substitutes a reviewer runtime for the one
+  // the caller named (the readiness counterpart of V2). With the named
+  // runtime unadmitted and another admitted, the result is not ready, only
+  // the named runtime is probed, and no other runtime is reported. The
+  // problem code is doctor's own contract (tests/doctor.ts).
+  "U5 doctor never substitutes a reviewer runtime for the one named": () => {
+    assert.ok(doctorModule !== null, "src/doctor.ts must export runDoctor");
+    const bins = readinessBin("u5", { claude: "logged-out", codex: "ok" });
+    const { result } = doctorModule.runDoctor({ reviewer: "claude" }, readinessDependencies(bins.dir));
+    assert.equal(result.ready, false, "an unadmitted named runtime is never ready");
+    assert.deepEqual(result.reviewerRuntimes.map((probe) => probe.runtime), ["claude"], "only the named runtime is reported");
+    assert.ok(!result.admittedReviewerRuntimes.includes("codex") && !result.installedReviewerRuntimes.includes("codex"), "no other runtime is offered in its place");
+    assert.ok(bins.logged().length > 0 && bins.logged().every((line) => line.startsWith("claude ")), `only the named runtime is probed: ${bins.logged().join(" | ")}`);
+  },
+
+  // U6, readiness sentence 2: expected-version enforcement is caller-owned,
+  // and a declared expected version that differs from the installed one is
+  // never reported ready. Comparison is exact. The problem code and exit
+  // status are doctor's own contract.
+  "U6 a declared expected version that differs is never reported ready": () => {
+    assert.ok(doctorModule !== null, "src/doctor.ts must export runDoctor");
+    const bins = readinessBin("u6", { claude: "ok" });
+    for (const expected of ["0.1.3", "99.0.0", `${packageVersion}+other`]) {
+      const { result } = doctorModule.runDoctor({ expectVersion: expected }, readinessDependencies(bins.dir));
+      assert.equal(result.ready, false, `${expected}: a mismatch is never ready`);
+      assert.deepEqual(result.expectedVersion, { value: expected, matches: false }, expected);
+    }
+    const { result } = doctorModule.runDoctor({ expectVersion: packageVersion }, readinessDependencies(bins.dir));
+    assert.deepEqual(result.expectedVersion, { value: packageVersion, matches: true });
+  },
+
+  // U9, readiness contract: doctor creates or changes nothing TORTURE owns
+  // (the artifact root, any run directory, the temp parent, the home and
+  // the working directory) and invokes no critic, on ready and not-ready
+  // results alike. The fake reviewers write only to a log outside every
+  // watched tree, so any change would be TORTURE's own. This makes no
+  // claim about real reviewer CLIs' own behaviour.
+  "U9 doctor has no TORTURE-owned side effects and invokes no critic": () => {
+    const bins = readinessBin("u9", { claude: "ok", codex: "unknown-auth" });
+    const empty = readinessBin("u9-empty", {});
+    const homeDir = mkdtempSync(path.join(work, "u9-home-"));
+    const tempDir = mkdtempSync(path.join(work, "u9-temp-"));
+    const cwd = mkdtempSync(path.join(work, "u9-cwd-"));
+    const watched = [homeDir, tempDir, cwd];
+    const before = watched.map((dir) => snapshot(dir));
+    for (const [label, pathDir, args] of [
+      ["no flags", bins.dir, []],
+      ["named", bins.dir, ["--reviewer", "claude", "--expect-version", packageVersion]],
+      ["mismatch", bins.dir, ["--expect-version", "0.0.1"]],
+      ["not ready", empty.dir, []],
+      ["configured root", bins.dir, ["--reviewer", "codex"]]
+    ] as const) {
+      const env: NodeJS.ProcessEnv = { ...envWith({ HOME: homeDir, TMPDIR: tempDir }), PATH: pathDir };
+      if (label === "configured root") env.TORTURE_HOME = path.join(homeDir, "configured");
+      const ran = spawnSync(process.execPath, [cli, "doctor", ...args], { cwd, encoding: "utf8", env });
+      assert.ok(ran.status === 0 || ran.status === 21, `U9 ${label}: doctor reports: ${ran.stdout}${ran.stderr}`);
+      assert.deepEqual(watched.map((dir) => snapshot(dir)), before, `U9 ${label}: nothing TORTURE owns was created or changed`);
+    }
+    for (const line of [...bins.logged(), ...empty.logged()]) {
+      assert.match(line, /^(claude (--version|auth status)|codex (--version|login status))$/, `U9: only probe commands ran, never a review invocation: ${line}`);
+    }
+  },
+
+  // U14, readiness sentence 4: a readiness inspection selects no reviewer
+  // runtime and grants a later review no authority. After a ready result
+  // with exactly one admitted runtime, a live run without a selection is
+  // still refused before anything runs, and a run selecting another
+  // runtime is refused rather than given the admitted one.
+  "U14 a readiness result grants a later review no reviewer authority": () => {
+    assert.ok(doctorModule !== null, "src/doctor.ts must export runDoctor");
+    const bins = readinessBin("u14", { claude: "ok" });
+    const { result } = doctorModule.runDoctor({}, readinessDependencies(bins.dir));
+    assert.equal(result.ready, true, "precondition: a ready result with one admitted runtime");
+    assert.deepEqual(result.admittedReviewerRuntimes, ["claude"]);
+    const probedByDoctor = bins.logged().length;
+    const env = { ...envWith({}), PATH: `${bins.dir}${path.delimiter}${process.env.PATH ?? ""}` };
+    const unselected = marked("u14-unselected");
+    const refused = spawnSync(process.execPath, [cli, "run", "--intent", writeIntentFile(unselected.intent), "--out", path.join(work, "runs-u14")], { cwd: work, encoding: "utf8", env });
+    assert.notEqual(refused.status, 0, "a live run without a selection is refused after a ready doctor result");
+    assert.equal(existsSync(unselected.marker), false, "declared checks did not run");
+    assert.equal(bins.logged().length, probedByDoctor, "the run probed no reviewer runtime on doctor's behalf");
+    const other = marked("u14-other");
+    const blocked = cycle({ intent: other.intent, reviewerName: "codex", resolveRuntime: (name) => resolveReviewer({ name, pathEnv: bins.dir }) });
+    assert.equal(blocked.reviewerInvocation, "not-invoked", "the unadmitted selection is not replaced by the runtime doctor found");
+    assert.notEqual(blocked.route, "APPROVED");
+    assert.ok(bins.logged().slice(probedByDoctor).every((line) => !line.startsWith("claude ")), "the runtime doctor reported was not probed or invoked for another selection");
+  },
+
+  // F4, invocation and retry authority (I7) with the readiness limit R4:
+  // reviewer invocation features are not preflighted, so a reviewer CLI
+  // that rejects the boundary flags TORTURE passes is admitted and fails at
+  // invocation. It never yields approval, is invoked at most once, and is
+  // never re-invoked without those flags. Whether the stop reports invoked
+  // and BLOCKED is current behaviour pinned in check.ts, so that a future
+  // capability preflight is not forbidden.
+  "F4 an incompatible reviewer CLI never yields approval or a second invocation": () => {
+    for (const [name, boundaryFlag] of [["claude", "--restricted"], ["codex", "--sandbox"]] as const) {
+      const bins = readinessBin(`f4-${name}`, name === "claude" ? { claude: "ok" } : { codex: "ok" }, boundaryFlag);
+      const outcome = cycle({ reviewerName: name, resolveRuntime: (selected) => resolveReviewer({ name: selected, pathEnv: bins.dir }) });
+      assert.notEqual(outcome.route, "APPROVED", `F4 ${name}: an incompatible reviewer never yields approval`);
+      const invocations = bins.logged().filter((line) => line.startsWith("invoke "));
+      assert.ok(invocations.length <= 1, `F4 ${name}: at most one invocation: ${invocations.join(" | ")}`);
+      assert.ok(invocations.every((line) => line === `invoke ${name} with ${boundaryFlag}`), `F4 ${name}: never invoked without the boundary flags: ${invocations.join(" | ")}`);
+    }
   },
 
   // S1, lifecycle stage 2: preparation is reachable through a supported
@@ -2971,6 +3100,47 @@ function assertNotAdmitted(outcome: CycleOutcome, rules: string[], label: string
   for (const rule of rules) {
     assert.ok(recorded.includes(rule), `${label}: the receipt records ${rule}: ${JSON.stringify(recorded)}`);
   }
+}
+
+// Fake reviewer CLIs for the U and F4 cases. Each answers the bundled
+// adapters' probe commands, logs one line per call to a log outside every
+// watched tree, and rejects anything else. With an incompatibility flag,
+// a non-probe call is logged as an invocation, noting whether that flag
+// was passed, and rejected as an unknown option.
+type FakeReviewerState = "ok" | "logged-out" | "unknown-auth";
+function readinessBin(label: string, spec: { claude?: FakeReviewerState; codex?: FakeReviewerState }, rejectsFlag?: string): { dir: string; logged: () => string[] } {
+  const dir = mkdtempSync(path.join(work, `${label}-bin-`));
+  const log = path.join(work, `${label}-reviewer-log`);
+  const versions: Record<"claude" | "codex", string> = { claude: "1.0.0 (Claude Code)", codex: "codex-cli 0.0.0-fake" };
+  const auth: Record<"claude" | "codex", Record<FakeReviewerState, string>> = {
+    claude: { ok: "echo '{\"loggedIn\": true}'", "logged-out": "echo '{\"loggedIn\": false}'; exit 1", "unknown-auth": "echo 'unparseable auth output'" },
+    codex: { ok: "echo 'Logged in using ChatGPT'", "logged-out": "echo 'Not logged in'; exit 1", "unknown-auth": "echo 'unparseable auth output'" }
+  };
+  for (const name of ["claude", "codex"] as const) {
+    const state = spec[name];
+    if (state === undefined) continue;
+    const authCommand = name === "claude" ? "auth" : "login";
+    const other = rejectsFlag === undefined
+      ? `printf '%s\\n' "${name} unexpected" >> '${log}'; exit 3`
+      : `seen=without; for arg in "$@"; do if [ "$arg" = "${rejectsFlag}" ]; then seen=with; fi; done; printf '%s\\n' "invoke ${name} $seen ${rejectsFlag}" >> '${log}'; echo "error: unknown option '${rejectsFlag}'" >&2; exit 2`;
+    const script = [
+      "#!/bin/sh",
+      'case "$1" in',
+      `  --version) printf '%s\\n' "${name} --version" >> '${log}'; echo '${versions[name]}' ;;`,
+      `  ${authCommand}) printf '%s\\n' "${name} $*" >> '${log}'; ${auth[name][state]} ;;`,
+      `  *) ${other} ;;`,
+      "esac"
+    ].join("\n");
+    writeFileSync(path.join(dir, name), `${script}\n`, { mode: 0o755 });
+  }
+  const gitPath = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+  symlinkSync(gitPath, path.join(dir, "git"));
+  return { dir, logged: () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter((line) => line.length > 0) : []) };
+}
+
+function readinessDependencies(pathDir: string): { env: NodeJS.ProcessEnv; readHome: () => string; nodeVersion: string; tempParent: string } {
+  const homeDir = mkdtempSync(path.join(work, "readiness-home-"));
+  return { env: { PATH: pathDir, HOME: homeDir }, readHome: () => homeDir, nodeVersion: "v24.0.0", tempParent: work };
 }
 
 function writeIntentFile(body: unknown = intent): string {

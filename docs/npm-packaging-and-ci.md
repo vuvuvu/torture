@@ -85,8 +85,9 @@ npm also includes required package metadata and standard public files such as
 `package.json` and `README.md`. The installed-consumer check asserts the
 effective tarball contains the executable, runtime prompt, judgment schema,
 the complete consumer skill, package metadata, README, and license. It also
-rejects development-only paths and checks that `skillVersion` matches the
-package version.
+rejects development-only paths and checks that `skillVersion` and the
+skill's Step 0 `torture doctor --expect-version` literal match the package
+version.
 
 Before release, run `npm pack --dry-run` and inspect the effective file list.
 Confirm that:
@@ -110,8 +111,9 @@ npm run check:concurrency
 npm pack --dry-run
 ```
 
-`npm run check` covers type checking, the deterministic fixture oracle, and
-the packed/offline installed-consumer scenario. The consumer scenario runs
+`npm run check` covers type checking, the deterministic fixture oracle, the
+focused tests (including `tests/doctor.ts`), protocol conformance, and the
+packed/offline installed-consumer scenario. The consumer scenario runs
 `npm pack`, installs the resulting tarball into a fresh temporary package with
 install scripts disabled, and exercises the installed CLI and runtime assets.
 It then runs one lifecycle through the installed public commands on
@@ -120,7 +122,10 @@ critic-free paths only: `prepare-subject` of current work, `run
 refused as a usage error, `run` stopped before the critic when the selected
 reviewer is not admitted, `verify` over every frozen receipt and a tampered
 one, `handoff`, and `cleanup-subject`, including a refused forged ownership
-token and the copied-out skill's preparation. A marker-writing `claude` and
+token and the copied-out skill's preparation. It then runs the installed
+`doctor` as the skill writes it, on a reviewer-free `PATH`: the version
+matches and the result is not ready because no reviewer runtime is
+admitted, and an older expected version does not match. A marker-writing `claude` and
 `codex` first on `PATH` show that no reviewer runs. The package ships no
 test reviewer, so a route-bearing installed run needs a real critic and is
 not part of the check.

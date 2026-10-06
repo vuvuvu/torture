@@ -534,8 +534,29 @@ try {
 
   // 17. No reviewer ran anywhere in the installed lifecycle.
   assert.equal(existsSync(criticMarker), false, "the installed lifecycle invoked no reviewer");
+
+  // 18. Installed readiness. The skill's Step 0 doctor command carries the
+  // same version literal as skillVersion, package.json and the installed
+  // --version, so a bump that misses one fails here. Run as the skill
+  // writes it, on step 13's reviewer-free PATH, the installed doctor
+  // reports the version as matching and is not ready, because no reviewer
+  // runtime is admitted; an older literal does not match. Its output holds
+  // local paths, so it is checked here and never committed.
+  const stepZero = /torture doctor --expect-version (\S+)/.exec(skillText)?.[1];
+  assert.equal(stepZero, expectedVersion, "the skill's Step 0 --expect-version literal must match the package version");
+  const doctorEnv = { ...process.env, TORTURE_HOME: lifecycleHome, PATH: reviewerFree };
+  const readiness = runCommand(installedBin, ["doctor", "--expect-version", stepZero], { cwd: consumerDir, env: doctorEnv });
+  assert.equal(readiness.status, 21, `installed doctor on a reviewer-free PATH is not ready: ${readiness.stdout}${readiness.stderr}`);
+  const readinessResult = json(readiness, "installed doctor");
+  assert.equal(readinessResult.tortureVersion, expectedVersion);
+  assert.deepEqual(readinessResult.expectedVersion, { value: expectedVersion, matches: true });
+  assert.deepEqual(readinessResult.admittedReviewerRuntimes, []);
+  const stale = json(runCommand(installedBin, ["doctor", "--expect-version", "0.1.3"], { cwd: consumerDir, env: doctorEnv }), "installed doctor, stale literal");
+  assert.deepEqual(stale.expectedVersion, { value: "0.1.3", matches: false });
+  const doctorHelp = runCommand(installedBin, ["doctor", "--help"], { cwd: consumerDir });
+  assert.equal(doctorHelp.status, 0, `installed doctor --help failed: ${doctorHelp.stderr}`);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
 
-console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, prepare-only asset resolution, default artifact root, prepare-subject via bin, packaged and copied-out skill script, handoff via bin, cleanup-subject via bin, critic-free installed lifecycle: prepare-only, pre-critic BLOCKED, verify, handoff, cleanup)");
+console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, prepare-only asset resolution, default artifact root, prepare-subject via bin, packaged and copied-out skill script, handoff via bin, cleanup-subject via bin, critic-free installed lifecycle: prepare-only, pre-critic BLOCKED, verify, handoff, cleanup; installed doctor and the skill's Step 0 version literal)");
