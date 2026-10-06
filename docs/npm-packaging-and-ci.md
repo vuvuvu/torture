@@ -116,8 +116,9 @@ the packed/offline installed-consumer scenario. The consumer scenario runs
 install scripts disabled, and exercises the installed CLI and runtime assets.
 It then runs one lifecycle through the installed public commands on
 critic-free paths only: `prepare-subject` of current work, `run
---prepare-only` on the prepared subject, `run` stopped before the critic
-with no admitted reviewer, `verify` over every frozen receipt and a tampered
+--prepare-only` on the prepared subject, a live `run` without `--reviewer`
+refused as a usage error, `run` stopped before the critic when the selected
+reviewer is not admitted, `verify` over every frozen receipt and a tampered
 one, `handoff`, and `cleanup-subject`, including a refused forged ownership
 token and the copied-out skill's preparation. A marker-writing `claude` and
 `codex` first on `PATH` show that no reviewer runs. The package ships no

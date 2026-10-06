@@ -39,10 +39,10 @@ resolve, not a licence to follow either silently.
 | Actor | Owns | Must not silently |
 | --- | --- | --- |
 | Surrounding task or authorised human | Ultimate task authority, including what happens after handoff | Be impersonated by TORTURE |
-| Caller | The caller obligation, subject selection, the scope gate, and continuation and replay authority | Delegate semantic authority implicitly |
+| Caller | The caller obligation, subject selection, reviewer runtime selection, the scope gate, and continuation and replay authority | Delegate semantic authority implicitly |
 | Worker | The work product, worker claims, and evidence supplied for those claims | Redefine the caller obligation |
 | TORTURE tooling | Mechanical preparation, invocation and artifact operations | Decide project meaning |
-| Kernel | Review mechanics, deterministic admission and route derivation | Repair work, replay itself, merge or deploy |
+| Kernel | Review mechanics, deterministic admission and route derivation | Choose or substitute the reviewer runtime, repair work, replay itself, merge or deploy |
 | Critic | Judgment over the authorised evidence boundary | Edit the work, orchestrate another review, or alter intent |
 | Validator and verifier | Deterministic structural and receipt verification | Make model-based judgments |
 
@@ -54,6 +54,18 @@ and never silently becomes the caller obligation.
 A harness or agent may perform caller duties, including the scope gate, when
 that authority has actually been delegated to it. **No component may silently
 accept an omission or change task meaning without delegated authority.**
+
+**Reviewer selection is caller authority; TORTURE executes it faithfully.**
+Every live review cycle needs an explicit reviewer runtime selection from the
+caller. TORTURE must not discover, prefer or choose a reviewer runtime for
+the caller, and must not substitute another runtime for the one selected: it
+admits or refuses the selected runtime and invokes only that runtime. A live
+review without a selection is a usage or input failure, not a review, and no
+reviewer is probed or invoked. Discovery for convenience belongs to a caller
+or integration layer, such as the bundled skill, which then passes its choice
+explicitly. A prepare-only operation needs no selection. The selection names
+a reviewer runtime, not a model; model and reasoning settings stay with the
+runtime's own configuration (D2).
 
 ## Protocol artifacts
 
@@ -359,7 +371,10 @@ bundled critic policy reaches each bundled adapter's invocation while the
 generic policy-identity mechanism records the effective prompt identity, and
 that admission refuses an approval that contradicts the recorded judgment or
 a failed or timed-out declared check.
-Those cases prove admission, not critic diligence. It also covers the
+Those cases prove admission, not critic diligence. They also cover the
+reviewer-selection boundary: a live cycle without a caller selection probes
+and invokes no reviewer, and TORTURE admits and invokes only the runtime
+selected. It also covers the
 composed lifecycle: complete, independent lifecycles from preparation
 through the public `verify`, `handoff` and `cleanup-subject` commands,
 with a stub reviewer and no external critic, for each review route, a stop
@@ -377,7 +392,7 @@ Known non-conformance of the current implementation:
 | --- | --- |
 | Preflight ordering | Narrowed. Before any declared check executes, `run` resolves the packet-budget configuration and, for a live review, the reviewer-timeout configuration; once the review repository is observed, it refuses an artifact base (`--out`, `$TORTURE_HOME/runs` or `~/.torture/runs`) that resolves inside that repository, symlinks resolved where they exist; for a live review it then resolves and admits the reviewer and loads the judgment schema and critic prompt, and the one critic call uses exactly those; evidence capture then resolves required supporting content from the candidate before the first declared check, live and prepare-only alike. Prepare-only resolves no reviewer and reads no reviewer timeout, prompt or schema. Whether the assembled packet fits its budget is still decided after evidence. Remaining: an artifact destination that cannot be written is found only when the packet is written; admission is a point-in-time probe, so a reviewer that becomes unavailable while checks run is found only at invocation; an artifact destination inside the source workspace cannot be detected (see Artifact placement). |
 | Invocation-state reporting | Narrowed. Every structured `run` result reports `reviewerInvocation` (`not-invoked`, `invoked` or `indeterminate`) at the `runtime.invoke` boundary. Remaining: receipts do not carry it, so a receipt alone cannot distinguish an adapter failure before `runtime.invoke` from a throw inside it; no structured result survives a host or process failure. |
-| Operational failure vs route | Narrowed. An unreadable or invalid intent, an invalid budget or timeout configuration, and an unavailable kernel version report `route: null` as operational failures with no receipt. Remaining: this is a bounded classification, not the final taxonomy; an unadmitted reviewer, an unavailable prompt or schema, and workspace, range and evidence failures still report route `BLOCKED`, and operational failures share exit code 21 with `BLOCKED`. |
+| Operational failure vs route | Narrowed. An unreadable or invalid intent, an invalid budget or timeout configuration, a live review without a reviewer selection, and an unavailable kernel version report `route: null` as operational failures with no receipt, or, through the CLI, a usage error. Remaining: this is a bounded classification, not the final taxonomy; an unadmitted reviewer, an unavailable prompt or schema, and workspace, range and evidence failures still report route `BLOCKED`, and operational failures share exit code 21 with `BLOCKED`. |
 | Preparation interface | Narrowed. `torture prepare-subject`, backed by importable logic that the bundled skill script now wraps, establishes the prepared subject and reports its identity, kernel version, source and subject paths, Git identities, included material and observable omissions, plus a positive ownership record. Expected preparation failures are structured operational failures (exit 21), never routes. Remaining: `run` does not consume the preparation result, so the kernel still does not know the source workspace (see Intent placement and Artifact placement); see Preparation omissions and Prepared-subject cleanup for what preparation still does not report or dispose of. |
 | Handoff interface | Narrowed. `torture handoff`, backed by importable logic, is a caller-side tool that assembles one handoff from the state the caller supplies: an optional preparation result (an equivalent mechanism is allowed), an explicit caller-declared scope disposition that is never inferred, the run result, and the persisted packet and receipt, which it verifies with zero critic calls. It reports separately, without collapsing them: preparation continuity (subject identity and every reported omission carried into the persisted packet), verification status, run-result continuity, scope disposition and critic invocation state, plus provenance, remaining disposable state and the authority boundary. Persisted packet, receipt and verifier establish the review subject and route; the run result contributes only ephemeral facts, and a disagreeing run result never changes the route. A missing preparation result, or a prepared subject whose own record no longer exists, keeps the lifecycle from being reported as verified. The result is a command result, not a durable artifact. Remaining: the caller still produces and delivers the handoff; continuity covers only omissions preparation reports; a preparation result cannot be cross-checked once its subject is gone; receipts still do not carry invocation state, so it is unavailable without the original run result. |
 | Prepared-subject cleanup | Narrowed. `torture cleanup-subject`, backed by importable logic, consumes the complete preparation result (from a JSON file), whose ownership record is the disposal identity, and removes the subject only when ownership is positively established: the root is still the canonical path preparation recorded and a directory the current user owns; it does not overlap the source or the default artifact root in either direction; the marker is a regular file the current user owns and matches the result's identity and token; and the root holds nothing preparation did not create. Any failed check refuses and removes nothing; the marker is removed last so an interrupted cleanup can be finished. It needs no handoff or verified review, invokes no critic, derives no route and grants no authority. Remaining: a failure before the marker is written can leave an unmarked directory, which is never treated as owned and stays the operator's to remove; the checks are not atomic, so a same-user process that swaps paths during cleanup is outside what they protect against; a run directory written inside the subject root makes cleanup refuse rather than move it (see Artifact placement). |
@@ -416,7 +431,8 @@ a reconstruction must not be represented as original caller authority.
 Established: the effective prompt and schema hashes identify important review
 configuration; they do not prove which model a remote runtime actually used.
 Governance (GOV-04) currently keeps model and reasoning-effort selection out
-of the adapters.
+of the adapters. The caller selects the reviewer runtime, and the receipt
+records the runtime that was invoked (see Actors and authority).
 
 Unresolved: **what reviewer identity, selection and attestation information
 belongs in TORTURE's trust claim?** Existing governance stands until this is

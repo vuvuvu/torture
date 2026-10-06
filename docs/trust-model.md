@@ -104,7 +104,7 @@ These are entry/exit observations. They are not continuous filesystem monitoring
 
 Reviewer runtimes are adapters around installed coding-agent CLIs.
 
-The current adapters support Codex and Claude.
+The current adapters support Codex and Claude. The caller selects which one runs a live review; TORTURE never chooses or substitutes a runtime.
 
 TORTURE does not pass a model identifier or reasoning-effort override. Reviewer quality therefore depends partly on the user's configured runtime. An explicitly logged-out runtime is not admitted; an unrecognized authentication state may still be admitted and fail at invocation.
 

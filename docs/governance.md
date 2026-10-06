@@ -105,9 +105,20 @@ must remain honest unless a stronger boundary is demonstrated.
 This avoids coupling the kernel to model availability and prevents a CLI flag
 contract from being advertised as operating-system isolation.
 
+The caller selects the reviewer runtime for every live review. TORTURE does
+not discover, prefer or substitute one: it probes only the runtime named,
+refuses it when it is not admitted, and invokes only that runtime. A caller
+layer such as the bundled skill may discover what is installed, and then
+passes its choice explicitly.
+
 Enforced by:
 
 - `src/ports/reviewer-runtime.ts` defines the runtime port;
+- `src/cli.ts` refuses a live `run` without `--reviewer`, and `src/run.ts`
+  refuses a live cycle without a selection and an admitted runtime other
+  than the one selected;
+- `src/adapters/reviewer/resolve.ts` resolves by name only;
+- `tests/protocol-conformance.ts` V1 and V2 prove the selection boundary;
 - `src/adapters/reviewer/codex.ts` and `src/adapters/reviewer/claude.ts`
   record each runtime's boundary and invocation flags; and
 - `check.ts` forbids model pins and requires non-editing, hash-bound,
@@ -293,7 +304,6 @@ versions the verifier explicitly accepts.
 These are implementation details, not guarantees. They may change without a
 governance decision as long as the guarantees above still hold:
 
-- automatic reviewer preference currently tries Codex before Claude;
 - exact timeout, output-limit, and packet-budget default values;
 - run-directory naming and receipt filename truncation;
 - helper names, function boundaries, and file layout inside the owned layers;

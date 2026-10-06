@@ -96,7 +96,7 @@ Each check from the intent is executed against its own fresh extraction and priv
 
 ### Reviewer runtimes
 
-Reviewer adapters currently support installed Codex and Claude CLIs.
+Reviewer adapters currently support installed Codex and Claude CLIs. The caller names the runtime for each live review (`--reviewer`); TORTURE does not pick one.
 
 TORTURE does not hard-code a model identifier. The selected CLI uses its existing configured environment and TORTURE records runtime provenance in the receipt. An explicitly logged-out runtime is not admitted; an unrecognized auth state may still be admitted and fail at invocation.
 

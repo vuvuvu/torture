@@ -69,7 +69,7 @@ TORTURE itself does not perform the repair or automatically start the next revie
 
 Examples include:
 
-- no admitted reviewer runtime;
+- the selected reviewer runtime is not admitted;
 - reviewer execution failure or timeout;
 - invalid packet;
 - invalid or contradictory judgment;
