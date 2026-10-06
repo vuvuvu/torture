@@ -1201,7 +1201,7 @@ const cases: Record<string, () => void> = {
     assert.equal(existsSync(subject.marker), true, "P8: prepare-only still runs declared checks");
     const viaCli = marked("p8-cli");
     const { status, json } = runCli(
-      ["run", "--intent", writeIntentFile(viaCli.intent), "--prepare-only", "--reviewer", "no-such-reviewer", "--out", path.join(work, "runs-p8-cli")],
+      ["run", "--intent", writeIntentFile(viaCli.intent), "--prepare-only", "--out", path.join(work, "runs-p8-cli")],
       { ...process.env, TORTURE_REVIEWER_TIMEOUT_MS: "abc" }
     );
     assert.equal(status, 0, JSON.stringify(json));

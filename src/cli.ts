@@ -84,11 +84,14 @@ interface RunFlags {
   reviewerTimeoutMs?: number;
 }
 
-// A missing reviewer selection is the one run usage error worth naming on
-// its own: the full usage follows it.
+// Reviewer-selection usage errors are named on their own line; the full
+// usage follows. --reviewer and --prepare-only are mutually exclusive, and
+// --reviewer takes a runtime name, never a missing, empty or option value.
 const MISSING_REVIEWER = "torture run: a live review needs --reviewer <name> (codex or claude); TORTURE does not choose one. Use --prepare-only to build the packet without a review.";
+const INVALID_REVIEWER = "torture run: --reviewer needs a runtime name (codex or claude), not a missing, empty or option value.";
+const REVIEWER_WITH_PREPARE_ONLY = "torture run: --reviewer and --prepare-only cannot be combined; --prepare-only builds the packet and invokes no reviewer.";
 
-function parseFlags(args: string[]): RunFlags | typeof MISSING_REVIEWER | null {
+function parseFlags(args: string[]): RunFlags | string | null {
   const flags: RunFlags = { prepareOnly: false };
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
@@ -98,10 +101,13 @@ function parseFlags(args: string[]): RunFlags | typeof MISSING_REVIEWER | null {
         flags.intent = args[index + 1];
         index += 1;
         break;
-      case "--reviewer":
-        flags.reviewer = args[index + 1];
+      case "--reviewer": {
+        const value = args[index + 1];
+        if (value === undefined || value.length === 0 || value.startsWith("-")) return INVALID_REVIEWER;
+        flags.reviewer = value;
         index += 1;
         break;
+      }
       case "--prepare-only":
         flags.prepareOnly = true;
         break;
@@ -130,8 +136,9 @@ function parseFlags(args: string[]): RunFlags | typeof MISSING_REVIEWER | null {
     }
   }
   if (flags.intent === undefined) return null;
+  if (flags.prepareOnly && flags.reviewer !== undefined) return REVIEWER_WITH_PREPARE_ONLY;
   // A live review runs only the reviewer runtime the caller names.
-  if (!flags.prepareOnly && (flags.reviewer === undefined || flags.reviewer.length === 0)) return MISSING_REVIEWER;
+  if (!flags.prepareOnly && flags.reviewer === undefined) return MISSING_REVIEWER;
   return flags;
 }
 
