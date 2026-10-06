@@ -12,13 +12,15 @@ const USAGE = `torture: one bounded review cycle - explicit evidence, one fresh 
 
 usage:
   torture prepare-subject --source <repo> --base <commit> (--candidate <commit> | --current) [--temp-parent <dir>]
-  torture run --intent <intent.json> [options]
+  torture run --intent <intent.json> (--reviewer <name> | --prepare-only) [options]
   torture verify --receipt <receipt.json> [--packet <packet.json>]
   torture handoff --scope <disposition> [--preparation <file>] [--run-result <file>] [--packet <file>] [--receipt <file>]
   torture cleanup-subject --preparation <file>
 
 run options:
-  --reviewer <name>       reviewer runtime to use (codex, claude); default: auto-resolve
+  --reviewer <name>       reviewer runtime to invoke (codex, claude); required for
+                          a live review. TORTURE never chooses one; a caller or
+                          skill may discover one and must pass it here.
   --prepare-only          stop after writing packet.json; no kernel critic call
   --out <dir>             base directory for run artifacts
                           (default: $TORTURE_HOME/runs, else ~/.torture/runs)
@@ -123,7 +125,10 @@ function parseFlags(args: string[]): RunFlags | null {
         return null;
     }
   }
-  return flags.intent === undefined ? null : flags;
+  if (flags.intent === undefined) return null;
+  // A live review runs only the reviewer runtime the caller names.
+  if (!flags.prepareOnly && (flags.reviewer === undefined || flags.reviewer.length === 0)) return null;
+  return flags;
 }
 
 function printJson(value: unknown): void {

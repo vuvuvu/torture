@@ -1,7 +1,8 @@
 // Measures adversarial diligence of a live critic over the scenario corpus
 // (scripts/adversarial-scenarios.ts). Each scenario is built as a throwaway
 // repository and reviewed by the real kernel cycle with the admitted
-// reviewer: real policy, schema, invocation, packet and receipt.
+// reviewer named by --runtime: real policy, schema, invocation, packet and
+// receipt. The probe is a caller, so it names the runtime it measures.
 //
 // This is a measurement, not a gate and not protocol conformance. It is
 // measured against the recorded reviewer configuration and provenance:
@@ -19,7 +20,7 @@
 // ordinary review: that needs a plain-review baseline on the same runtime
 // with equivalent evidence, repeated trials and ideally blinded scoring.
 //
-//   node scripts/adversarial-probe.ts --live [--runtime claude|codex]
+//   node scripts/adversarial-probe.ts --live --runtime claude|codex
 //     [--repeat N] [--prompt <critic.md>] [--out <dir>]
 //
 // For the pre-Slice-6 policy: git show 13da786:prompts/critic.md > before.md
@@ -32,7 +33,7 @@ import path from "node:path";
 import { runCycle, type CycleOutcome } from "../src/run.ts";
 import { CORPUS_VERSION, SCENARIOS, buildScenario, corpusSha256, intentFor, type Scenario } from "./adversarial-scenarios.ts";
 
-const USAGE = "usage: node scripts/adversarial-probe.ts --live [--runtime claude|codex] [--repeat N] [--prompt <critic.md>] [--out <dir>]";
+const USAGE = "usage: node scripts/adversarial-probe.ts --live --runtime claude|codex [--repeat N] [--prompt <critic.md>] [--out <dir>]";
 
 interface Options {
   live: boolean;
@@ -63,6 +64,7 @@ function parseOptions(argv: string[]): Options | string {
   for (const key of ["runtime", "prompt", "out"] as const) {
     if (key in options && (options[key] === undefined || options[key] === "")) return `--${key} needs a value`;
   }
+  if (options.live && options.runtime === undefined) return "--runtime is required: name the reviewer runtime to measure";
   return options;
 }
 

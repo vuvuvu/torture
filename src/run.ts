@@ -57,6 +57,8 @@ export function resolveReviewerTimeoutMs(env: NodeJS.ProcessEnv = process.env): 
 
 export interface CycleOptions {
   intent: unknown;
+  // The caller's reviewer runtime selection, required for a live review.
+  // The kernel never chooses one; prepare-only ignores it.
   reviewerName?: string;
   prepareOnly?: boolean;
   outDir?: string;
@@ -65,7 +67,7 @@ export interface CycleOptions {
   now?: () => string;
   snapshotReader?: SnapshotReaderPort;
   artifactStore?: ArtifactStorePort;
-  resolveRuntime?: (preference?: string) => RuntimeResolution;
+  resolveRuntime?: (name: string) => RuntimeResolution;
   // Test seam: override the judgment schema location so the gate can force
   // read failures and empty contracts deterministically.
   judgmentSchemaPathOverride?: string;
@@ -424,10 +426,18 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
   if (maxPacketBytes === null) {
     return operationalFailure({ problem: "invalid-budget-limit", detail: "TORTURE_MAX_PACKET_BYTES is not a positive integer" });
   }
-  // The reviewer timeout is live-review configuration: prepare-only never
-  // reads it, so it cannot stop a prepare-only run.
+  // The reviewer selection and timeout are live-review configuration:
+  // prepare-only never reads them, so they cannot stop a prepare-only run.
+  // A live review without the caller's selection stops here; the kernel
+  // never discovers or chooses a reviewer runtime.
   let reviewerTimeoutMs: number | null = null;
   if (options.prepareOnly !== true) {
+    if (typeof options.reviewerName !== "string" || options.reviewerName.length === 0) {
+      return operationalFailure({
+        problem: "reviewer-not-selected",
+        detail: "a live review needs the caller to select a reviewer runtime; TORTURE does not choose one"
+      });
+    }
     reviewerTimeoutMs = options.reviewerTimeoutMs ?? resolveReviewerTimeoutMs();
     if (reviewerTimeoutMs === null) {
       return operationalFailure({ problem: "invalid-reviewer-timeout", detail: "TORTURE_REVIEWER_TIMEOUT_MS is not a positive integer" });
@@ -474,13 +484,13 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
     });
   }
 
-  // Live-review admission: the admitted reviewer and the critic's prompt and
-  // schema are established before checks, and these exact values are used
+  // Live-review admission: the caller's selected reviewer, once admitted,
+  // and the critic's prompt and schema are established before checks, and these exact values are used
   // for the one critic call. Prepare-only resolves no reviewer and reads no
   // critic-specific input.
   let liveReview: LiveReview | null = null;
   if (options.prepareOnly !== true) {
-    const admission = admitLiveReview(options, reviewerTimeoutMs as number);
+    const admission = admitLiveReview(options, options.reviewerName as string, reviewerTimeoutMs as number);
     if (!admission.ok) {
       return blockedOutcome({ problem: admission.routeReason, violations: admission.violations });
     }
@@ -726,11 +736,20 @@ type LiveReviewAdmission =
   | { ok: true; review: LiveReview }
   | { ok: false; routeReason: "no-admitted-reviewer" | "schema-unavailable" | "prompt-unavailable"; violations: Violation[] };
 
-function admitLiveReview(options: CycleOptions, reviewerTimeoutMs: number): LiveReviewAdmission {
-  const resolve = options.resolveRuntime ?? ((preference?: string) => resolveReviewer({ preference }));
-  const resolution = resolve(options.reviewerName);
+function admitLiveReview(options: CycleOptions, reviewerName: string, reviewerTimeoutMs: number): LiveReviewAdmission {
+  const resolve = options.resolveRuntime ?? ((name: string) => resolveReviewer({ name }));
+  const resolution = resolve(reviewerName);
   if (!resolution.ok) {
     return { ok: false, routeReason: "no-admitted-reviewer", violations: [{ rule: "runtime.admission", detail: summarizeProbes(resolution) }] };
+  }
+  // The runtime admitted and invoked is the one the caller selected, never
+  // a substitute.
+  if (resolution.runtime.name !== reviewerName) {
+    return {
+      ok: false,
+      routeReason: "no-admitted-reviewer",
+      violations: [{ rule: "runtime.admission", detail: `resolution returned runtime ${resolution.runtime.name} for the selected runtime ${reviewerName}` }]
+    };
   }
   // Admission fails closed before spend: the resolution must carry an
   // admitting probe for the exact runtime it selected.
