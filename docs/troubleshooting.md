@@ -2,8 +2,9 @@
 
 Start with `torture doctor`, run in the environment your agent uses. Each
 entry in its `problems` has a code and a `detail`; the codes are listed
-first below. Doctor is read-only and invokes no critic, so running it again
-costs nothing beyond the reviewer CLIs' probe commands.
+first below. TORTURE itself creates or changes no files during doctor and
+invokes no critic, so running it again costs nothing beyond the reviewer
+CLIs' probe commands, which behave as each CLI does.
 
 ## Doctor problems
 
@@ -83,10 +84,10 @@ update the CLI, then start a new review.
 
 ### The provider fails or times out during the review
 
-A provider outage, a quota limit or a timeout during the one reviewer
+A provider outage, a quota limit or a timeout during the one critic
 invocation stops the review as `BLOCKED` (`reviewer-nonzero-exit`,
 `reviewer-timed-out` and similar). TORTURE never retries it. Another review
-is another reviewer invocation and needs your authority.
+is another critic invocation and needs your authority.
 
 ### No reviewable change
 

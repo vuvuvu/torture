@@ -48,11 +48,14 @@ with; its readiness check stops when that differs from the installed CLI.
 torture doctor
 ```
 
-Doctor is read-only. It reports the installed version, Node, Git, where
-artifacts will go, the temporary parent, and every bundled reviewer runtime
-with whether it is installed and admitted. It invokes no critic and chooses
-no reviewer. Exit 0 means ready; exit 21 lists `problems`, each explained
-in [troubleshooting](troubleshooting.md). Add `--reviewer codex` or
+TORTURE itself creates or changes no files during doctor; the only commands
+it runs are `git --version` and each reviewer CLI's probe commands (such as
+`--version` and its authentication status), which behave as that CLI does.
+It reports the installed version, Node, Git, where artifacts will go, the
+temporary parent, and every bundled reviewer runtime with whether it is
+installed and admitted. It invokes no critic and chooses no reviewer. Exit
+0 means ready; exit 21 lists `problems`, each explained in
+[troubleshooting](troubleshooting.md). Add `--reviewer codex` or
 `--reviewer claude` to check only that one.
 
 The skill runs doctor itself before every review, so this step is for you
@@ -67,10 +70,12 @@ Use the TORTURE skill with the Claude reviewer to review my current changes.
 ```
 
 If you name no reviewer, the skill uses the only installed reviewer CLI and
-tells you which, or asks you when both are installed. Each live review makes
-one reviewer CLI invocation, which TORTURE never retries, under that CLI's
-own account. Declared checks run on your machine in the temporary review
-repository and can execute the code under review.
+tells you which, or asks you when both are installed. Apart from the
+reviewer CLI's readiness probe commands, each live review cycle makes at
+most one critic invocation through the selected reviewer runtime, under
+that CLI's own account, and TORTURE never retries it. Declared checks run
+on your machine in the temporary review repository and can execute the code
+under review.
 
 The agent reports the route (`APPROVED`, `LOOP`, `BLOCKED` or `ESCALATE`),
 findings or the blocker, the checks, whether the review verified, and where
@@ -87,7 +92,7 @@ Six places are involved:
 | The agent's skill directory | Your copy of the skill |
 | The agent's `PATH` | `torture`, `git` and the reviewer CLI, with its own login |
 | Your source repository | Your work. TORTURE never writes to it |
-| The temporary parent (normally the system temp directory) | The disposable review repository, removed after the handoff |
+| The temporary parent (normally the system temp directory) | The disposable review repository. `cleanup-subject` removes it only when its ownership record validates; a refusal is reported |
 | `~/.torture/runs`, or `$TORTURE_HOME/runs` | One run directory per review, holding the packet and receipt. Kept; never pruned |
 
 Doctor, `run` and the reviewer must all run in the environment the agent

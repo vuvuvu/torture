@@ -29,7 +29,7 @@ deterministic validation
  ↓
 route + receipt
  ↓
-verified handoff, then cleanup of the temporary candidate
+verified handoff, then ownership-guarded cleanup of the temporary candidate
 ```
 
 The worker makes or handles the change. The caller invokes the skill; in normal use, the same coding agent may be both worker and caller. The critic receives the admitted packet, not the worker's conversation or hidden reasoning, and runs under a non-editing reviewer contract. You choose what to check and retain authority over what happens after the review.
@@ -69,7 +69,7 @@ Check readiness in the same environment your agent uses (same user, `PATH`, home
 torture doctor
 ```
 
-It reports Node, Git, where artifacts will go, and which reviewer CLIs are installed and admitted. It is read-only, invokes no critic and chooses no reviewer. The skill runs it first; see [getting started](docs/getting-started.md) and [reviewer setup](docs/reviewer-setup.md).
+It reports Node, Git, where artifacts will go, and which reviewer CLIs are installed and admitted. TORTURE itself creates or changes no files during doctor; the only commands it runs are `git --version` and each reviewer CLI's readiness probe commands (such as `--version` and its authentication status), which behave as that CLI does. It invokes no critic and chooses no reviewer. The skill runs it first; see [getting started](docs/getting-started.md) and [reviewer setup](docs/reviewer-setup.md).
 
 Then ask your coding agent:
 
@@ -83,7 +83,7 @@ Use TORTURE to check whether this implementation satisfies <requirement>.
 
 To choose the reviewer, name it: "Use the TORTURE skill with the Codex reviewer to review my current changes." If you name none, the skill may use the only installed reviewer CLI and tells you which; if both are installed, it asks you.
 
-Each live review makes one reviewer CLI invocation, which TORTURE never retries, under that CLI's own account; TORTURE makes no claim about how many provider or model requests the CLI makes inside it. Declared checks are commands in the review intent: they run on your machine in the temporary review repository, can execute the code under review, and run under `--prepare-only` too.
+Readiness checks, in `doctor` and again when `run` admits the reviewer, run the reviewer CLI's probe commands. Beyond those, one live review cycle makes at most one critic invocation through the selected reviewer runtime, under that CLI's own account, and TORTURE never retries it; TORTURE makes no claim about how many provider or model requests the CLI makes inside it. Declared checks are commands in the review intent: they run on your machine in the temporary review repository, can execute the code under review, and run under `--prepare-only` too.
 
 Your source repository may be dirty. Staged and unstaged work, deletions, renames, and untracked files can be represented in a temporary review repository without committing or cleaning your project. The skill may create an ephemeral commit **there** so the kernel can review an exact candidate. For current work, preparation includes every tracked change and all non-ignored untracked files, not only files already known to be relevant; the caller must inspect `includedUntracked` and the candidate scope to ensure unrelated files have not been swept into the review. Ignored untracked files are excluded by default and are not discovered or reported automatically; the calling agent must inspect them separately, and a material ignored file must be explicitly incorporated into the review candidate or disclosed as omitted evidence. An existing committed candidate can be reviewed separately even while your current worktree is dirty.
 
@@ -98,7 +98,7 @@ Your source repository may be dirty. Staged and unstaged work, deletions, rename
 
 The agent reports the route, material findings or blocker, check results, and receipt. A route is review information. It grants no authority to repair, buy another reviewer call, merge, or deploy. A changed candidate needs a fresh review.
 
-Each review writes its packet and receipt to one new run directory under `~/.torture/runs` (or `$TORTURE_HOME/runs`). Run directories are kept; TORTURE never prunes them. The temporary review repository is removed after the handoff. If something goes wrong, see [troubleshooting](docs/troubleshooting.md).
+Each review writes its packet and receipt to one new run directory under `~/.torture/runs` (or `$TORTURE_HOME/runs`). Run directories are kept; TORTURE never prunes them. After the handoff, or after a lifecycle that stopped earlier, the skill runs `torture cleanup-subject`, which removes the temporary review repository only when its ownership record validates. If cleanup refuses, the agent reports the disposable state left behind. Packets and receipts stay durable either way. If something goes wrong, see [troubleshooting](docs/troubleshooting.md).
 
 ## How it works underneath
 
