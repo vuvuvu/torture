@@ -2038,6 +2038,7 @@ function runReviewerSelectionScenario(): void {
     const refused = spawnSync(process.execPath, [cli, "run", "--intent", missingIntent, ...flags], { cwd: root, encoding: "utf8" });
     assert.equal(refused.status, 64, `live run ${JSON.stringify(flags)} without a selection is a usage error before the intent is read: ${refused.stdout}`);
     assert.equal(refused.stdout, "");
+    assert.match(refused.stderr.split("\n")[0] ?? "", /--reviewer/, `the first stderr line names the missing --reviewer: ${refused.stderr}`);
   }
   const prepareOnly = spawnSync(process.execPath, [cli, "run", "--intent", missingIntent, "--prepare-only"], { cwd: root, encoding: "utf8" });
   assert.equal(prepareOnly.status, 21, "prepare-only needs no --reviewer and reaches the intent");
