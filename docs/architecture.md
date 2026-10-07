@@ -92,7 +92,7 @@ Source evidence is read from Git objects rather than inferred from a worker summ
 
 ### Declared check runner
 
-Each check from the intent is executed against its own fresh extraction and private index, so filesystem mutations within one check's extraction do not carry into later check extractions. This is execution-state separation, not an OS sandbox; a check can still modify shared host state accessible to its user. Their command, completion state, bounded output, and commit binding become packet evidence.
+Each check from the intent is executed against its own fresh extraction and private index, so filesystem mutations within one check's extraction do not carry into later check extractions. This is execution-state separation, not an OS sandbox; a check can still modify shared host state accessible to its user. Their command, completion state, bounded output, and commit binding become packet evidence. A check's output goes to files in its root rather than to memory, so output size never changes how the check is recorded; the cost is that a runaway check can fill the disk until its timeout fires (see the [walkthrough](walkthrough.md#stage-3--declared-checks-in-a-clean-extraction)).
 
 ### Reviewer runtimes
 
