@@ -1,6 +1,6 @@
 ---
 name: torture
-skillVersion: "0.2.0-rc.2"
+skillVersion: "0.2.0-rc.3"
 description: Review current or committed code through an isolated temporary Git candidate, one evidence-bound critic cycle, and a verified receipt. Use when the user asks for a TORTURE review.
 ---
 
@@ -15,7 +15,7 @@ The worker made or handles the change. You are the caller; you may also be the w
 0. Check readiness before preparing anything. Run this command with the installed executable exactly as written; its version is this copy of the skill's own:
 
    ```sh
-   torture doctor --expect-version 0.2.0-rc.2
+   torture doctor --expect-version 0.2.0-rc.3
    ```
 
    If the human named a reviewer runtime, add `--reviewer <name>`. Doctor invokes no critic and reads no repository, and TORTURE itself creates or changes no files during it; the only commands it runs are `git --version` and the reviewer CLIs' probe commands, which behave as each CLI does. Any nonzero doctor exit stops the review before preparation; none of them is a review route, and no preparation follows. Exit 21 is a readiness or setup failure: report each entry in `problems` with its `detail` and the remedy in the [troubleshooting guide](https://github.com/vuvuvu/torture/blob/main/docs/troubleshooting.md). Exit 64 is a usage error in how you invoked doctor: report its message and stop. Exit 1 is an internal operational failure: report it and stop. `version-mismatch` means this skill copy and the installed CLI differ: refresh the copy from the installed package before reviewing. Then choose the reviewer runtime: the one the human named; otherwise, if `installedReviewerRuntimes` has exactly one entry, that one, and say which you chose; if it has several, ask the human which to use, naming each and whether it is in `admittedReviewerRuntimes`, with no default preference. If the chosen runtime is not admitted, report its probe errors and stop: switching to another runtime changes the reviewer authority and needs the human's agreement. Report the chosen runtime, its version and authentication state, every warning, and doctor's `limits` line on invocation features. Doctor's result is not a selection and grants nothing; your choice reaches the review only through `--reviewer` in step 5.
