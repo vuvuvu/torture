@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { closeSync, fstatSync, mkdtempSync, openSync, readSync, rmSync } from "node:fs";
+import { constants as osConstants, tmpdir } from "node:os";
 import path from "node:path";
 import { runGit } from "./git-command.ts";
 
@@ -22,6 +22,10 @@ export interface BoundedCheckEvidence {
   stderr: string;
 }
 
+function truncationMarker(limitBytes: number, totalBytes: number): string {
+  return `\n...[truncated ${limitBytes} of ${totalBytes} bytes]`;
+}
+
 export function boundText(text: string | undefined | null, limitBytes: number): string {
   const value = String(text ?? "");
   const bytes = Buffer.byteLength(value, "utf8");
@@ -29,7 +33,7 @@ export function boundText(text: string | undefined | null, limitBytes: number): 
     return value;
   }
   const sliced = Buffer.from(value, "utf8").subarray(0, limitBytes).toString("utf8");
-  return `${sliced}\n...[truncated ${limitBytes} of ${bytes} bytes]`;
+  return `${sliced}${truncationMarker(limitBytes, bytes)}`;
 }
 
 // The candidate's tree is loaded into a private index file; the repository's
@@ -63,34 +67,74 @@ function buildScrubbedEnv(): NodeJS.ProcessEnv {
   };
 }
 
-function runOneCheck({ treeDir, check, candidate, outputLimitBytes }: { treeDir: string; check: { command: string; timeoutMs?: number }; candidate: string; outputLimitBytes: number }): BoundedCheckEvidence {
-  const startedAt = process.hrtime.bigint();
-  const result = spawnSync(check.command, {
-    cwd: treeDir,
-    shell: true,
-    encoding: "utf8",
-    timeout: typeof check.timeoutMs === "number" && Number.isSafeInteger(check.timeoutMs) && check.timeoutMs > 0 ? check.timeoutMs : DEFAULT_CHECK_TIMEOUT_MS,
-    maxBuffer: 8 * 1024 * 1024,
-    env: buildScrubbedEnv()
-  });
-  const durationMs = Number((process.hrtime.bigint() - startedAt) / 1000000n);
-  const timedOut = (result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT" || result.signal === "SIGTERM";
-  const status = result.status;
-  const exitStatus = typeof status === "number"
-    ? status
-    : timedOut
-      ? TIMED_OUT_EXIT_STATUS
-      : SPAWN_FAILURE_EXIT_STATUS;
-  return {
-    command: check.command,
-    commit: candidate,
-    cwd: treeDir,
-    exitStatus,
-    timedOut,
-    durationMs,
-    stdout: boundText(result.stdout, outputLimitBytes),
-    stderr: boundText(result.stderr, outputLimitBytes)
-  };
+// Reads at most limitBytes of a check's output file; the marker reports the
+// file's real size in bytes.
+function readBoundedOutput(fd: number, limitBytes: number): string {
+  const totalBytes = fstatSync(fd).size;
+  const buffer = Buffer.alloc(Math.min(totalBytes, limitBytes));
+  let filled = 0;
+  while (filled < buffer.length) {
+    const read = readSync(fd, buffer, filled, buffer.length - filled, filled);
+    if (read === 0) {
+      break;
+    }
+    filled += read;
+  }
+  const text = buffer.subarray(0, filled).toString("utf8");
+  return totalBytes <= limitBytes ? text : `${text}${truncationMarker(limitBytes, totalBytes)}`;
+}
+
+// A check ended by a signal its timeout did not send records the shell
+// convention, 128 plus the signal number (137 for SIGKILL, 143 for SIGTERM).
+function signalExitStatus(signal: NodeJS.Signals): number {
+  const number = osConstants.signals[signal];
+  return typeof number === "number" ? 128 + number : SPAWN_FAILURE_EXIT_STATUS;
+}
+
+// The check's stdout and stderr go to two files in its private root rather
+// than to pipes, so output size never ends a check: only the timeout does.
+// Output is therefore not capped while the check runs; a runaway check can
+// fill the disk until its timeout fires, as it could already by writing
+// anywhere its user can. The shell's exit ends the check: a background
+// process it leaves behind is not waited for.
+function runOneCheck({ checkRoot, treeDir, check, candidate, outputLimitBytes }: { checkRoot: string; treeDir: string; check: { command: string; timeoutMs?: number }; candidate: string; outputLimitBytes: number }): BoundedCheckEvidence {
+  const stdoutFd = openSync(path.join(checkRoot, "stdout"), "w+", 0o600);
+  try {
+    const stderrFd = openSync(path.join(checkRoot, "stderr"), "w+", 0o600);
+    try {
+      const startedAt = process.hrtime.bigint();
+      const result = spawnSync(check.command, {
+        cwd: treeDir,
+        shell: true,
+        stdio: ["pipe", stdoutFd, stderrFd],
+        timeout: typeof check.timeoutMs === "number" && Number.isSafeInteger(check.timeoutMs) && check.timeoutMs > 0 ? check.timeoutMs : DEFAULT_CHECK_TIMEOUT_MS,
+        env: buildScrubbedEnv()
+      });
+      const durationMs = Number((process.hrtime.bigint() - startedAt) / 1000000n);
+      const timedOut = (result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
+      const exitStatus = typeof result.status === "number"
+        ? result.status
+        : timedOut
+          ? TIMED_OUT_EXIT_STATUS
+          : result.signal
+            ? signalExitStatus(result.signal)
+            : SPAWN_FAILURE_EXIT_STATUS;
+      return {
+        command: check.command,
+        commit: candidate,
+        cwd: treeDir,
+        exitStatus,
+        timedOut,
+        durationMs,
+        stdout: readBoundedOutput(stdoutFd, outputLimitBytes),
+        stderr: readBoundedOutput(stderrFd, outputLimitBytes)
+      };
+    } finally {
+      closeSync(stderrFd);
+    }
+  } finally {
+    closeSync(stdoutFd);
+  }
 }
 
 export interface DeclaredChecksOutcome {
@@ -121,9 +165,9 @@ export function runDeclaredChecks({
   }
   // Each declared check gets its own root, created with an unpredictable
   // name only after the previous check has exited and its root was removed.
-  // The root holds that check's private index and extraction and nothing
-  // else, so no directory or index a later check uses exists, or has a
-  // derivable path, while an earlier check runs. This separates checks from
+  // The root holds that check's private index, extraction and output files
+  // and nothing else, so no directory or index a later check uses exists, or
+  // has a derivable path, while an earlier check runs. This separates checks from
   // each other; it is not a sandbox, and a check can still write anywhere
   // its user can.
   const checkEvidence: BoundedCheckEvidence[] = [];
@@ -140,7 +184,7 @@ export function runDeclaredChecks({
       if (!materialized.ok) {
         return { ok: false, problem: materialized.problem, detail: materialized.detail, checkEvidence: [] };
       }
-      checkEvidence.push(runOneCheck({ treeDir, check, candidate, outputLimitBytes }));
+      checkEvidence.push(runOneCheck({ checkRoot, treeDir, check, candidate, outputLimitBytes }));
     } finally {
       rmSync(checkRoot, { recursive: true, force: true });
     }
