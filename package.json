@@ -1,6 +1,6 @@
 {
   "name": "torture",
-  "version": "0.2.0-rc.3",
+  "version": "0.2.0-rc.4",
   "description": "Agent-facing evidence-bound code review skill backed by a deterministic CLI.",
   "type": "module",
   "license": "Apache-2.0",

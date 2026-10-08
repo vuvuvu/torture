@@ -45,10 +45,12 @@ confined to the packet.
 
 ## Isolation
 
-- **Claude:** runs in plan mode with `--restricted` and
-  `--strict-mcp-config`. Its file tools are confined to the scratch
-  directory holding the packet, and it has no shell. These are permission
-  flags, measured once, not an operating-system sandbox.
+- **Claude:** runs in plan mode with `--restricted`,
+  `--disallowedTools WebSearch` and `--strict-mcp-config`. Its file tools
+  are confined to the scratch directory holding the packet, it has no
+  shell, and WebFetch and WebSearch are removed. Network access is
+  otherwise not constrained. These are permission flags, not an
+  operating-system sandbox.
 - **Codex:** runs with a read-only sandbox, which limits writes, not reads.
   Its read isolation has not been measured.
 

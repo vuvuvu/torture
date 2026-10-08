@@ -42,13 +42,15 @@
         "plan",
         "--no-session-persistence",
         "--restricted",
+        "--disallowedTools",
         "--strict-mcp-config",
         "--json-schema"
       ],
       "forbiddenFlags": ["--model", "--fallback-model"],
       "expectedFlagValues": [
         ["--output-format", "json"],
-        ["--permission-mode", "plan"]
+        ["--permission-mode", "plan"],
+        ["--disallowedTools", "WebSearch"]
       ],
       "expectedJsonSchemaValue": "{\"type\":\"object\",\"required\":[\"status\"]}"
     }
