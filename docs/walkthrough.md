@@ -204,11 +204,29 @@ check observes. This separates checks from each other; it is not a sandbox,
 and a check can still write anywhere its user can. Each check command runs inside its extraction with a
 scrubbed environment — only `PATH`, `HOME`,
 `TMPDIR`, a fixed locale, and a `TORTURE_DECLARED_CHECK=1` marker. Each
-run captures exit status, wall-clock duration, timeout detection
-(timeout 124, spawn failure 125), and stdout/stderr **bounded to 8000
-bytes with truncation explicitly marked**. The extraction directory is
+run captures exit status, wall-clock duration, timeout detection, and
+stdout/stderr **bounded to 8000 bytes with truncation explicitly marked**.
+`timedOut` is true only when the check's own timeout fired, and that check
+records exit status 124. A check that exits on its own records its own exit
+status, whatever the size of its output. A check ended by a signal its
+timeout did not send records the shell convention, 128 plus the signal
+number (137 for SIGKILL, 143 for SIGTERM), with `timedOut` false. A command
+the shell cannot find records the shell's 127, and 125 is kept for a check
+TORTURE could not start at all. The extraction directory is
 recorded as each check's `cwd`, and the candidate SHA is recorded as each
 check's `commit`.
+
+The check's stdout and stderr go to two files in its root, not to in-memory
+pipes, so output size can never end a check. After the check exits, TORTURE
+keeps the first 8000 bytes of each file, and the truncation marker
+(`...[truncated 8000 of N bytes]`) gives the output's real size in bytes.
+Two consequences follow. Output is not capped while the check runs, so a
+runaway check can fill the disk until its timeout fires; a check could
+already write anywhere its user can, so this adds no new reach. And the
+check ends when its shell exits: a background process it started is not
+waited for, even if it still holds the check's output, and output written
+after the shell exits is not recorded. A background process is also not
+stopped when its check ends; only the shell is signalled on timeout.
 
 **Out:** a list of check-evidence records bound to the candidate commit.
 
