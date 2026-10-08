@@ -125,7 +125,9 @@ The intended critic world is the packet, the critic policy and schema, and the o
 | Environment variable, via a shell command | read | no shell tool |
 | `CLAUDE.md` in an ancestor of the scratch directory | loaded | not loaded |
 
-Measured with Claude Code 2.1.284. The current flags are configured on every run but not re-measured on each one. Context that the Claude CLI injects from its own environment, such as the signed-in user's identity and harness reminders, still reached the critic in both modes. The Codex adapter's read-only sandbox limits writes, not reads, and has not been measured; its receipt says so.
+Measured with Claude Code 2.1.284. The current flags are configured on every run but not re-measured on each one.
+
+`--restricted` removes WebFetch but not WebSearch. A canary under `--permission-mode plan --restricted --strict-mcp-config` with Claude Code 2.1.291 recorded two web searches, so earlier live reviews could search the web. The adapter now also passes `--disallowedTools WebSearch`; that removal has not yet been measured. Other network access is not constrained. Context that the Claude CLI injects from its own environment, such as the signed-in user's identity and harness reminders, still reached the critic in both modes. The Codex adapter's read-only sandbox limits writes, not reads, and has not been measured; its receipt says so.
 
 ## Approval rules
 
