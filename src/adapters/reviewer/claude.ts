@@ -13,7 +13,9 @@ export interface ClaudeRuntimeOptions {
 // local file, an inherited environment variable through Bash, and an
 // ancestor CLAUDE.md; with --restricted and --strict-mcp-config it saw
 // none of them. A CLI without --restricted rejects the flag, so the run
-// fails closed as BLOCKED instead of running unconfined.
+// fails closed as BLOCKED instead of running unconfined. --restricted
+// leaves WebSearch available: a canary under these flags (Claude Code
+// 2.1.291) recorded two web searches, so --disallowedTools removes it.
 const CLAUDE_ISOLATION: IsolationEvidence = {
   contractVersion: "reviewer-isolation-evidence-v2",
   trustLevel: "permission-policy-contract",
@@ -34,7 +36,7 @@ const CLAUDE_ISOLATION: IsolationEvidence = {
   },
   networkPolicy: {
     mode: "not-controlled-by-harness",
-    expectation: "WebFetch is removed by --restricted; other network access is not constrained by the harness"
+    expectation: "WebFetch is removed by --restricted and WebSearch by --disallowedTools; other network access is not constrained by the harness"
   },
   gaps: [
     "boundary properties are configured by CLI flags and were measured once by a canary probe; they are not re-measured on each run",
@@ -131,8 +133,12 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
       // The critic runs with cwd = scratch directory (claude inherits the
       // launch directory). Plan mode permits analysis tools but not edits;
       // --restricted confines file tools to that directory, removes
-      // code-running tools and ignores settings files; --strict-mcp-config
-      // loads no MCP servers.
+      // code-running tools and ignores settings files; --disallowedTools
+      // removes WebSearch, which --restricted keeps; --strict-mcp-config
+      // loads no MCP servers. --disallowedTools takes a variadic list, so a
+      // flag must follow its value: a caller that drops --json-schema and
+      // appends a prompt (scripts/isolation-probe.ts) would otherwise have
+      // the prompt read as a tool name.
       // --json-schema is emitted unconditionally: an empty or invalid
       // schema makes the CLI reject the run, which surfaces as a BLOCKED
       // receipt - enforcement is never silently dropped.
@@ -145,6 +151,8 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
         "plan",
         "--no-session-persistence",
         "--restricted",
+        "--disallowedTools",
+        "WebSearch",
         "--strict-mcp-config",
         "--json-schema",
         effectiveSchema,
