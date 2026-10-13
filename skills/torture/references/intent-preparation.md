@@ -4,6 +4,8 @@ The human states the goal. The caller turns it into standalone review intent so 
 
 Intent carries two authorities. `mission` and `acceptanceCriteria` are the caller's obligation: what was required. `workerClaims` are the worker's explicit claims: what it says it accomplished. Keep them separate even when you are both caller and worker. Set `intentSource` truthfully: `verbatim-request` only when the mission restates the human's own request and you include that request word for word as `callerRequest`; `harness` when a harness supplied the requirement; otherwise `worker-reformulation`. Whenever you have the human's request, include it verbatim as `callerRequest`, so the critic can see whether the mission narrowed it. Never narrow the mission or criteria to match what was built; state gaps in `workerClaims`, `knownRisks` or `omittedEvidence` instead.
 
+Every `acceptanceCriteria` and `workerClaims` entry is one criterion or one claim: the critic judges each entry and cites it by its position in the list. When you admit the original request or commit message as text, put it in `callerRequest` if it is the human's own request word for word; otherwise quote it in `mission`, saying where it came from. Never add it as an entry in either list; split the claims it makes into separate `workerClaims` entries.
+
 ## Select and prepare the subject
 
 Inspect the requested source state and actual diff. Choose a full base commit that is an ancestor of the candidate and makes the requested change visible. For current uncommitted work, the source `HEAD` is the base for the working-file delta; an earlier ancestor may be appropriate if the mission also covers earlier commits. Do not default to `HEAD~1`.
