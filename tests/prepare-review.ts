@@ -381,6 +381,106 @@ try {
   assert.deepEqual(readFileSync(path.join(replacementSource, ".git", "index")), replacementIndex);
   assert.equal(git(replacementSource, "status", "--porcelain", "--untracked-files=all"), replacementStatus);
   assert.equal(readFileSync(path.join(replacementSource, "sub"), "utf8"), replacementContent);
+
+  // The prepared subject is built under the same Git rules the kernel reads
+  // it with: no global or system configuration, and attributes from the
+  // empty tree. Otherwise preparation reports a subject the kernel then finds
+  // dirty, and the candidate's bytes depend on who prepared it.
+  const kernelReader = createGitSnapshotReader();
+  const homes = path.join(work, "homes");
+  const neutralHome = path.join(homes, "neutral");
+  const hostileHome = path.join(homes, "hostile");
+  mkdirSync(neutralHome, { recursive: true });
+  mkdirSync(path.join(hostileHome, "hooks"), { recursive: true });
+  const hookMarker = path.join(work, "global-hook-ran");
+  writeFileSync(path.join(hostileHome, "hooks", "post-checkout"), `#!/bin/sh\ntouch '${hookMarker}'\n`, { mode: 0o755 });
+  writeFileSync(path.join(hostileHome, "attributes"), "*.txt filter=scrub\n");
+  writeFileSync(path.join(hostileHome, ".gitconfig"), [
+    "[core]",
+    "\tautocrlf = true",
+    `\thooksPath = ${path.join(hostileHome, "hooks")}`,
+    `\tattributesFile = ${path.join(hostileHome, "attributes")}`,
+    "[filter \"scrub\"]",
+    "\tclean = sed s/secret/SCRUBBED/",
+    "\tsmudge = cat",
+    ""
+  ].join("\n"));
+  const subjectParent = path.join(work, "subjects");
+  mkdirSync(subjectParent);
+  function prepareAs(home: string, from: string, base: string, mode: string, value?: string): { repo: string; candidate: string; candidateTree: string; prepared: boolean } {
+    const args = [script, "--source", from, "--base", base, mode];
+    if (value) args.push(value);
+    args.push("--temp-parent", subjectParent);
+    const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config") };
+    const r = spawnSync("node", args, { cwd: work, encoding: "utf8", env });
+    assert.equal(r.status, 0, `prepare as ${home}: ${r.stdout}${r.stderr}`);
+    return JSON.parse(r.stdout) as { repo: string; candidate: string; candidateTree: string; prepared: boolean };
+  }
+  function assertKernelClean(prepared: { repo: string; candidate: string }, label: string): void {
+    const observed = kernelReader.observeWorkspace(prepared.repo);
+    assert.equal(observed.kind, "observed", `${label}: the kernel can observe the subject`);
+    if (observed.kind !== "observed") return;
+    assert.equal(observed.status, "", `${label}: the kernel finds the prepared subject clean`);
+    assert.equal(observed.clean, true, `${label}: the kernel finds the prepared subject clean`);
+    assert.equal(observed.head, prepared.candidate, `${label}: the subject is at the candidate`);
+  }
+  const blobBytes = (repo: string, candidate: string, relative: string): Buffer =>
+    spawnSync("git", ["cat-file", "blob", `${candidate}:${relative}`], { cwd: repo, encoding: null }).stdout;
+
+  // A committed candidate whose own .gitattributes asks for CRLF in the
+  // working tree.
+  const eolSource = path.join(work, "eol-source");
+  mkdirSync(eolSource);
+  git(eolSource, "init", "-q");
+  writeFileSync(path.join(eolSource, ".gitattributes"), "*.bat text eol=crlf\n");
+  writeFileSync(path.join(eolSource, "base.txt"), "base\n");
+  git(eolSource, "add", ".");
+  git(eolSource, "-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "base");
+  const eolBase = git(eolSource, "rev-parse", "HEAD");
+  writeFileSync(path.join(eolSource, "run.bat"), "echo hi\n");
+  git(eolSource, "-c", "core.safecrlf=false", "add", "run.bat");
+  git(eolSource, "-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "candidate");
+  const eolCandidate = git(eolSource, "rev-parse", "HEAD");
+  const eolPrepared = prepareAs(neutralHome, eolSource, eolBase, "--candidate", eolCandidate);
+  assertKernelClean(eolPrepared, "candidate eol attribute");
+  assert.deepEqual(readFileSync(path.join(eolPrepared.repo, "run.bat")), blobBytes(eolPrepared.repo, eolPrepared.candidate, "run.bat"));
+
+  // Current state with an in-tree text=auto rule and an untracked CRLF file:
+  // the candidate holds the bytes on disk.
+  const autoSource = path.join(work, "text-auto-source");
+  mkdirSync(autoSource);
+  git(autoSource, "init", "-q");
+  writeFileSync(path.join(autoSource, ".gitattributes"), "* text=auto\n");
+  git(autoSource, "add", ".gitattributes");
+  git(autoSource, "-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "base");
+  const autoBase = git(autoSource, "rev-parse", "HEAD");
+  const crlfBytes = Buffer.from("first\r\nsecond\r\n");
+  writeFileSync(path.join(autoSource, "crlf.txt"), crlfBytes);
+  const autoPrepared = prepareAs(neutralHome, autoSource, autoBase, "--current");
+  assertKernelClean(autoPrepared, "in-tree text=auto");
+  assert.deepEqual(blobBytes(autoPrepared.repo, autoPrepared.candidate, "crlf.txt"), crlfBytes);
+
+  // The same source state gives the same candidate whoever prepares it: a
+  // global autocrlf, a global clean filter and global hooks change nothing,
+  // and the hooks never run.
+  const userSource = path.join(work, "user-config-source");
+  mkdirSync(userSource);
+  git(userSource, "init", "-q");
+  writeFileSync(path.join(userSource, "base.md"), "base\n");
+  git(userSource, "add", "base.md");
+  git(userSource, "-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "base");
+  const userBase = git(userSource, "rev-parse", "HEAD");
+  const secretBytes = Buffer.from("a secret line\r\n");
+  writeFileSync(path.join(userSource, "notes.txt"), secretBytes);
+  const asNeutral = prepareAs(neutralHome, userSource, userBase, "--current");
+  const asHostile = prepareAs(hostileHome, userSource, userBase, "--current");
+  assertKernelClean(asNeutral, "neutral user configuration");
+  assertKernelClean(asHostile, "hostile user configuration");
+  assert.deepEqual(blobBytes(asHostile.repo, asHostile.candidate, "notes.txt"), secretBytes);
+  assert.equal(asHostile.candidateTree, asNeutral.candidateTree);
+  assert.equal(existsSync(hookMarker), false, "global hooks do not run during preparation");
+  console.log("review preparation: PASS (subject built under the kernel's Git rules; candidate independent of user Git configuration)");
+
   console.log("review preparation: PASS (committed and dirty source, temporary clean candidate, source unchanged)");
 } finally {
   rmSync(work, { recursive: true, force: true });
