@@ -64,8 +64,10 @@ review without a selection is a usage or input failure, not a review, and no
 reviewer is probed or invoked. Discovery for convenience belongs to a caller
 or integration layer, such as the bundled skill, which then passes its choice
 explicitly. A prepare-only operation needs no selection. The selection names
-a reviewer runtime, not a model; model and reasoning settings stay with the
-runtime's own configuration (D2).
+a reviewer runtime, not a model. TORTURE passes no model or reasoning setting,
+and the bundled adapters do not load the runtime's user configuration files,
+so the model and reasoning effort are whatever the runtime uses without them:
+its defaults and any configuration it still reads (D2).
 
 ## Protocol artifacts
 

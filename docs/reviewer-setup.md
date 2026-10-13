@@ -59,10 +59,18 @@ The receipt records the boundary each adapter used. The
 
 ## Model and effort
 
-TORTURE passes no model or reasoning setting. The reviewer CLI uses its own
-configuration, so review quality depends partly on how you configured it.
-The receipt records the runtime and its version; it does not attest which
-model answered.
+TORTURE passes no model or reasoning setting, and both adapters skip the
+reviewer CLI's user configuration files:
+
+- **Claude:** `--restricted` ignores user, project and local settings files.
+  Managed settings still apply.
+- **Codex:** `--ignore-user-config` skips `$CODEX_HOME/config.toml`.
+  Authentication still uses `CODEX_HOME`.
+
+A model or effort you set in those files therefore does not reach the critic.
+The CLI's defaults, and any configuration it still reads, decide the model and
+effort, and review quality depends partly on them. The receipt records the
+runtime and its version; it does not attest which model answered.
 
 ## Cost
 
