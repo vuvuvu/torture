@@ -17,6 +17,12 @@ export function sanitizedGitEnv(): NodeJS.ProcessEnv {
   env.GIT_OPTIONAL_LOCKS = "0";
   env.GIT_CONFIG_NOSYSTEM = "1";
   env.GIT_CONFIG_GLOBAL = devNull;
+  // Git otherwise reads $XDG_CONFIG_HOME/git/attributes even with global
+  // config disabled and attributes sourced from the empty tree. Pin this
+  // for both subject construction and kernel reads, not source inspection.
+  env.GIT_CONFIG_COUNT = "1";
+  env.GIT_CONFIG_KEY_0 = "core.attributesFile";
+  env.GIT_CONFIG_VALUE_0 = devNull;
   env.GIT_TERMINAL_PROMPT = "0";
   return env;
 }

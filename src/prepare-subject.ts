@@ -40,8 +40,8 @@ export interface PrepareSubjectRequest {
 // "source" reads the user's repository as their own Git sees it, so their
 // configuration still decides what is tracked, ignored and changed. "subject"
 // builds the review repository under the kernel's rule (no global or system
-// configuration), so the subject it reports clean is clean when the kernel
-// reads it, and the preparer's global configuration does not shape it.
+// configuration or per-user attributes file), so the subject it reports clean
+// is clean when the kernel reads it, and those user settings do not shape it.
 // A subject command also carries the empty tree to read attributes from, so
 // the candidate's own .gitattributes does not convert bytes while the subject
 // is built, as the kernel reads attributes from the empty tree too.
