@@ -385,7 +385,7 @@ try {
   // The prepared subject is built under the same Git rules the kernel reads
   // it with: no global or system configuration, and attributes from the
   // empty tree. Otherwise preparation reports a subject the kernel then finds
-  // dirty, and the candidate's bytes depend on who prepared it.
+  // dirty, and the preparer's global configuration shapes the candidate.
   const kernelReader = createGitSnapshotReader();
   const homes = path.join(work, "homes");
   const neutralHome = path.join(homes, "neutral");
@@ -460,9 +460,9 @@ try {
   assertKernelClean(autoPrepared, "in-tree text=auto");
   assert.deepEqual(blobBytes(autoPrepared.repo, autoPrepared.candidate, "crlf.txt"), crlfBytes);
 
-  // The same source state gives the same candidate whoever prepares it: a
-  // global autocrlf, a global clean filter and global hooks change nothing,
-  // and the hooks never run.
+  // For the same source-side selection (here one untracked file), a global
+  // autocrlf, a global clean filter and global hooks do not change the
+  // candidate, and the hooks never run.
   const userSource = path.join(work, "user-config-source");
   mkdirSync(userSource);
   git(userSource, "init", "-q");
@@ -479,7 +479,7 @@ try {
   assert.deepEqual(blobBytes(asHostile.repo, asHostile.candidate, "notes.txt"), secretBytes);
   assert.equal(asHostile.candidateTree, asNeutral.candidateTree);
   assert.equal(existsSync(hookMarker), false, "global hooks do not run during preparation");
-  console.log("review preparation: PASS (subject built under the kernel's Git rules; candidate independent of user Git configuration)");
+  console.log("review preparation: PASS (subject built under the kernel's Git rules; candidate independent of global Git configuration for the same selection)");
 
   console.log("review preparation: PASS (committed and dirty source, temporary clean candidate, source unchanged)");
 } finally {
