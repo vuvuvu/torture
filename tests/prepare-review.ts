@@ -381,6 +381,214 @@ try {
   assert.deepEqual(readFileSync(path.join(replacementSource, ".git", "index")), replacementIndex);
   assert.equal(git(replacementSource, "status", "--porcelain", "--untracked-files=all"), replacementStatus);
   assert.equal(readFileSync(path.join(replacementSource, "sub"), "utf8"), replacementContent);
+
+  // The prepared subject is built under the same Git rules the kernel reads
+  // it with: no global or system configuration, and attributes from the
+  // empty tree. Otherwise preparation reports a subject the kernel then finds
+  // dirty, and the preparer's global configuration shapes the candidate.
+  const kernelReader = createGitSnapshotReader();
+  const homes = path.join(work, "homes");
+  const neutralHome = path.join(homes, "neutral");
+  const hostileHome = path.join(homes, "hostile");
+  mkdirSync(neutralHome, { recursive: true });
+  mkdirSync(path.join(hostileHome, "hooks"), { recursive: true });
+  const hookMarker = path.join(work, "global-hook-ran");
+  writeFileSync(path.join(hostileHome, "hooks", "post-checkout"), `#!/bin/sh\ntouch '${hookMarker}'\n`, { mode: 0o755 });
+  writeFileSync(path.join(hostileHome, "attributes"), "*.txt filter=scrub\n");
+  writeFileSync(path.join(hostileHome, ".gitconfig"), [
+    "[core]",
+    "\tautocrlf = true",
+    `\thooksPath = ${path.join(hostileHome, "hooks")}`,
+    `\tattributesFile = ${path.join(hostileHome, "attributes")}`,
+    "[filter \"scrub\"]",
+    "\tclean = sed s/secret/SCRUBBED/",
+    "\tsmudge = cat",
+    ""
+  ].join("\n"));
+  const subjectParent = path.join(work, "subjects");
+  mkdirSync(subjectParent);
+  function prepareAs(home: string, from: string, base: string, mode: string, value?: string): { repo: string; candidate: string; candidateTree: string; prepared: boolean; includedUntracked: string[] } {
+    const args = [path.join(root, "src/cli.ts"), "prepare-subject", "--source", from, "--base", base, mode];
+    if (value) args.push(value);
+    args.push("--temp-parent", subjectParent);
+    const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config") };
+    const r = spawnSync("node", args, { cwd: work, encoding: "utf8", env });
+    assert.equal(r.status, 0, `prepare as ${home}: ${r.stdout}${r.stderr}`);
+    return JSON.parse(r.stdout) as { repo: string; candidate: string; candidateTree: string; prepared: boolean; includedUntracked: string[] };
+  }
+  function assertKernelClean(prepared: { repo: string; candidate: string }, label: string): void {
+    const observed = kernelReader.observeWorkspace(prepared.repo);
+    assert.equal(observed.kind, "observed", `${label}: the kernel can observe the subject`);
+    if (observed.kind !== "observed") return;
+    assert.equal(observed.status, "", `${label}: the kernel finds the prepared subject clean`);
+    assert.equal(observed.clean, true, `${label}: the kernel finds the prepared subject clean`);
+    assert.equal(observed.head, prepared.candidate, `${label}: the subject is at the candidate`);
+  }
+  const blobBytes = (repo: string, candidate: string, relative: string): Buffer =>
+    spawnSync("git", ["cat-file", "blob", `${candidate}:${relative}`], { cwd: repo, encoding: null }).stdout;
+
+  // A committed candidate whose own .gitattributes asks for CRLF in the
+  // working tree.
+  const eolSource = path.join(work, "eol-source");
+  mkdirSync(eolSource);
+  git(eolSource, "init", "-q");
+  writeFileSync(path.join(eolSource, ".gitattributes"), "*.bat text eol=crlf\n");
+  writeFileSync(path.join(eolSource, "base.txt"), "base\n");
+  git(eolSource, "add", ".");
+  git(eolSource, "-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "base");
+  const eolBase = git(eolSource, "rev-parse", "HEAD");
+  writeFileSync(path.join(eolSource, "run.bat"), "echo hi\n");
+  git(eolSource, "-c", "core.safecrlf=false", "add", "run.bat");
+  git(eolSource, "-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "candidate");
+  const eolCandidate = git(eolSource, "rev-parse", "HEAD");
+  const eolPrepared = prepareAs(neutralHome, eolSource, eolBase, "--candidate", eolCandidate);
+  assertKernelClean(eolPrepared, "candidate eol attribute");
+  assert.deepEqual(readFileSync(path.join(eolPrepared.repo, "run.bat")), blobBytes(eolPrepared.repo, eolPrepared.candidate, "run.bat"));
+
+  // Current state with an in-tree text=auto rule and an untracked CRLF file:
+  // the candidate holds the bytes on disk.
+  const autoSource = path.join(work, "text-auto-source");
+  mkdirSync(autoSource);
+  git(autoSource, "init", "-q");
+  writeFileSync(path.join(autoSource, ".gitattributes"), "* text=auto\n");
+  git(autoSource, "add", ".gitattributes");
+  git(autoSource, "-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "base");
+  const autoBase = git(autoSource, "rev-parse", "HEAD");
+  const crlfBytes = Buffer.from("first\r\nsecond\r\n");
+  writeFileSync(path.join(autoSource, "crlf.txt"), crlfBytes);
+  const autoPrepared = prepareAs(neutralHome, autoSource, autoBase, "--current");
+  assertKernelClean(autoPrepared, "in-tree text=auto");
+  assert.deepEqual(blobBytes(autoPrepared.repo, autoPrepared.candidate, "crlf.txt"), crlfBytes);
+
+  // For the same source-side selection (here one untracked file), a global
+  // autocrlf, a global clean filter and global hooks do not change the
+  // candidate, and the hooks never run.
+  const userSource = path.join(work, "user-config-source");
+  mkdirSync(userSource);
+  git(userSource, "init", "-q");
+  writeFileSync(path.join(userSource, "base.md"), "base\n");
+  git(userSource, "add", "base.md");
+  git(userSource, "-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "base");
+  const userBase = git(userSource, "rev-parse", "HEAD");
+  const secretBytes = Buffer.from("a secret line\r\n");
+  writeFileSync(path.join(userSource, "notes.txt"), secretBytes);
+  const asNeutral = prepareAs(neutralHome, userSource, userBase, "--current");
+  const asHostile = prepareAs(hostileHome, userSource, userBase, "--current");
+  assertKernelClean(asNeutral, "neutral user configuration");
+  assertKernelClean(asHostile, "hostile user configuration");
+  assert.deepEqual(blobBytes(asHostile.repo, asHostile.candidate, "notes.txt"), secretBytes);
+  assert.equal(asHostile.candidateTree, asNeutral.candidateTree);
+  assert.equal(existsSync(hookMarker), false, "global hooks do not run during preparation");
+  console.log("review preparation: PASS (subject built under the kernel's Git rules; candidate independent of global Git configuration for the same selection)");
+
+  // Disabling global config and reading in-tree attributes from the empty
+  // tree do not disable Git's default per-user attributes file. Exercise the
+  // real CLI with no core.attributesFile setting in the user's configuration.
+  const attributesHome = path.join(homes, "default-attributes");
+  mkdirSync(path.join(attributesHome, ".config", "git"), { recursive: true });
+  writeFileSync(path.join(attributesHome, ".gitconfig"), "");
+  const defaultAttributes = path.join(attributesHome, ".config", "git", "attributes");
+  writeFileSync(defaultAttributes, "*.txt text=auto\n");
+  const attributesSource = path.join(work, "default-attributes-source");
+  mkdirSync(attributesSource);
+  git(attributesSource, "init", "-q");
+  writeFileSync(path.join(attributesSource, "base.md"), "base\n");
+  git(attributesSource, "add", "base.md");
+  git(attributesSource, "-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "base");
+  const attributesBase = git(attributesSource, "rev-parse", "HEAD");
+  const selectedBytes = Buffer.from("a\r\nb\r\n");
+  writeFileSync(path.join(attributesSource, "crlf.txt"), selectedBytes);
+  function sourceAs(home: string, args: string[]): Buffer {
+    const env = {
+      ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))),
+      HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), GIT_OPTIONAL_LOCKS: "0"
+    };
+    const r = spawnSync("git", args, { cwd: attributesSource, env, encoding: null });
+    assert.equal(r.status, 0, `source as ${home}: ${r.stderr}`);
+    return r.stdout;
+  }
+  function sourceState(): Record<string, string | Buffer> {
+    return {
+      branch: sourceAs(neutralHome, ["symbolic-ref", "HEAD"]),
+      head: sourceAs(neutralHome, ["rev-parse", "HEAD"]),
+      index: readFileSync(path.join(attributesSource, ".git", "index")),
+      status: sourceAs(neutralHome, ["status", "--porcelain", "--untracked-files=all"]),
+      base: readFileSync(path.join(attributesSource, "base.md")),
+      untracked: readFileSync(path.join(attributesSource, "crlf.txt"))
+    };
+  }
+  const attributesSourceBefore = sourceState();
+  const selectedArgs = ["ls-files", "--others", "--exclude-standard", "-z"];
+  assert.equal(sourceAs(neutralHome, selectedArgs).toString(), "crlf.txt\0");
+  assert.deepEqual(sourceAs(attributesHome, selectedArgs), sourceAs(neutralHome, selectedArgs), "source-side selection is identical");
+  assert.equal(sourceAs(attributesHome, ["check-attr", "text", "--", "crlf.txt"]).toString(), "crlf.txt: text: auto\n", "source still reads per-user attributes");
+  assert.equal(sourceAs(neutralHome, ["diff", "--binary", "HEAD", "--"]).length, 0);
+  assert.equal(sourceAs(attributesHome, ["diff", "--binary", "HEAD", "--"]).length, 0);
+  const attributesNeutral = prepareAs(neutralHome, attributesSource, attributesBase, "--current");
+  const attributesHostile = prepareAs(attributesHome, attributesSource, attributesBase, "--current");
+  for (const prepared of [attributesNeutral, attributesHostile]) {
+    assert.equal(prepared.prepared, true);
+    assert.deepEqual(prepared.includedUntracked, ["crlf.txt"]);
+    assert.deepEqual(blobBytes(prepared.repo, prepared.candidate, "crlf.txt"), selectedBytes, "candidate blob retains the selected untracked bytes");
+    assert.deepEqual(readFileSync(path.join(prepared.repo, "crlf.txt")), selectedBytes);
+    assertKernelClean(prepared, "default per-user attributes");
+  }
+  assert.equal(attributesHostile.candidateTree, attributesNeutral.candidateTree, "per-user attributes do not change the candidate tree");
+  assert.deepEqual(sourceState(), attributesSourceBefore, "preparation leaves the original source unchanged");
+
+  // Read under the hostile HOME too, rather than only the test runner's HOME.
+  // A -diff rule also detects leakage into the kernel's committed diff reader.
+  const readerUrl = new URL("../src/adapters/git-snapshot-reader.ts", import.meta.url).href;
+  function kernelAs(home: string, prepared: { repo: string; candidate: string }): void {
+    const code = `
+      import assert from "node:assert/strict";
+      import { createGitSnapshotReader } from ${JSON.stringify(readerUrl)};
+      const reader = createGitSnapshotReader();
+      const [repo, base, candidate] = process.argv.slice(1);
+      const observed = reader.observeWorkspace(repo);
+      assert.equal(observed.kind, "observed");
+      assert.equal(observed.clean, true);
+      assert.equal(observed.status, "");
+      assert.equal(observed.head, candidate);
+      const result = reader.readEvidence({
+        repo, base, candidate, checks: [{ command: "node -e \\"process.exit(0)\\"" }], supportingFiles: []
+      });
+      assert.equal(result.ok, true);
+      assert.match(result.evidence.diff, /\\+a\\r\\n\\+b\\r\\n/);
+      assert.doesNotMatch(result.evidence.diff, /Binary files/);
+    `;
+    const r = spawnSync(process.execPath, ["--input-type=module", "-e", code, prepared.repo, attributesBase, prepared.candidate], {
+      encoding: "utf8", env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config") }
+    });
+    assert.equal(r.status, 0, `kernel as ${home}: ${r.stdout}${r.stderr}`);
+  }
+  kernelAs(attributesHome, attributesHostile);
+  // --candidate clones the already prepared commit without staging new bytes.
+  const attributesCommitted = prepareAs(attributesHome, attributesNeutral.repo, attributesBase, "--candidate", attributesNeutral.candidate);
+  assert.equal(attributesCommitted.candidate, attributesNeutral.candidate);
+  assert.equal(attributesCommitted.candidateTree, attributesNeutral.candidateTree);
+  assert.deepEqual(blobBytes(attributesCommitted.repo, attributesCommitted.candidate, "crlf.txt"), selectedBytes);
+  kernelAs(attributesHome, attributesCommitted);
+  writeFileSync(defaultAttributes, "*.txt -diff\n");
+  kernelAs(attributesHome, attributesCommitted);
+  assert.deepEqual(sourceState(), attributesSourceBefore);
+
+  // This selection intentionally differs: the actual CLI must still honor
+  // the user's global excludes file on source reads, not sanitize them.
+  const attributesIgnore = path.join(attributesHome, "ignore");
+  writeFileSync(attributesIgnore, "crlf.txt\n");
+  writeFileSync(path.join(attributesHome, ".gitconfig"), `[core]\n\texcludesFile = ${attributesIgnore}\n`);
+  writeFileSync(path.join(attributesSource, "keep.md"), "included\n");
+  const ignoredSourceBefore = sourceState();
+  const withSourceIgnore = prepareAs(attributesHome, attributesSource, attributesBase, "--current");
+  assert.deepEqual(withSourceIgnore.includedUntracked, ["keep.md"]);
+  assert.deepEqual(blobBytes(withSourceIgnore.repo, withSourceIgnore.candidate, "keep.md"), Buffer.from("included\n"));
+  assert.equal(git(withSourceIgnore.repo, "ls-tree", "--name-only", withSourceIgnore.candidate, "--", "crlf.txt"), "");
+  assertKernelClean(withSourceIgnore, "source-side global excludes");
+  assert.deepEqual(sourceState(), ignoredSourceBefore);
+  assert.equal(readFileSync(path.join(attributesSource, "keep.md"), "utf8"), "included\n");
+  console.log("review preparation: PASS (default per-user attributes do not change selected bytes, candidate tree or kernel evidence; source unchanged)");
+
   console.log("review preparation: PASS (committed and dirty source, temporary clean candidate, source unchanged)");
 } finally {
   rmSync(work, { recursive: true, force: true });

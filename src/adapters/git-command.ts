@@ -10,14 +10,19 @@ export interface GitResult {
 // Evidence bytes must not depend on who runs the kernel. Inherited GIT_*
 // selectors could retarget every read at another repository, and user or
 // system configuration could recolor, reprefix, or externally render the
-// diff. The prepare script applies the same rule to its own Git calls; it is
-// shipped as a standalone skill file, so the rule is restated here rather
-// than imported across that packaging boundary.
-function sanitizedGitEnv(): NodeJS.ProcessEnv {
+// diff. prepare-subject builds the review subject under this same rule, so
+// the subject it reports clean is the one the kernel observes clean.
+export function sanitizedGitEnv(): NodeJS.ProcessEnv {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
   env.GIT_OPTIONAL_LOCKS = "0";
   env.GIT_CONFIG_NOSYSTEM = "1";
   env.GIT_CONFIG_GLOBAL = devNull;
+  // Git otherwise reads $XDG_CONFIG_HOME/git/attributes even with global
+  // config disabled and attributes sourced from the empty tree. Pin this
+  // for both subject construction and kernel reads, not source inspection.
+  env.GIT_CONFIG_COUNT = "1";
+  env.GIT_CONFIG_KEY_0 = "core.attributesFile";
+  env.GIT_CONFIG_VALUE_0 = devNull;
   env.GIT_TERMINAL_PROMPT = "0";
   return env;
 }
@@ -58,7 +63,7 @@ const PINNED_CONFIG: readonly string[] = [
 // attributes would rewrite checked-out bytes. Attributes are read from the
 // empty tree instead of the worktree or candidate. Git without --attr-source
 // (before 2.42) rejects the option, which fails the cycle closed.
-const EMPTY_TREE = {
+export const EMPTY_TREE = {
   sha1: "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
   sha256: "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
 } as const;

@@ -8,6 +8,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, re
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { readKernelVersion } from "./run.ts";
+import { EMPTY_TREE, sanitizedGitEnv } from "./adapters/git-command.ts";
 
 export const PREPARE_SUBJECT_USAGE = `usage:
   torture prepare-subject --source <repo> --base <commit> (--candidate <commit> | --current) [--temp-parent <dir>]
@@ -36,7 +37,22 @@ export interface PrepareSubjectRequest {
   tempParent?: string;
 }
 
-export type GitRunner = (cwd: string, args: string[], input?: Buffer) => Buffer;
+// "source" reads the user's repository as their own Git sees it, so their
+// configuration still decides what is tracked, ignored and changed. "subject"
+// builds the review repository under the kernel's rule (no global or system
+// configuration or per-user attributes file), so the subject it reports clean
+// is clean when the kernel reads it, and those user settings do not shape it.
+// A subject command also carries the empty tree to read attributes from, so
+// the candidate's own .gitattributes does not convert bytes while the subject
+// is built, as the kernel reads attributes from the empty tree too.
+export type GitScope = "source" | "subject";
+
+export interface GitContext {
+  scope: GitScope;
+  attrSource?: string;
+}
+
+export type GitRunner = (cwd: string, args: string[], input?: Buffer, context?: GitContext) => Buffer;
 
 export interface PrepareSubjectDependencies {
   runGit?: GitRunner;
@@ -50,14 +66,19 @@ export interface PrepareSubjectOutcome {
 
 // Repository and index selectors inherited from the caller must never
 // retarget clone mutations or even the source observations.
-function gitEnvironment(): NodeJS.ProcessEnv {
+function gitEnvironment(context: GitContext): NodeJS.ProcessEnv {
+  if (context.scope === "subject") {
+    const env = sanitizedGitEnv();
+    if (context.attrSource !== undefined) env.GIT_ATTR_SOURCE = context.attrSource;
+    return env;
+  }
   const env: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
   env.GIT_OPTIONAL_LOCKS = "0";
   return env;
 }
 
-export function runGit(cwd: string, args: string[], input?: Buffer): Buffer {
-  const result = spawnSync("git", args, { cwd, input, encoding: null, maxBuffer: 128 * 1024 * 1024, env: gitEnvironment() });
+export function runGit(cwd: string, args: string[], input?: Buffer, context: GitContext = { scope: "subject" }): Buffer {
+  const result = spawnSync("git", args, { cwd, input, encoding: null, maxBuffer: 128 * 1024 * 1024, env: gitEnvironment(context) });
   if (result.error || result.status !== 0) {
     throw new Error(`git ${args.join(" ")}: ${result.stderr?.toString() || result.error}`);
   }
@@ -106,7 +127,12 @@ export function parsePrepareSubjectArgs(argv: string[]): PrepareSubjectRequest |
 }
 
 export function prepareSubject(request: PrepareSubjectRequest, dependencies: PrepareSubjectDependencies = {}): PrepareSubjectOutcome {
-  const git = dependencies.runGit ?? runGit;
+  const runner = dependencies.runGit ?? runGit;
+  const readSource = (cwd: string, args: string[]): Buffer => runner(cwd, args, undefined, { scope: "source" });
+  // The empty tree of the source's object format, once it is known; the
+  // subject is a clone of the source, so it has the same format.
+  let attrSource: string | undefined;
+  const git = (cwd: string, args: string[], input?: Buffer): Buffer => runner(cwd, args, input, { scope: "subject", attrSource });
   const preparationId = randomUUID();
   let kernelVersion: string;
   try {
@@ -119,14 +145,16 @@ export function prepareSubject(request: PrepareSubjectRequest, dependencies: Pre
   try {
     const source = expect("source-unavailable", "source cannot be resolved", () => realpathSync(path.resolve(request.source)));
     known.source = source;
-    const sourceRoot = expect("source-not-repository", "source is not a Git repository", () => realpathSync(git(source, ["rev-parse", "--show-toplevel"]).toString().trim()));
+    const sourceRoot = expect("source-not-repository", "source is not a Git repository", () => realpathSync(readSource(source, ["rev-parse", "--show-toplevel"]).toString().trim()));
     if (source !== sourceRoot) throw new PreparationFailure("source-not-repository-root", `source must be the Git repository root (${sourceRoot})`);
-    const base = expect("invalid-base", "base does not resolve to a commit", () => git(source, ["rev-parse", "--verify", `${request.base}^{commit}`]).toString().trim());
-    const sourceHead = expect("source-head-unavailable", "source HEAD does not resolve to a commit", () => git(source, ["rev-parse", "--verify", "HEAD^{commit}"]).toString().trim());
+    const objectFormat = readSource(source, ["rev-parse", "--show-object-format"]).toString().trim();
+    attrSource = EMPTY_TREE[objectFormat === "sha256" ? "sha256" : "sha1"];
+    const base = expect("invalid-base", "base does not resolve to a commit", () => readSource(source, ["rev-parse", "--verify", `${request.base}^{commit}`]).toString().trim());
+    const sourceHead = expect("source-head-unavailable", "source HEAD does not resolve to a commit", () => readSource(source, ["rev-parse", "--verify", "HEAD^{commit}"]).toString().trim());
     const originalCandidate = request.current
       ? sourceHead
-      : expect("invalid-candidate", "candidate does not resolve to a commit", () => git(source, ["rev-parse", "--verify", `${request.candidate}^{commit}`]).toString().trim());
-    expect("invalid-range", "base is not an ancestor of the candidate", () => git(source, ["merge-base", "--is-ancestor", base, originalCandidate]));
+      : expect("invalid-candidate", "candidate does not resolve to a commit", () => readSource(source, ["rev-parse", "--verify", `${request.candidate}^{commit}`]).toString().trim());
+    expect("invalid-range", "base is not an ancestor of the candidate", () => readSource(source, ["merge-base", "--is-ancestor", base, originalCandidate]));
     Object.assign(known, { base, originalCandidate, sourceHead });
     // Require an existing parent so a rejected path can never create
     // directories in the source. realpath also resolves symlinked ancestors
@@ -152,7 +180,7 @@ export function prepareSubject(request: PrepareSubjectRequest, dependencies: Pre
     const omittedEvidence: string[] = [];
     if (request.current) {
       const expectedFinalGitlinks = new Map<string, string>();
-      for (const entry of git(source, ["ls-files", "--stage", "-z"]).toString().split("\0").filter(Boolean)) {
+      for (const entry of readSource(source, ["ls-files", "--stage", "-z"]).toString().split("\0").filter(Boolean)) {
         const match = /^160000 ([0-9a-f]{40,64}) 0\t([\s\S]+)$/.exec(entry);
         if (!match) continue;
         const [, indexCommit, relative] = match as unknown as [string, string, string];
@@ -162,14 +190,14 @@ export function prepareSubject(request: PrepareSubjectRequest, dependencies: Pre
         if (!lstatSync(subRepo, { throwIfNoEntry: false })?.isDirectory()) continue;
         let expected = indexCommit;
         if (existsSync(path.join(subRepo, ".git"))) {
-          expected = git(subRepo, ["rev-parse", "HEAD"]).toString().trim();
-          const nestedStatus = git(subRepo, ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"]).toString();
+          expected = readSource(subRepo, ["rev-parse", "HEAD"]).toString().trim();
+          const nestedStatus = readSource(subRepo, ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"]).toString();
           if (nestedStatus) omittedEvidence.push(`dirty working state in submodule ${JSON.stringify(relative)} is excluded from the superproject candidate`);
         }
         expectedFinalGitlinks.set(relative, expected);
       }
       // HEAD-to-worktree captures the final tracked state across both index and worktree.
-      const patch = git(source, [
+      const patch = readSource(source, [
         "-c", "diff.noprefix=false", "diff", "--no-ext-diff", "--no-textconv", "--no-color",
         "--src-prefix=a/", "--dst-prefix=b/", "--ignore-submodules=dirty", "--submodule=short",
         "--unified=3", "--output-indicator-new=+", "--output-indicator-old=-", "--output-indicator-context= ",
@@ -178,7 +206,7 @@ export function prepareSubject(request: PrepareSubjectRequest, dependencies: Pre
       // Stage the patch as well as applying it. This preserves explicitly
       // tracked additions even when their paths match an ignore rule.
       if (patch.length) git(repo, ["apply", "--index", "--binary", "--whitespace=nowarn", "-"], patch);
-      const untracked = git(source, ["ls-files", "--others", "--exclude-standard", "-z"]).toString().split("\0").filter(Boolean);
+      const untracked = readSource(source, ["ls-files", "--others", "--exclude-standard", "-z"]).toString().split("\0").filter(Boolean);
       for (const relative of untracked) {
         const from = path.join(source, relative);
         const to = path.join(repo, relative);
