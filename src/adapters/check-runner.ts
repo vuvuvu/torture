@@ -5,6 +5,16 @@ import path from "node:path";
 import { runGit } from "./git-command.ts";
 
 export const DEFAULT_CHECK_TIMEOUT_MS = 600000;
+// Each stream keeps at most DEFAULT_OUTPUT_LIMIT_BYTES of the check's own
+// output: all of it when it fits, otherwise its first quarter and last
+// three quarters, with an omission marker added on top of the limit (see
+// readBoundedOutput). Any cut is marked with the stream's real size, never
+// silent. Exit status and timeout are recorded independently of output
+// length: deterministic approval gating uses those facts even when output
+// is cut. The critic still reads the captured output. Known limit: output
+// printed only in the omitted middle is lost.
+// Reference: docs/walkthrough.md, "Stage 3"; docs/architecture.md,
+// "Declared check runner"; tests/check-evidence.ts.
 export const DEFAULT_OUTPUT_LIMIT_BYTES = 8000;
 export const TIMED_OUT_EXIT_STATUS = 124;
 export const SPAWN_FAILURE_EXIT_STATUS = 125;
@@ -67,21 +77,55 @@ function buildScrubbedEnv(): NodeJS.ProcessEnv {
   };
 }
 
-// Reads at most limitBytes of a check's output file; the marker reports the
-// file's real size in bytes.
+// Up to limitBytes, a check's output file is recorded whole. Over it, the
+// record keeps the file's first quarter and its last three quarters, joined
+// by a marker, added beyond limitBytes, giving the bytes omitted, the file's
+// real size and the bytes kept on each side. The tail gets most of the budget because test runners
+// print failures and totals last; anything printed only in the omitted
+// middle is lost. Each cut moves at most three bytes so it falls between
+// UTF-8 characters, so up to six bytes under the limit may be kept. The
+// approval gate reads exitStatus and timedOut, never this text, but the
+// critic reads it.
+// Reference: docs/walkthrough.md "Stage 3"; pinned by tests/check-evidence.ts.
 function readBoundedOutput(fd: number, limitBytes: number): string {
   const totalBytes = fstatSync(fd).size;
-  const buffer = Buffer.alloc(Math.min(totalBytes, limitBytes));
+  if (totalBytes <= limitBytes) {
+    return readBytes(fd, totalBytes, 0).toString("utf8");
+  }
+  const headBudget = Math.floor(limitBytes / 4);
+  const tailBudget = limitBytes - headBudget;
+  // One byte past the head shows whether the cut would split a character.
+  const headRead = readBytes(fd, headBudget + 1, 0);
+  let headEnd = Math.min(headBudget, headRead.length);
+  for (let step = 0; step < 3 && headEnd > 0 && isUtf8Continuation(headRead[headEnd]); step += 1) {
+    headEnd -= 1;
+  }
+  const tailRead = readBytes(fd, tailBudget, totalBytes - tailBudget);
+  let tailStart = 0;
+  for (let step = 0; step < 3 && tailStart < tailRead.length && isUtf8Continuation(tailRead[tailStart]); step += 1) {
+    tailStart += 1;
+  }
+  const head = headRead.subarray(0, headEnd);
+  const tail = tailRead.subarray(tailStart);
+  const marker = `\n...[omitted ${totalBytes - head.length - tail.length} of ${totalBytes} bytes: kept the first ${head.length} and the last ${tail.length}]...\n`;
+  return `${head.toString("utf8")}${marker}${tail.toString("utf8")}`;
+}
+
+function readBytes(fd: number, length: number, position: number): Buffer {
+  const buffer = Buffer.alloc(length);
   let filled = 0;
-  while (filled < buffer.length) {
-    const read = readSync(fd, buffer, filled, buffer.length - filled, filled);
+  while (filled < length) {
+    const read = readSync(fd, buffer, filled, length - filled, position + filled);
     if (read === 0) {
       break;
     }
     filled += read;
   }
-  const text = buffer.subarray(0, filled).toString("utf8");
-  return totalBytes <= limitBytes ? text : `${text}${truncationMarker(limitBytes, totalBytes)}`;
+  return buffer.subarray(0, filled);
+}
+
+function isUtf8Continuation(byte: number | undefined): boolean {
+  return byte !== undefined && (byte & 0xc0) === 0x80;
 }
 
 // A check ended by a signal its timeout did not send records the shell
@@ -163,6 +207,12 @@ export function runDeclaredChecks({
       return { ok: false, problem: "invalid-check-declaration", detail: JSON.stringify(check), checkEvidence: [] };
     }
   }
+  // Checks run in extractions of the candidate commit, never in the review
+  // repository: a check is repository-controlled code that may write files,
+  // and its side effects must not redefine the candidate the packet
+  // describes.
+  // Reference: docs/architecture.md, "Declared check runner"; check plan
+  // "declared check runner scenario".
   // Each declared check gets its own root, created with an unpredictable
   // name only after the previous check has exited and its root was removed.
   // The root holds that check's private index, extraction and output files

@@ -7,8 +7,14 @@
 //
 // - A check that exits on its own records its own exit status, with
 //   `timedOut: false`, even when it prints more than any in-memory buffer
-//   TORTURE might use; its bounded output carries a truncation marker
-//   giving the output's real byte size.
+//   TORTURE might use.
+//
+// Invariant: each stream's recorded output keeps at most the output limit
+// of the check's own bytes: all of it when it fits, otherwise its first
+// quarter and its last three quarters, joined by a marker giving the bytes
+// omitted, the stream's real size and the bytes kept on each side. Cuts
+// never split a UTF-8 character, so a failure summary printed at the end of
+// a long log reaches the packet intact.
 // - A check whose timeout fired records 124 and `timedOut: true`.
 // - A check ended by a signal its timeout did not send records the shell
 //   convention, 128 plus the signal number, with `timedOut: false`.
@@ -25,6 +31,8 @@ import path from "node:path";
 import { runDeclaredChecks, type BoundedCheckEvidence } from "../src/adapters/check-runner.ts";
 
 const OUTPUT_LIMIT_BYTES = 8000;
+const HEAD_BYTES = 2000;
+const TAIL_BYTES = 6000;
 // More than the 8 MiB (8388608 bytes) buffer that used to cap check output.
 const LARGE_OUTPUT_BYTES = 9 * 1024 * 1024;
 
@@ -50,26 +58,98 @@ function runCheck(dir: string, candidate: string, check: { command: string; time
   return evidence;
 }
 
+function omissionMarker(omitted: number, total: number, head: number, tail: number): string {
+  return `\n...[omitted ${omitted} of ${total} bytes: kept the first ${head} and the last ${tail}]...\n`;
+}
+
+const MARKER_PATTERN = /\n\.\.\.\[omitted (\d+) of (\d+) bytes: kept the first (\d+) and the last (\d+)\]\.\.\.\n/;
+
+// Compares recorded output without printing kilobytes of it on failure:
+// reports the lengths and a short window around the first difference.
+function assertOutput(actual: string, expected: string, label: string): void {
+  if (actual === expected) {
+    return;
+  }
+  let at = 0;
+  while (at < actual.length && at < expected.length && actual[at] === expected[at]) {
+    at += 1;
+  }
+  const window = (text: string): string => JSON.stringify(text.slice(Math.max(0, at - 20), at + 100));
+  assert.fail(`${label}: lengths ${actual.length} and ${expected.length}, first difference at ${at}\n  actual   ${window(actual)}\n  expected ${window(expected)}`);
+}
+
 const tests: Array<[string, (dir: string, candidate: string) => void]> = [
   ["a passing check printing about 9 MB on stdout records exit 0, no timeout and its real size", (dir, candidate) => {
     const evidence = runCheck(dir, candidate, { command: `head -c ${LARGE_OUTPUT_BYTES} /dev/zero | tr '\\000' x` });
     assert.equal(evidence.exitStatus, 0);
     assert.equal(evidence.timedOut, false);
-    assert.ok(evidence.stdout.startsWith("x".repeat(OUTPUT_LIMIT_BYTES)), "the bounded stdout keeps the first bytes of the output");
-    assert.ok(evidence.stdout.endsWith(`\n...[truncated ${OUTPUT_LIMIT_BYTES} of ${LARGE_OUTPUT_BYTES} bytes]`), `the marker must give the real size, got ${JSON.stringify(evidence.stdout.slice(-60))}`);
+    assertOutput(
+      evidence.stdout,
+      `${"x".repeat(HEAD_BYTES)}${omissionMarker(LARGE_OUTPUT_BYTES - OUTPUT_LIMIT_BYTES, LARGE_OUTPUT_BYTES, HEAD_BYTES, TAIL_BYTES)}${"x".repeat(TAIL_BYTES)}`,
+      "the bounded stdout keeps the first and last bytes around a marker giving the real size"
+    );
     assert.equal(evidence.stderr, "");
   }],
   ["a passing check printing about 9 MB on stderr records exit 0, no timeout and its real size", (dir, candidate) => {
     const evidence = runCheck(dir, candidate, { command: `head -c ${LARGE_OUTPUT_BYTES} /dev/zero | tr '\\000' y >&2` });
     assert.equal(evidence.exitStatus, 0);
     assert.equal(evidence.timedOut, false);
-    assert.ok(evidence.stderr.endsWith(`\n...[truncated ${OUTPUT_LIMIT_BYTES} of ${LARGE_OUTPUT_BYTES} bytes]`), `the marker must give the real size, got ${JSON.stringify(evidence.stderr.slice(-60))}`);
+    assertOutput(
+      evidence.stderr,
+      `${"y".repeat(HEAD_BYTES)}${omissionMarker(LARGE_OUTPUT_BYTES - OUTPUT_LIMIT_BYTES, LARGE_OUTPUT_BYTES, HEAD_BYTES, TAIL_BYTES)}${"y".repeat(TAIL_BYTES)}`,
+      "the bounded stderr keeps the first and last bytes around a marker giving the real size"
+    );
     assert.equal(evidence.stdout, "");
   }],
   ["a failing check printing about 9 MB keeps its own exit status", (dir, candidate) => {
     const evidence = runCheck(dir, candidate, { command: `head -c ${LARGE_OUTPUT_BYTES} /dev/zero | tr '\\000' x; exit 3` });
     assert.equal(evidence.exitStatus, 3);
     assert.equal(evidence.timedOut, false);
+  }],
+  ["a failing check keeps the summary it prints after a long passing log", (dir, candidate) => {
+    // The 0.2.0 triage reproduction: 2000 passing lines, then the runner's
+    // failure summary, then exit 1. Head-only output lost the summary.
+    const evidence = runCheck(dir, candidate, {
+      command: "i=1; while [ $i -le 2000 ]; do echo \"test $i ok\"; i=$((i+1)); done; echo 'SUMMARY 1 FAILED test 1717'; exit 1"
+    });
+    assert.equal(evidence.exitStatus, 1);
+    assert.equal(evidence.timedOut, false);
+    assert.ok(evidence.stdout.startsWith("test 1 ok\n"), "the bounded stdout keeps the start of the log");
+    assert.ok(evidence.stdout.endsWith("test 2000 ok\nSUMMARY 1 FAILED test 1717\n"), `the bounded stdout must end with the summary, got ${JSON.stringify(evidence.stdout.slice(-60))}`);
+    assert.match(evidence.stdout, MARKER_PATTERN);
+  }],
+  ["a check whose timeout fires after a long log keeps its last output and records the timeout", (dir, candidate) => {
+    const evidence = runCheck(dir, candidate, { command: "head -c 20000 /dev/zero | tr '\\000' x; echo; echo still-running; sleep 5", timeoutMs: 1500 });
+    assert.equal(evidence.exitStatus, 124);
+    assert.equal(evidence.timedOut, true);
+    assert.ok(evidence.stdout.endsWith("x\nstill-running\n"), `the bounded stdout must end with the last line before the timeout, got ${JSON.stringify(evidence.stdout.slice(-40))}`);
+  }],
+  ["output of exactly the limit is recorded whole, and one byte more omits one byte", (dir, candidate) => {
+    const exact = runCheck(dir, candidate, { command: `head -c ${OUTPUT_LIMIT_BYTES} /dev/zero | tr '\\000' x` });
+    assertOutput(exact.stdout, "x".repeat(OUTPUT_LIMIT_BYTES), "output of exactly the limit");
+    const over = runCheck(dir, candidate, { command: `head -c ${OUTPUT_LIMIT_BYTES} /dev/zero | tr '\\000' x; printf z` });
+    assertOutput(over.stdout, `${"x".repeat(HEAD_BYTES)}${omissionMarker(1, OUTPUT_LIMIT_BYTES + 1, HEAD_BYTES, TAIL_BYTES)}${"x".repeat(TAIL_BYTES - 1)}z`, "output one byte over the limit");
+  }],
+  ["cuts in multi-byte UTF-8 output fall between characters", (dir, candidate) => {
+    // 4000 three-byte euro signs then "z": 12001 bytes. A cut at byte 2000
+    // or at byte 6001 would land inside a character, so the head keeps 666
+    // characters (1998 bytes) and the tail starts at the next character.
+    const evidence = runCheck(dir, candidate, { command: "yes '\u20ac' | head -n 4000 | tr -d '\\n'; printf z" });
+    assert.equal(evidence.exitStatus, 0);
+    assert.ok(!evidence.stdout.includes("\ufffd"), "no character may be split into a replacement character");
+    assertOutput(evidence.stdout, `${"\u20ac".repeat(666)}${omissionMarker(4005, 12001, 1998, 5998)}${"\u20ac".repeat(1999)}z`, "multi-byte output");
+  }],
+  ["output that is not UTF-8 keeps the limit, give or take three bytes a side, and accounts for every byte", (dir, candidate) => {
+    // Every byte here is a UTF-8 continuation byte, so no cut can find a
+    // character boundary; the search for one stops after three bytes.
+    const evidence = runCheck(dir, candidate, { command: "head -c 20000 /dev/zero | tr '\\000' '\\200'" });
+    const match = MARKER_PATTERN.exec(evidence.stdout);
+    assert.ok(match, `the marker must be present, got ${JSON.stringify(evidence.stdout.slice(0, 80))}`);
+    const [omitted, total, head, tail] = match.slice(1).map(Number) as [number, number, number, number];
+    assert.equal(total, 20000);
+    assert.equal(omitted + head + tail, total, "the marker must account for every byte");
+    assert.ok(head >= HEAD_BYTES - 3 && head <= HEAD_BYTES, `head kept ${head} bytes`);
+    assert.ok(tail >= TAIL_BYTES - 3 && tail <= TAIL_BYTES, `tail kept ${tail} bytes`);
   }],
   ["a check whose timeout fires records 124 and a timeout", (dir, candidate) => {
     const evidence = runCheck(dir, candidate, { command: "sleep 5", timeoutMs: 200 });

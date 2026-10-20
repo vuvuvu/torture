@@ -627,7 +627,7 @@ function runCheckRunnerScenario(): void {
     assert.equal(slow?.exitStatus, 124);
     assert.ok((slow?.durationMs ?? 999999) < 2000);
     assert.ok(Buffer.byteLength(huge?.stdout ?? "", "utf8") < 1024);
-    assert.ok(huge?.stdout.includes("...[truncated 512 of"));
+    assert.equal(huge?.stdout, `${"x".repeat(128)}\n...[omitted 19488 of 20000 bytes: kept the first 128 and the last 384]...\n${"x".repeat(384)}`, "over-limit output keeps its first quarter and last three quarters around the omission marker");
 
     // Independent checks never share mutable execution state: a check that
     // rewrites a candidate file or leaves new files behind cannot change
@@ -797,7 +797,7 @@ function runPrepareCycleScenario(): void {
       artifactStore: store,
       now: () => "2026-08-31T00:34:00.000Z"
     });
-    assert.equal(dirtyPrepare.route, "BLOCKED");
+    assert.equal(dirtyPrepare.route, null, "prepare-only derives no route, failed attempts included");
     assert.equal(dirtyPrepare.problem, "workspace-not-clean");
     assert.equal(dirtyPrepare.prepared, false);
     assert.equal(dirtyPrepare.packetPath, undefined);
@@ -815,7 +815,7 @@ function runPrepareCycleScenario(): void {
       artifactStore: store,
       now: () => "2026-08-31T00:35:00.000Z"
     });
-    assert.equal(unavailablePrepare.route, "BLOCKED");
+    assert.equal(unavailablePrepare.route, null, "prepare-only derives no route, failed attempts included");
     assert.equal(unavailablePrepare.problem, "workspace-observation-unavailable");
     assert.equal(unavailablePrepare.prepared, false);
     assert.equal(unavailablePrepare.packetPath, undefined);
@@ -827,7 +827,7 @@ function runPrepareCycleScenario(): void {
       artifactStore: store,
       now: () => "2026-08-31T00:36:00.000Z"
     });
-    assert.equal(mismatchedPrepare.route, "BLOCKED");
+    assert.equal(mismatchedPrepare.route, null, "prepare-only derives no route, failed attempts included");
     assert.equal(mismatchedPrepare.problem, "workspace-candidate-mismatch");
     assert.equal(mismatchedPrepare.prepared, false);
     assert.equal(mismatchedPrepare.packetPath, undefined);

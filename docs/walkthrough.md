@@ -104,8 +104,10 @@ immediately.
 **Out:** the parsed intent is handed to `runCycle`, and the cycle's outcome is
 printed as JSON. A receipt-bearing result normally uses its route as the
 process exit code: `APPROVED=0`, `LOOP=20`, `BLOCKED=21`, `ESCALATE=22`
-(`src/core/derive-route.ts`). `--prepare-only` also exits 0 without a critic
-or receipt; an unpersisted completed receipt exits 21 for storage failure.
+(`src/core/derive-route.ts`). A successful `--prepare-only` run also exits 0
+without a critic or receipt; one that stops exits as its stop does, reports
+`prepareOnly: true` and derives no route. An unpersisted completed receipt exits 21 for
+storage failure.
 
 **Why this shape:** the route-shaped exit code is the machine-readable verdict
 for a completed persisted review. An outer coordinator can branch on it, but
@@ -205,7 +207,7 @@ and a check can still write anywhere its user can. Each check command runs insid
 scrubbed environment — only `PATH`, `HOME`,
 `TMPDIR`, a fixed locale, and a `TORTURE_DECLARED_CHECK=1` marker. Each
 run captures exit status, wall-clock duration, timeout detection, and
-stdout/stderr **bounded to 8000 bytes with truncation explicitly marked**.
+stdout/stderr **each keeping at most 8000 bytes of output, with any omission explicitly marked**.
 `timedOut` is true only when the check's own timeout fired, and that check
 records exit status 124. A check that exits on its own records its own exit
 status, whatever the size of its output. A check ended by a signal its
@@ -218,12 +220,24 @@ check's `commit`.
 
 The check's stdout and stderr go to two files in its root, not to in-memory
 pipes, so output size can never end a check. After the check exits, TORTURE
-keeps the first 8000 bytes of each file, and the truncation marker
-(`...[truncated 8000 of N bytes]`) gives the output's real size in bytes.
-Two consequences follow. Output is not capped while the check runs, so a
-runaway check can fill the disk until its timeout fires; a check could
-already write anywhere its user can, so this adds no new reach. And the
-check ends when its shell exits: a background process it started is not
+records each file whole if it holds at most 8000 bytes. A longer file keeps
+its first 2000 and last 6000 bytes, joined by a marker
+(`...[omitted M of N bytes: kept the first 2000 and the last 6000]...`)
+giving the bytes omitted from the middle and the output's real size. The
+marker is added beyond the 8000 bytes, as the earlier marker was. The
+tail gets most of the budget because test runners print failures and totals
+last; a failure printed only in the omitted middle is not recorded. Each cut
+falls between UTF-8 characters, so up to three bytes fewer may be kept on
+each side, and the marker gives the counts actually kept. Receipts written
+by earlier kernels, whose packets kept only the first 8000 bytes, still
+verify. The approval gate uses each check's exit status and timeout, not its
+output, but the critic reads the output, so what is kept can influence its
+judgment.
+
+Writing output to files has two consequences. Output is not capped while
+the check runs, so a runaway check can fill the disk until its timeout
+fires; a check could already write anywhere its user can, so this adds no
+new reach. And the check ends when its shell exits: a background process it started is not
 waited for, even if it still holds the check's output, and output written
 after the shell exits is not recorded. A background process is also not
 stopped when its check ends; only the shell is signalled on timeout.
