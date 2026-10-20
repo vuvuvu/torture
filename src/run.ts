@@ -356,15 +356,18 @@ function isInsideDirectory(candidateDir: string, directory: string): boolean {
 // K4 validate judgment and provenance -> K5 emit one decision receipt.
 // prepareOnly on every result is the requested mode, stops included, not
 // whether preparation succeeded (that is `prepared`): handoff tells a
-// prepare-only stop from a review only by this field, and a prepare-only
-// run must not be handed off as though a review occurred.
+// prepare-only stop from a review only by this field. A prepare-only run
+// derives no route, failed attempts included, so a stop that a live run
+// reports as BLOCKED is reported here as route null with the same problem
+// and exit code.
 // Reference: docs/integration-protocol.md "Prepare-only"; pinned by
 // tests/protocol-conformance.ts R9, H20 and L7.
 export function runCycle(options: CycleOptions): CycleOutcome {
   const progress: CycleProgress = { reviewerInvocation: "not-invoked", prepared: false };
   const prepareOnly = options.prepareOnly === true;
   try {
-    return { ...runCycleSteps(options, progress), prepareOnly };
+    const outcome = runCycleSteps(options, progress);
+    return prepareOnly ? { ...outcome, prepareOnly, route: null, routeReason: undefined } : { ...outcome, prepareOnly };
   } catch (error) {
     // Recoverable unexpected exceptions only: a host or process failure that
     // prevents this code from running produces no structured result.
