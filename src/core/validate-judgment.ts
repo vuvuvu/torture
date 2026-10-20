@@ -3,6 +3,20 @@ import { isHex64, isPlainObject } from "./helpers.ts";
 import { JUDGMENT_STATUSES, validateJudgmentShape } from "./judgment-schema.ts";
 import { PACKET_VERSION, type CriticJudgment, type ObligationKind, type ReviewPacket, type ValidationResult, type Violation } from "./types.ts";
 
+// Deterministic admission of the critic's judgment (I6). The critic
+// proposes; this code decides admission. An APPROVED that contradicts what the critic itself
+// recorded (a finding of any severity, an unsupported claim, non-PASS
+// checked evidence, an unmet obligation) or what the packet records about
+// declared checks is refused, and the run routes BLOCKED. These rules govern
+// what the critic recorded, not whether it looked.
+// verify.ts re-runs this validator on stored receipts under the current
+// rules, so tightening a rule here can make receipts from earlier kernels
+// fail verification.
+// Reference: docs/integration-protocol.md, "Review contract" and "What is
+// enforced and what is measured"; docs/trust-model.md, "Approval rules";
+// conformance A2-A7; the validate-judgment fixtures in
+// fixtures/check-plan.json; check plan "frozen receipts from earlier kernels
+// still verify".
 export function validateJudgment({ judgment, packet }: { judgment: unknown; packet: ReviewPacket }): ValidationResult {
   const violations: Violation[] = validateJudgmentShape(judgment);
   if (!isPlainObject(judgment)) {
@@ -35,6 +49,8 @@ function deriveLogicalViolations(judgment: CriticJudgment, packet: ReviewPacket)
   const coverage = obligationCoverage(judgment, packet, violations);
 
   if (status === "APPROVED") {
+    // Every recorded finding blocks approval, minor included: findings are
+    // only for material problems, so there is no non-blocking channel.
     if (findings.length > 0) {
       violations.push({
         rule: "judgment.contradiction.approvedWithFinding",
@@ -53,6 +69,8 @@ function deriveLogicalViolations(judgment: CriticJudgment, packet: ReviewPacket)
         detail: "evidenceChecked contains FAIL or NOT_RUN alongside APPROVED"
       });
     }
+    // Read from the packet, not the judgment: a failed or timed-out
+    // declared check blocks approval whatever the critic recorded.
     if (packet.checkEvidence.some((entry) => entry.exitStatus !== 0 || entry.timedOut)) {
       violations.push({
         rule: "judgment.contradiction.approvedWithFailedPacketEvidence",
@@ -65,6 +83,10 @@ function deriveLogicalViolations(judgment: CriticJudgment, packet: ReviewPacket)
         detail: `${coverage.unmet} declared obligation(s) are FAIL or UNSUPPORTED alongside APPROVED`
       });
     }
+    // criticRouting.returnTo (Landing, Human) is part of the critic's output
+    // contract and is checked here for consistency only; a route grants no
+    // landing or workflow authority (I8). Reference: docs/routes.md,
+    // "APPROVED"; prompts/critic.md.
     if (returnTo !== "Landing") {
       violations.push({
         rule: "judgment.contradiction.approvedReturnTo",
@@ -114,6 +136,10 @@ function deriveLogicalViolations(judgment: CriticJudgment, packet: ReviewPacket)
 // every worker claim, addressed by position. The validator, not the
 // critic's prose, decides whether each one received exactly one verdict.
 // Legacy packets declare no obligations and are not subject to this rule.
+// Coverage is checked by index only. A judgment that swaps two verdicts but
+// still covers every index passes, so the packet's arrays must keep the
+// intent's order exactly (build-packet.ts).
+// Reference: prompts/critic.md (obligationVerdicts); conformance A2 and A3.
 function obligationCoverage(judgment: CriticJudgment, packet: ReviewPacket, violations: Violation[]): { unmet: number } {
   if (packet.version !== PACKET_VERSION) {
     return { unmet: 0 };

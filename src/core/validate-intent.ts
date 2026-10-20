@@ -1,6 +1,18 @@
 import { isGitSha, isPlainObject, violation } from "./helpers.ts";
 import { INTENT_SOURCES, type DeclaredCheck, type ReviewIntent, type SupportingFileSelector, type Violation } from "./types.ts";
 
+// Shape validation of the caller's intent. It keeps the two authority
+// classes apart: the caller's obligation (mission, acceptanceCriteria,
+// intentSource, callerRequest) and the worker's untrusted workerClaims,
+// which cannot narrow it. It checks shape, not who wrote the obligation:
+// intentSource is recorded as declared (D1 is open).
+// schemas/intent.schema.json must accept and refuse exactly what this
+// function does; change both together. Unknown keys are deliberately
+// ignored by both, and a required string is refused only when it is empty:
+// a whitespace-only mission, criterion, claim or check command passes.
+// Reference: docs/trust-model.md, "Intent boundary"; docs/calling-torture.md,
+// "Intent"; check plan "intent schema mirrors validateIntent on every probe
+// case" (fixtures/intent/intent-parity-cases.json).
 export function validateIntent(intent: unknown): Violation[] {
   const violations: Violation[] = [];
   if (!isPlainObject(intent)) {
