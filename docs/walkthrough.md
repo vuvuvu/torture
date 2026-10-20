@@ -205,7 +205,7 @@ and a check can still write anywhere its user can. Each check command runs insid
 scrubbed environment — only `PATH`, `HOME`,
 `TMPDIR`, a fixed locale, and a `TORTURE_DECLARED_CHECK=1` marker. Each
 run captures exit status, wall-clock duration, timeout detection, and
-stdout/stderr **bounded to 8000 bytes each, with any omission explicitly marked**.
+stdout/stderr **each keeping at most 8000 bytes of output, with any omission explicitly marked**.
 `timedOut` is true only when the check's own timeout fired, and that check
 records exit status 124. A check that exits on its own records its own exit
 status, whatever the size of its output. A check ended by a signal its
@@ -222,6 +222,7 @@ records each file whole if it holds at most 8000 bytes. A longer file keeps
 its first 2000 and last 6000 bytes, joined by a marker
 (`...[omitted M of N bytes: kept the first 2000 and the last 6000]...`)
 giving the bytes omitted from the middle and the output's real size. The
+marker is added beyond the 8000 bytes, as the earlier marker was. The
 tail gets most of the budget because test runners print failures and totals
 last; a failure printed only in the omitted middle is not recorded. Each cut
 falls between UTF-8 characters, so up to three bytes fewer may be kept on

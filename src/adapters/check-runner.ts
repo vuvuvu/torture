@@ -69,8 +69,8 @@ function buildScrubbedEnv(): NodeJS.ProcessEnv {
 
 // Up to limitBytes, a check's output file is recorded whole. Over it, the
 // record keeps the file's first quarter and its last three quarters, joined
-// by a marker giving the bytes omitted, the file's real size and the bytes
-// kept on each side. The tail gets most of the budget because test runners
+// by a marker, added beyond limitBytes, giving the bytes omitted, the file's
+// real size and the bytes kept on each side. The tail gets most of the budget because test runners
 // print failures and totals last; anything printed only in the omitted
 // middle is lost. Each cut moves at most three bytes so it falls between
 // UTF-8 characters, so up to six bytes under the limit may be kept. The
