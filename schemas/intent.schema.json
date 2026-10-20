@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://raw.githubusercontent.com/vuvuvu/torture/main/schemas/intent.schema.json",
   "title": "ReviewIntent",
-  "description": "The review contract a calling harness hands to `torture run --intent <path>`. This schema mirrors src/core/validate-intent.ts so callers can validate before spending anything; the kernel's own validator remains the authoritative enforcement at run time. Unknown properties are accepted and ignored, exactly as the validator ignores them. The three disclosure fields are nullable because the validator coalesces null to empty (`?? []`).",
+  "description": "The review contract a calling harness hands to `torture run --intent <path>`. This schema mirrors src/core/validate-intent.ts so callers can validate before spending anything; the kernel's own validator remains the authoritative enforcement at run time. Unknown properties are accepted and ignored, exactly as the validator ignores them. The three disclosure fields are nullable because the validator coalesces null to empty (`?? []`). Fields with `\"pattern\": \"\\\\S\"` must contain a non-whitespace character; the pattern uses ECMAScript regular-expression semantics, as the kernel does, so a validator built on another regex engine can disagree on rare characters such as U+0085 or U+FEFF. Values are never trimmed.",
   "type": "object",
   "required": ["intentVersion", "repo", "base", "candidate", "mission", "acceptanceCriteria", "intentSource", "workerClaims", "checks"],
   "properties": {
@@ -64,7 +64,7 @@
           "command": { "type": "string", "minLength": 1, "pattern": "\\S" }
         }
       },
-      "description": "Commands the kernel runs in a clean extraction of the candidate commit; their recorded exit status and bounded output are the check evidence. At least one is required: an intent with zero checks asks the critic to approve prose, not behavior."
+      "description": "Commands the kernel runs in a clean extraction of the candidate commit; their recorded exit status and bounded output are the check evidence. At least one is required: an intent with zero checks asks the critic to approve prose, not behavior. A whitespace-only command is refused, but an accepted command is not thereby meaningful: `true` exits 0 and is recorded as passing."
     },
     "supportingFiles": {
       "type": ["array", "null"],
