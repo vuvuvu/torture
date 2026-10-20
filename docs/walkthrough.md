@@ -105,8 +105,8 @@ immediately.
 printed as JSON. A receipt-bearing result normally uses its route as the
 process exit code: `APPROVED=0`, `LOOP=20`, `BLOCKED=21`, `ESCALATE=22`
 (`src/core/derive-route.ts`). A successful `--prepare-only` run also exits 0
-without a critic or receipt; one that stops exits as its stop does and still
-reports `prepareOnly: true`. An unpersisted completed receipt exits 21 for
+without a critic or receipt; one that stops exits as its stop does, reports
+`prepareOnly: true` and derives no route. An unpersisted completed receipt exits 21 for
 storage failure.
 
 **Why this shape:** the route-shaped exit code is the machine-readable verdict
