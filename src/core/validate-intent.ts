@@ -1,11 +1,12 @@
 import { isGitSha, isPlainObject, violation } from "./helpers.ts";
 import { INTENT_SOURCES, type DeclaredCheck, type ReviewIntent, type SupportingFileSelector, type Violation } from "./types.ts";
 
-// Shape validation of the caller's intent. It keeps the two authority
-// classes apart: the caller's obligation (mission, acceptanceCriteria,
-// intentSource, callerRequest) and the worker's untrusted workerClaims,
-// which cannot narrow it. It checks shape, not who wrote the obligation:
-// intentSource is recorded as declared (D1 is open).
+// Shape validation of declared review intent. It keeps the intended caller
+// obligation (mission, acceptanceCriteria, callerRequest) separate from the
+// worker's untrusted workerClaims, which cannot narrow that obligation.
+// intentSource declares provenance (verbatim, harness, or worker reformulation);
+// this validator checks shape, not authorship or delegated task authority.
+// The intent-provenance decision D1 remains open.
 // schemas/intent.schema.json must accept and refuse exactly what this
 // function does; change both together. Unknown keys are deliberately
 // ignored by both, and a required string is refused only when it is empty:
