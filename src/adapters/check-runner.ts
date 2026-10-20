@@ -5,15 +5,16 @@ import path from "node:path";
 import { runGit } from "./git-command.ts";
 
 export const DEFAULT_CHECK_TIMEOUT_MS = 600000;
-// Each stream keeps at most its first DEFAULT_OUTPUT_LIMIT_BYTES, which
-// bounds what check output adds to the packet. Any cut is marked with the
-// stream's real size, never silent. Exit status and timeout are recorded
-// independently of output length: deterministic approval gating uses those
-// facts even when output is truncated. The critic can still assess the
-// captured output. Known limit: only the head is kept, so a summary printed
-// at the end of long output is lost.
-// Reference: docs/architecture.md, "Declared check runner";
-// tests/check-evidence.ts.
+// Each stream keeps at most DEFAULT_OUTPUT_LIMIT_BYTES of the check's own
+// output: all of it when it fits, otherwise its first quarter and last
+// three quarters, with an omission marker added on top of the limit (see
+// readBoundedOutput). Any cut is marked with the stream's real size, never
+// silent. Exit status and timeout are recorded independently of output
+// length: deterministic approval gating uses those facts even when output
+// is cut. The critic still reads the captured output. Known limit: output
+// printed only in the omitted middle is lost.
+// Reference: docs/walkthrough.md, "Stage 3"; docs/architecture.md,
+// "Declared check runner"; tests/check-evidence.ts.
 export const DEFAULT_OUTPUT_LIMIT_BYTES = 8000;
 export const TIMED_OUT_EXIT_STATUS = 124;
 export const SPAWN_FAILURE_EXIT_STATUS = 125;
