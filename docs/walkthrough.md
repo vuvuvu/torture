@@ -132,11 +132,14 @@ worker claims and is refused); `intentSource` must be declared and
 `workerClaims` must be non-empty; both
 commit ids must be full 40–64 character lowercase hex git object ids (short
 SHAs are rejected on purpose — a pinned subject must be unambiguous);
-the mission must be non-empty; criteria non-empty strings; every check
-must declare a command string.
+the mission, every criterion, every claim, a `callerRequest` when present,
+and every check command must contain a non-whitespace character (values are
+recorded as written, never trimmed). That refuses a blank check command, but
+an accepted command can still prove nothing: `true` exits 0.
 
-**Out:** a list of violations. Any violation ends the cycle with a
-`BLOCKED` outcome before anything touches the repository.
+**Out:** a list of violations. Any violation ends the cycle as an
+`invalid-intent` operational failure (exit 21, no route, no packet, no
+receipt) before anything touches the repository.
 
 **Why this shape:** the intent is the *question* being asked. If the
 question itself is malformed, no answer can be trusted, so the kernel

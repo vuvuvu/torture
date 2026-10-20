@@ -160,6 +160,12 @@ export function validatePacketShape(packet: unknown): Violation[] {
   requireNonEmptyString(packet, "repo", "packet.schema.repo", violations);
   requireGitSha(packet, "base", "packet.schema.base", violations);
   requireGitSha(packet, "candidate", "packet.schema.candidate", violations);
+  // Intent text and check commands stay non-empty here, not
+  // non-whitespace as intent admission now requires: verify runs this
+  // validator, and packets written before that admission rule must keep
+  // verifying. A stricter packet rule would need a new packet version.
+  // Reference: fixtures/receipt-compat/v1.4/blank-intent-content;
+  // docs/governance.md, GOV-08.
   requireNonEmptyString(packet, "mission", "packet.schema.mission", violations);
   const criteria = packet.acceptanceCriteria;
   if (!Array.isArray(criteria) || criteria.length === 0) {

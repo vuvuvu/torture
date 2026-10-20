@@ -416,6 +416,56 @@
       "name": "an empty callerRequest fails both",
       "expectedValid": false,
       "intent": { "intentVersion": "2", "intentSource": "harness", "callerRequest": "", "workerClaims": ["Added retries"], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "Add the retry policy and nothing else.", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": "npm test" }] }
+    },
+    {
+      "name": "a whitespace-only mission fails both",
+      "expectedValid": false,
+      "intent": { "intentVersion": "2", "intentSource": "harness", "workerClaims": ["Added retries"], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": " \t\n", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": "npm test" }] }
+    },
+    {
+      "name": "a single-space acceptance criterion fails both",
+      "expectedValid": false,
+      "intent": { "intentVersion": "2", "intentSource": "harness", "workerClaims": ["Added retries"], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "Add the retry policy and nothing else.", "acceptanceCriteria": ["Transient 503s retry twice", " "], "checks": [{ "command": "npm test" }] }
+    },
+    {
+      "name": "a tab-and-newline acceptance criterion fails both",
+      "expectedValid": false,
+      "intent": { "intentVersion": "2", "intentSource": "harness", "workerClaims": ["Added retries"], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "Add the retry policy and nothing else.", "acceptanceCriteria": ["\t\n"], "checks": [{ "command": "npm test" }] }
+    },
+    {
+      "name": "a no-break-space worker claim fails both",
+      "expectedValid": false,
+      "intent": { "intentVersion": "2", "intentSource": "harness", "workerClaims": ["\u00a0"], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "Add the retry policy and nothing else.", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": "npm test" }] }
+    },
+    {
+      "name": "a whitespace-only verbatim callerRequest fails both",
+      "expectedValid": false,
+      "intent": { "intentVersion": "2", "intentSource": "verbatim-request", "workerClaims": ["Added retries"], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "Add the retry policy and nothing else.", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": "npm test" }], "callerRequest": " \n " }
+    },
+    {
+      "name": "a whitespace-only callerRequest fails both even when not required",
+      "expectedValid": false,
+      "intent": { "intentVersion": "2", "intentSource": "harness", "workerClaims": ["Added retries"], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "Add the retry policy and nothing else.", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": "npm test" }], "callerRequest": "\u3000" }
+    },
+    {
+      "name": "a single-space check command fails both",
+      "expectedValid": false,
+      "intent": { "intentVersion": "2", "intentSource": "harness", "workerClaims": ["Added retries"], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "Add the retry policy and nothing else.", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": " " }] }
+    },
+    {
+      "name": "a newline-and-tab check command fails both",
+      "expectedValid": false,
+      "intent": { "intentVersion": "2", "intentSource": "harness", "workerClaims": ["Added retries"], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "Add the retry policy and nothing else.", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": "npm test" }, { "command": "\n\t" }] }
+    },
+    {
+      "name": "values with surrounding whitespace are accepted by both",
+      "expectedValid": true,
+      "intent": { "intentVersion": "2", "intentSource": "harness", "workerClaims": [" Added retries "], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "  Add the retry policy and nothing else.  ", "acceptanceCriteria": ["\tTransient 503s retry twice\n"], "checks": [{ "command": " npm test " }], "callerRequest": " Add retries. " }
+    },
+    {
+      "name": "both agree at the whitespace boundary: a zero-width-space mission is not ECMAScript whitespace",
+      "expectedValid": true,
+      "intent": { "intentVersion": "2", "intentSource": "harness", "workerClaims": ["Added retries"], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "\u200b", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": "npm test" }] }
     }
   ]
 }
