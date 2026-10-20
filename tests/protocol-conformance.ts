@@ -911,6 +911,58 @@ const cases: Record<string, () => void> = {
     assert.ok(outcome.packetPath !== undefined && existsSync(outcome.packetPath), "the persisted packet is still reported");
   },
 
+  // R9, prepare-only (docs/integration-protocol.md "Prepare-only"): a
+  // prepare-only operation must not be handed off as though a review
+  // occurred, and handoff tells them apart only by the run result's
+  // prepareOnly. So every structured result of a prepare-only run says it
+  // was one, whether it stops or succeeds; success is prepared with exit 0.
+  // A live run with the same stop says it was not.
+  "R9 every prepare-only run result says it was prepare-only, stops included": () => {
+    const dirty = buildRepo();
+    writeFileSync(path.join(dirty.dir, "stray.txt"), "dirty\n");
+    const throwingReader: SnapshotReaderPort = {
+      ...createGitSnapshotReader(),
+      readEvidence: () => { throw new Error("evidence exploded"); }
+    };
+    const stops: Array<[string, Partial<CycleOptions>, () => void]> = [
+      ["invalid-intent", { intent: { ...intent, mission: 7 } }, () => undefined],
+      ["invalid-budget-limit", {}, () => undefined],
+      ["invalid-range", { intent: { ...intent, candidate: "0".repeat(40) } }, () => undefined],
+      ["workspace-not-clean", { intent: { ...intent, repo: dirty.dir, base: dirty.base, candidate: dirty.candidate } }, () => undefined],
+      ["packet-over-budget", { maxPacketBytes: 10 }, () => undefined],
+      ["internal-error", { snapshotReader: throwingReader }, () => undefined]
+    ];
+    for (const [problem, options] of stops) {
+      for (const prepareOnly of [true, false]) {
+        const tag = `R9 ${problem}${prepareOnly ? " prepare-only" : " live"}`;
+        const run = () => cycle({ ...options, prepareOnly });
+        const outcome = problem === "invalid-budget-limit" ? withEnv("TORTURE_MAX_PACKET_BYTES", "abc", run) : run();
+        assert.equal(outcome.problem, problem, `${tag}: ${JSON.stringify(outcome)}`);
+        assert.equal(outcome.prepareOnly, prepareOnly, `${tag}: prepareOnly reports the requested mode`);
+        assert.equal(outcome.prepared, false, `${tag}: a stop is not a successful preparation`);
+        assert.notEqual(outcome.exitCode, 0, `${tag}: a stop never exits 0`);
+        assert.equal(outcome.reviewerInvocation, "not-invoked", tag);
+        assert.equal(JSON.parse(JSON.stringify(buildRunCommandOutput(outcome))).prepareOnly, prepareOnly, `${tag}: the printed result carries it`);
+      }
+    }
+    // Through the CLI: an unreadable intent file is refused before runCycle.
+    const missing = path.join(work, "r9-missing-intent.json");
+    const unreadable = runCli(["run", "--intent", missing, "--prepare-only"]);
+    assertOperational(unreadable.json, "file-unreadable", "R9 CLI prepare-only");
+    assert.equal(unreadable.json.prepareOnly, true, "R9 CLI: an unreadable intent under --prepare-only says prepare-only");
+    const unreadableLive = runCli(["run", "--intent", missing, "--reviewer", "no-such-reviewer"]);
+    assert.equal(unreadableLive.json.prepareOnly, false, "R9 CLI: the live counterpart does not");
+    const dirtyCli = runCli(["run", "--intent", writeIntentFile({ ...intent, repo: dirty.dir, base: dirty.base, candidate: dirty.candidate }), "--prepare-only", "--out", path.join(work, "runs-r9-cli")]);
+    assert.equal(dirtyCli.status, 21);
+    assert.equal(dirtyCli.json.problem, "workspace-not-clean");
+    assert.equal(dirtyCli.json.prepareOnly, true, "R9 CLI: a stopped prepare-only run says prepare-only");
+    // Success is still prepareOnly with prepared and exit 0.
+    const succeeded = cycle({ prepareOnly: true });
+    assert.equal(succeeded.prepareOnly, true);
+    assert.equal(succeeded.prepared, true);
+    assert.equal(succeeded.exitCode, 0);
+  },
+
   // D1: the default artifact root is a fixed durable location, not the
   // invocation directory. The same environment from two different working
   // directories lands in the same root and leaves both directories alone.
@@ -2268,6 +2320,38 @@ const cases: Record<string, () => void> = {
     assert.equal(exitCode, 0);
   },
 
+  // H20, prepare-only (docs/integration-protocol.md "Prepare-only"): a
+  // prepare-only run that stopped, before or after its checks, is not a
+  // review and is not handed off as one. The handoff takes no route from a
+  // prepare-only run result; the stop is the blocker. A live run with the
+  // same stop keeps its route (H6).
+  "H20 a stopped prepare-only run hands off as no review": () => {
+    const stops: Array<[string, (preparation: Record<string, unknown>) => Partial<CycleOptions>]> = [
+      ["workspace-not-clean", (preparation) => {
+        writeFileSync(path.join(preparation.repo as string, "stray.txt"), "dirty\n");
+        return {};
+      }],
+      ["packet-over-budget", () => ({ maxPacketBytes: 10 })]
+    ];
+    for (const [problem, options] of stops) {
+      const preparation = preparedSubject();
+      const { outcome, run } = reviewed(preparation, "prepare-only", options(preparation));
+      assert.equal(outcome.problem, problem, `H20 ${problem}: ${JSON.stringify(outcome)}`);
+      const { exitCode, result } = handoff({ scope: "accepted", preparation: supplied(preparation), runResult: supplied(run) });
+      assert.equal(exitCode, 21);
+      assert.equal(result.lifecycle.state, "incomplete");
+      assertReason(result, "no-review-occurred", `H20 ${problem}`);
+      assert.equal(result.review.occurred, false, `H20 ${problem}: no review occurred`);
+      assert.equal(result.review.route, null, `H20 ${problem}: no review route is handed off`);
+      assert.equal(result.review.routeReason, null);
+      assert.equal(result.review.routeSource, null);
+      assert.deepEqual(result.review.blocker?.problem, problem, `H20 ${problem}: the stop is the blocker`);
+      assert.equal(result.verification.state, "none");
+      assert.equal(result.invocation.state, "not-invoked");
+      assert.equal(result.runResult.continuity, "consistent");
+    }
+  },
+
   // C1, I11: a valid owned subject is removed through a thin public
   // command backed by importable logic. The source is untouched, no
   // external critic runs (a marker-writing claude and codex first on PATH
@@ -2827,6 +2911,38 @@ const cases: Record<string, () => void> = {
       assert.equal(disposed.result.cleanup, "removed", `L6 ${label}: ${JSON.stringify(disposed.result)}`);
       lifecycle.assertSourceUnchanged("cleanup");
       assert.deepEqual(lifecycle.counts, { resolutions: 1, invokes: 1 }, `L6 ${label}: consuming the failure invoked nothing more`);
+    }
+  },
+
+  // L7, prepare-only (docs/integration-protocol.md "Prepare-only"): a
+  // prepare-only lifecycle that stops, before its checks or after them,
+  // hands off through the public command as no review, invokes nothing, and
+  // still permits cleanup with the source unchanged.
+  "L7 a stopped prepare-only lifecycle hands off as no review and is cleaned up": () => {
+    const variants: Array<[string, (lifecycle: Lifecycle) => Partial<CycleOptions>]> = [
+      ["workspace-not-clean", (lifecycle) => {
+        writeFileSync(path.join(lifecycle.preparation.repo as string, "stray.txt"), "dirty\n");
+        return {};
+      }],
+      ["packet-over-budget", () => ({ maxPacketBytes: 10 })]
+    ];
+    for (const [problem, options] of variants) {
+      const lifecycle = startLifecycle(`L7 ${problem}`);
+      const { outcome, runFile } = runLifecycle(lifecycle, { prepareOnly: true, resolveRuntime: countedResolver(lifecycle, {}), ...options(lifecycle) });
+      assert.equal(outcome.problem, problem, `L7 ${problem}: ${JSON.stringify(outcome)}`);
+      assert.equal(outcome.prepareOnly, true);
+      assert.equal(outcome.packetPath, undefined, `L7 ${problem}: no packet`);
+      assert.deepEqual(lifecycle.counts, { resolutions: 0, invokes: 0 }, `L7 ${problem}: prepare-only resolves no reviewer and invokes nothing`);
+      const { status, json } = handOffLifecycle(lifecycle, runFile);
+      assert.equal(status, 21);
+      assert.equal(json.lifecycle.state, "incomplete");
+      assertReason(json, "no-review-occurred", `L7 ${problem}`);
+      assert.equal(json.review.occurred, false);
+      assert.equal(json.review.route, null);
+      assert.equal(json.review.blocker?.problem, problem);
+      assert.equal(json.verification.state, "none");
+      cleanUpLifecycle(lifecycle);
+      assert.deepEqual(lifecycle.counts, { resolutions: 0, invokes: 0 });
     }
   },
 
