@@ -627,7 +627,7 @@ function runCheckRunnerScenario(): void {
     assert.equal(slow?.exitStatus, 124);
     assert.ok((slow?.durationMs ?? 999999) < 2000);
     assert.ok(Buffer.byteLength(huge?.stdout ?? "", "utf8") < 1024);
-    assert.ok(huge?.stdout.includes("...[truncated 512 of"));
+    assert.equal(huge?.stdout, `${"x".repeat(128)}\n...[omitted 19488 of 20000 bytes: kept the first 128 and the last 384]...\n${"x".repeat(384)}`, "over-limit output keeps its first quarter and last three quarters around the omission marker");
 
     // Independent checks never share mutable execution state: a check that
     // rewrites a candidate file or leaves new files behind cannot change
