@@ -327,7 +327,7 @@ land in a new directory. Re-validating from disk closes the
 gap between "what I meant to write" and "what was written" — the
 persisted binding must be the one that was verified. The prepare-only
 stop exists so evidence assembly can be inspected (or audited) before
-any reviewer is paid.
+any reviewer is invoked.
 
 ## Stage 6 — Reviewer admission: probe before spend
 
