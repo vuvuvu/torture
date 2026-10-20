@@ -797,7 +797,7 @@ function runPrepareCycleScenario(): void {
       artifactStore: store,
       now: () => "2026-08-31T00:34:00.000Z"
     });
-    assert.equal(dirtyPrepare.route, "BLOCKED");
+    assert.equal(dirtyPrepare.route, null, "prepare-only derives no route, failed attempts included");
     assert.equal(dirtyPrepare.problem, "workspace-not-clean");
     assert.equal(dirtyPrepare.prepared, false);
     assert.equal(dirtyPrepare.packetPath, undefined);
@@ -815,7 +815,7 @@ function runPrepareCycleScenario(): void {
       artifactStore: store,
       now: () => "2026-08-31T00:35:00.000Z"
     });
-    assert.equal(unavailablePrepare.route, "BLOCKED");
+    assert.equal(unavailablePrepare.route, null, "prepare-only derives no route, failed attempts included");
     assert.equal(unavailablePrepare.problem, "workspace-observation-unavailable");
     assert.equal(unavailablePrepare.prepared, false);
     assert.equal(unavailablePrepare.packetPath, undefined);
@@ -827,7 +827,7 @@ function runPrepareCycleScenario(): void {
       artifactStore: store,
       now: () => "2026-08-31T00:36:00.000Z"
     });
-    assert.equal(mismatchedPrepare.route, "BLOCKED");
+    assert.equal(mismatchedPrepare.route, null, "prepare-only derives no route, failed attempts included");
     assert.equal(mismatchedPrepare.problem, "workspace-candidate-mismatch");
     assert.equal(mismatchedPrepare.prepared, false);
     assert.equal(mismatchedPrepare.packetPath, undefined);

@@ -354,10 +354,20 @@ function isInsideDirectory(candidateDir: string, directory: string): boolean {
 
 // The single cycle: K1 prepare -> K2 authorize -> K3 one fresh critic ->
 // K4 validate judgment and provenance -> K5 emit one decision receipt.
+// prepareOnly on every result is the requested mode, stops included, not
+// whether preparation succeeded (that is `prepared`): handoff tells a
+// prepare-only stop from a review only by this field. A prepare-only run
+// derives no route, failed attempts included, so a stop that a live run
+// reports as BLOCKED is reported here as route null with the same problem
+// and exit code.
+// Reference: docs/integration-protocol.md "Prepare-only"; pinned by
+// tests/protocol-conformance.ts R9, H20 and L7.
 export function runCycle(options: CycleOptions): CycleOutcome {
   const progress: CycleProgress = { reviewerInvocation: "not-invoked", prepared: false };
+  const prepareOnly = options.prepareOnly === true;
   try {
-    return runCycleSteps(options, progress);
+    const outcome = runCycleSteps(options, progress);
+    return prepareOnly ? { ...outcome, prepareOnly, route: null, routeReason: undefined } : { ...outcome, prepareOnly };
   } catch (error) {
     // Recoverable unexpected exceptions only: a host or process failure that
     // prevents this code from running produces no structured result.
@@ -365,7 +375,7 @@ export function runCycle(options: CycleOptions): CycleOutcome {
     const detail = (message.split("\n")[0] ?? "").slice(0, INTERNAL_ERROR_DETAIL_LIMIT);
     return {
       prepared: progress.prepared,
-      prepareOnly: false,
+      prepareOnly,
       route: progress.route ?? null,
       reviewerInvocation: progress.reviewerInvocation,
       exitCode: INTERNAL_ERROR_EXIT_CODE,
