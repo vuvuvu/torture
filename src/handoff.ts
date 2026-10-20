@@ -540,7 +540,16 @@ function assemble(input: HandoffInput, dependencies: HandoffDependencies): Hando
         omittedEvidence: packet.omittedEvidence
       },
       findings: judgment === null ? null : judgment.findings ?? null,
-      blocker
+      blocker,
+      // The persisted receipt's recorded admission outcome, verbatim, so a
+      // refused judgment's handoff names the rules that refused it. Like the
+      // route it is the receipt's record whatever verification.state says;
+      // verification binds its valid flag and ordered rule ids, not the
+      // detail wording. Null without a persisted receipt: a run result's own
+      // violations are not verified from one, so they are not promoted here.
+      // Reference: docs/integration-protocol.md "Verification and handoff";
+      // pinned by tests/protocol-conformance.ts H21-H25.
+      judgmentValidation: receipt === null ? null : receipt.validation ?? null
     },
     receiptPersistence: {
       atRun,
