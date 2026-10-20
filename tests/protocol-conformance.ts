@@ -983,6 +983,95 @@ const cases: Record<string, () => void> = {
     assert.equal(succeeded.exitCode, 0);
   },
 
+  // R10, I8 (docs/integration-protocol.md, operational failures): intent
+  // admission refuses required content and check commands that are empty or
+  // whitespace-only, live and prepare-only, before any evidence: no packet,
+  // no receipt, no declared check executed. Whitespace is ECMAScript `\s`;
+  // accepted values are recorded verbatim, never trimmed. Refusal is input
+  // hygiene only: it does not make an accepted check meaningful.
+  "R10 whitespace-only intent content is refused before evidence: no packet, no receipt, no check": () => {
+    const blanks: Array<[string, Record<string, unknown>, string]> = [
+      ["mission", { mission: " \t\n" }, "intent.schema.mission"],
+      ["criterion", { acceptanceCriteria: ["a.txt reads two", " "] }, "intent.schema.acceptanceCriteria"],
+      ["claim", { workerClaims: [" 　"] }, "intent.schema.workerClaims"],
+      ["verbatim callerRequest", { callerRequest: " \n " }, "intent.schema.callerRequest"],
+      ["harness callerRequest", { intentSource: "harness", callerRequest: " " }, "intent.schema.callerRequest"],
+      ["check command", { checks: [{ command: " " }] }, "intent.schema.checks"],
+      ["multi-line check command", { checks: [{ command: "\n\t" }] }, "intent.schema.checks"]
+    ];
+    for (const [label, change, rule] of blanks) {
+      for (const prepareOnly of [false, true]) {
+        const tag = `R10 blank ${label}${prepareOnly ? " prepare-only" : " live"}`;
+        const subject = marked(`r10-${label.replace(/ /g, "-")}-${prepareOnly ? "prepare" : "live"}`);
+        // The marker check stays declared after any blank command, so a
+        // refusal that came after evidence would leave the marker behind.
+        const checks = Array.isArray(change.checks) ? [...(change.checks as unknown[]), ...subject.intent.checks] : subject.intent.checks;
+        const runsDir = path.join(work, `runs-r10-${label.replace(/ /g, "-")}-${prepareOnly ? "prepare" : "live"}`);
+        const outcome = record(runCycle({
+          intent: { ...subject.intent, ...change, checks },
+          prepareOnly,
+          snapshotReader: createGitSnapshotReader(),
+          artifactStore: createFsArtifactStore({ baseDir: runsDir }),
+          reviewerName: "stub",
+          resolveRuntime: admitted(stubRuntime({}))
+        }));
+        assertOperational(outcome, "invalid-intent", tag);
+        assert.equal(outcome.prepareOnly, prepareOnly, `${tag}: prepareOnly reports the requested mode`);
+        assert.ok(outcome.violations?.some((entry) => entry.rule === rule), `${tag}: expected ${rule}, got ${JSON.stringify(outcome.violations)}`);
+        assertBeforeChecks(outcome, subject, tag);
+        assert.equal(existsSync(runsDir) && readdirSync(runsDir).length > 0, false, `${tag}: no run directory, packet or receipt on disk`);
+      }
+    }
+
+    // Through the CLI, with an explicit --out that must stay empty.
+    const viaCli = marked("r10-cli");
+    const cliOut = path.join(work, "runs-r10-cli");
+    const cliRun = runCli(["run", "--intent", writeIntentFile({ ...viaCli.intent, mission: "   " }), "--prepare-only", "--out", cliOut]);
+    assert.equal(cliRun.status, 21, `R10 CLI: ${JSON.stringify(cliRun.json)}`);
+    assertOperational(cliRun.json, "invalid-intent", "R10 CLI");
+    assertBeforeChecks(cliRun.json, viaCli, "R10 CLI");
+    assert.equal(existsSync(cliOut) && readdirSync(cliOut).length > 0, false, "R10 CLI: --out holds no packet or receipt");
+
+    // Surrounding whitespace is not blank: the values are admitted and the
+    // packet records them byte for byte.
+    const padded = cycle({
+      prepareOnly: true,
+      intent: { ...intent, mission: "  Change a.txt to two.  ", acceptanceCriteria: ["\ta.txt reads two\n"], checks: [{ command: " cat a.txt " }] }
+    });
+    assert.equal(padded.prepared, true, `R10 padded: ${JSON.stringify(padded)}`);
+    const paddedPacket = JSON.parse(readFileSync(padded.packetPath as string, "utf8")) as { mission: string; acceptanceCriteria: string[]; checkEvidence: Array<{ command: string; exitStatus: number }> };
+    assert.equal(paddedPacket.mission, "  Change a.txt to two.  ", "R10 padded: the mission is recorded verbatim");
+    assert.deepEqual(paddedPacket.acceptanceCriteria, ["\ta.txt reads two\n"], "R10 padded: criteria are recorded verbatim");
+    assert.equal(paddedPacket.checkEvidence[0]?.command, " cat a.txt ", "R10 padded: the command is recorded verbatim");
+    assert.equal(paddedPacket.checkEvidence[0]?.exitStatus, 0);
+
+    // Backward compatibility: verify checks packet and receipt consistency,
+    // not intent admission. A receipt frozen from the 0.2.0-rc.9 kernel,
+    // which still admitted these blanks and approved them through a stub
+    // critic, verifies unchanged, though its intent is now refused.
+    const frozen = path.join(root, "fixtures", "receipt-compat", "v1.4", "blank-intent-content");
+    const frozenPacket = JSON.parse(readFileSync(path.join(frozen, "packet.json"), "utf8")) as Record<string, unknown>;
+    const frozenReceipt = JSON.parse(readFileSync(path.join(frozen, "receipt.json"), "utf8")) as Record<string, unknown>;
+    assert.equal(frozenReceipt.kernelVersion, "0.2.0-rc.9", "R10 frozen: written by the pre-fix kernel");
+    assert.equal(frozenReceipt.route, "APPROVED", "R10 frozen: the worst case an archive can hold");
+    assert.equal(frozenPacket.mission, "   ", "R10 frozen: the fixture carries a blank mission");
+    assert.deepEqual((frozenPacket.checkEvidence as Array<{ command: string }>).map((entry) => entry.command), [" "], "R10 frozen: and a blank check command");
+    assert.deepEqual(verifyReceipt({ receipt: frozenReceipt, packet: frozenPacket }).violations, [], "R10 frozen: the old receipt still verifies");
+    const verified = spawnSync(process.execPath, [cli, "verify", "--receipt", path.join(frozen, "receipt.json")], { cwd: work, encoding: "utf8" });
+    assert.equal(verified.status, 0, `R10 frozen: torture verify exits 0: ${verified.stdout}${verified.stderr}`);
+    assert.equal((JSON.parse(verified.stdout) as { verified: boolean }).verified, true);
+    const reconstructed = {
+      ...intent,
+      mission: frozenPacket.mission,
+      acceptanceCriteria: frozenPacket.acceptanceCriteria,
+      callerRequest: frozenPacket.callerRequest,
+      workerClaims: frozenPacket.workerClaims,
+      checks: [{ command: " " }]
+    };
+    const refused = cycle({ prepareOnly: true, intent: reconstructed });
+    assertOperational(refused, "invalid-intent", "R10 frozen intent, admitted again");
+  },
+
   // D1: the default artifact root is a fixed durable location, not the
   // invocation directory. The same environment from two different working
   // directories lands in the same root and leaves both directories alone.
