@@ -104,8 +104,10 @@ immediately.
 **Out:** the parsed intent is handed to `runCycle`, and the cycle's outcome is
 printed as JSON. A receipt-bearing result normally uses its route as the
 process exit code: `APPROVED=0`, `LOOP=20`, `BLOCKED=21`, `ESCALATE=22`
-(`src/core/derive-route.ts`). `--prepare-only` also exits 0 without a critic
-or receipt; an unpersisted completed receipt exits 21 for storage failure.
+(`src/core/derive-route.ts`). A successful `--prepare-only` run also exits 0
+without a critic or receipt; one that stops exits as its stop does and still
+reports `prepareOnly: true`. An unpersisted completed receipt exits 21 for
+storage failure.
 
 **Why this shape:** the route-shaped exit code is the machine-readable verdict
 for a completed persisted review. An outer coordinator can branch on it, but
