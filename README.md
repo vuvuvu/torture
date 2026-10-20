@@ -116,8 +116,6 @@ torture run --intent /absolute/path/to/intent.json --reviewer claude
 
 ## Documentation
 
-The documents in this repository are canonical. The [GitHub wiki](https://github.com/vuvuvu/torture/wiki) is supplementary.
-
 - [Getting started](docs/getting-started.md) takes you from install to a first review, and where each piece lives.
 - [Reviewer setup](docs/reviewer-setup.md) covers the Codex and Claude reviewer CLIs.
 - [Troubleshooting](docs/troubleshooting.md) has one entry per readiness problem and common failures.
