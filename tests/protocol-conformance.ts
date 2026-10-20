@@ -2465,6 +2465,158 @@ const cases: Record<string, () => void> = {
     }
   },
 
+  // H21-H26, refused judgments: the handoff carries the persisted receipt's
+  // recorded validation as review.judgmentValidation, so a BLOCKED
+  // invalid-judgment handoff names the admission rules that refused the
+  // judgment instead of an empty findings list and a null blocker. It is
+  // the receipt's record, verbatim. For a receipt that records a judgment,
+  // verification.state says whether its validity flag and rule ids were
+  // re-derived; for one that records none, H26 pins that the rule ids are not.
+  // Reference: docs/integration-protocol.md "Verification and handoff".
+
+  // H21: an APPROVED judgment against a failing declared check is refused,
+  // and the handoff names the rule. findings stays the refused judgment's
+  // own (empty) list.
+  "H21 a refused approval hands off the admission rule that refused it": () => {
+    const preparation = preparedSubject();
+    const { outcome, run } = reviewed(preparation, "APPROVED", { intent: intentFor(preparation, { checks: [{ command: "cat a.txt" }, { command: "exit 3" }] }) });
+    assert.equal(outcome.routeReason, "invalid-judgment", `H21: ${JSON.stringify(outcome.violations ?? outcome.problem)}`);
+    const { exitCode, result } = handoff({ scope: "accepted", preparation: supplied(preparation), runResult: supplied(run) });
+    assert.equal(exitCode, 0);
+    assert.equal(result.lifecycle.state, "verified", JSON.stringify(result.lifecycle));
+    assert.equal(result.verification.state, "verified");
+    assert.equal(result.review.route, "BLOCKED");
+    assert.equal(result.review.routeReason, "invalid-judgment");
+    assert.equal(result.review.judgmentValidation?.valid, false, `H21: ${JSON.stringify(result.review)}`);
+    assert.ok(
+      (result.review.judgmentValidation.violations as Array<{ rule: string }>).some((entry) => entry.rule === "judgment.contradiction.approvedWithFailedPacketEvidence"),
+      `H21: the refusing rule is handed off: ${JSON.stringify(result.review.judgmentValidation)}`
+    );
+    const receipt = JSON.parse(readFileSync(run.receiptPath as string, "utf8")) as { validation: unknown };
+    assert.deepEqual(result.review.judgmentValidation, receipt.validation, "H21: the receipt's validation, verbatim");
+    assert.deepEqual(result.review.findings, [], "H21: findings are unchanged: the refused judgment recorded none");
+    assert.equal(result.review.blocker, null, "H21: the blocker is unchanged");
+  },
+
+  // H22: an admitted judgment hands off its validation too.
+  "H22 an admitted judgment hands off valid validation": () => {
+    const preparation = preparedSubject();
+    const { run } = reviewed(preparation, "APPROVED");
+    const { result } = handoff({ scope: "accepted", preparation: supplied(preparation), runResult: supplied(run) });
+    assert.equal(result.review.route, "APPROVED");
+    assert.equal(result.verification.state, "verified");
+    assert.deepEqual(result.review.judgmentValidation, { valid: true, violations: [] });
+  },
+
+  // H23: receipts written by earlier kernels (frozen, never edited) hand
+  // off with the validation they record, the pre-review skip receipt
+  // included.
+  "H23 frozen receipts hand off their recorded validation": () => {
+    const compat = path.join(root, "fixtures", "receipt-compat");
+    let count = 0;
+    for (const version of readdirSync(compat, { withFileTypes: true }).filter((entry) => entry.isDirectory())) {
+      for (const scenario of readdirSync(path.join(compat, version.name), { withFileTypes: true }).filter((entry) => entry.isDirectory())) {
+        const dir = path.join(compat, version.name, scenario.name);
+        const receiptPath = path.join(dir, "receipt.json");
+        const receipt = JSON.parse(readFileSync(receiptPath, "utf8")) as { validation: unknown };
+        const { result } = handoff({ scope: "accepted", packetPath: path.join(dir, "packet.json"), receiptPath });
+        const label = `H23 ${version.name}/${scenario.name}`;
+        assert.equal(result.verification.state, "verified", `${label}: ${JSON.stringify(result.verification.violations)}`);
+        assert.deepEqual(result.review.judgmentValidation, receipt.validation, `${label}: the recorded validation, verbatim`);
+        count += 1;
+      }
+    }
+    assert.ok(count > 0);
+  },
+
+  // H24: with no persisted receipt there is no recorded validation to
+  // relay. That includes a receipt the run could not persist: the run
+  // result's own violations are not verified from a persisted receipt, so
+  // the handoff does not promote them.
+  "H24 without a persisted receipt judgmentValidation is null": () => {
+    const prepareOnly = preparedSubject();
+    const prepared = handoff({ scope: "accepted", preparation: supplied(prepareOnly), runResult: supplied(reviewed(prepareOnly, "prepare-only").run) }).result;
+    assert.equal(prepared.verification.state, "packet-only");
+    assert.equal(prepared.review.judgmentValidation, null, "H24 prepare-only");
+
+    const invalidIntent = preparedSubject();
+    const operational = handoff({ scope: "accepted", preparation: supplied(invalidIntent), runResult: supplied(reviewed(invalidIntent, "APPROVED", { intent: intentFor(invalidIntent, { mission: 5 }) }).run) }).result;
+    assert.equal(operational.review.blocker?.problem, "invalid-intent");
+    assert.equal(operational.review.judgmentValidation, null, "H24 route-null operational failure");
+
+    const dirty = preparedSubject();
+    writeFileSync(path.join(dirty.repo as string, "stray.txt"), "dirty\n");
+    const prePacket = handoff({ scope: "accepted", preparation: supplied(dirty), runResult: supplied(reviewed(dirty, "APPROVED").run) }).result;
+    assert.equal(prePacket.review.routeReason, "workspace-not-clean");
+    assert.equal(prePacket.review.judgmentValidation, null, "H24 pre-packet BLOCKED");
+
+    const unstored = preparedSubject();
+    const store = { ...createFsArtifactStore({ baseDir: path.join(work, "h24-runs") }), writeReceipt: () => ({ ok: false, problem: "disk-full" }) };
+    const { run } = reviewed(unstored, "APPROVED", { artifactStore: store, intent: intentFor(unstored, { checks: [{ command: "cat a.txt" }, { command: "exit 3" }] }) });
+    assert.equal(run.routeReason, "invalid-judgment");
+    assert.ok(Array.isArray(run.violations) && run.violations.length > 0, "H24: the run result still carries its own violations");
+    const unpersisted = handoff({ scope: "accepted", preparation: supplied(unstored), runResult: supplied(run) }).result;
+    assert.equal(unpersisted.receiptPersistence.atRun, "unpersisted");
+    assert.equal(unpersisted.review.judgmentValidation, null, "H24 unpersisted receipt");
+  },
+
+  // H25: a readable receipt that fails verification still hands off what it
+  // records, and verification.state keeps it apart from verified
+  // validation; the field is never rewritten. For this judgment-bearing
+  // receipt verification binds the validity flag and the ordered rule ids,
+  // not the detail wording, so a receipt whose detail alone differs still
+  // verifies.
+  "H25 recorded validation stays distinguishable from verified validation": () => {
+    const frozen = path.join(root, "fixtures", "receipt-compat", "v1.4", "approved-with-failed-check");
+    const packetPath = path.join(frozen, "packet.json");
+    const original = JSON.parse(readFileSync(path.join(frozen, "receipt.json"), "utf8")) as { validation: { valid: boolean; violations: Array<{ rule: string; detail: string }> } };
+    const altered = (change: (entry: { rule: string; detail: string }) => { rule: string; detail: string }) => ({
+      ...original,
+      validation: { ...original.validation, violations: original.validation.violations.map(change) }
+    });
+
+    const wrongRule = altered((entry) => ({ ...entry, rule: "judgment.contradiction.approvedWithFinding" }));
+    const unverified = handoff({ scope: "accepted", packetPath, receiptPath: jsonFile("h25-rule", wrongRule) }).result;
+    assert.equal(unverified.verification.state, "verification-failed");
+    assert.ok((unverified.verification.violations as Array<{ rule: string }>).some((entry) => entry.rule === "verify.judgment.validation"), JSON.stringify(unverified.verification.violations));
+    assert.deepEqual(unverified.review.judgmentValidation, wrongRule.validation, "H25: the recorded validation is relayed, not replaced by a re-derived one");
+
+    const reworded = altered((entry) => ({ ...entry, detail: "reworded by a later kernel" }));
+    const verified = handoff({ scope: "accepted", packetPath, receiptPath: jsonFile("h25-detail", reworded) }).result;
+    assert.equal(verified.verification.state, "verified", "H25: detail wording is not part of what verification binds");
+    assert.deepEqual(verified.review.judgmentValidation, reworded.validation, "H25: the detail is the receipt's own wording");
+  },
+
+  // H26: a receipt that records no judgment (here the pre-review
+  // prompt-unavailable skip) has nothing to re-validate, so verify checks
+  // its validity flag is false and its route, not its rule ids: a
+  // schema-valid receipt whose recorded rule id was changed still verifies,
+  // and the handoff relays the changed rule. The documentation must not
+  // claim verification confirmed rule ids for such a receipt. This pins
+  // current verify behaviour; it is not a request to tighten it.
+  // Reference: docs/integration-protocol.md "Handoff interface";
+  // src/verify.ts, the judgment === null path.
+  "H26 verification of a receipt with no judgment does not confirm its rule ids": () => {
+    const frozen = path.join(root, "fixtures", "receipt-compat", "v1.4", "blocked-before-review");
+    const packetPath = path.join(frozen, "packet.json");
+    const original = JSON.parse(readFileSync(path.join(frozen, "receipt.json"), "utf8")) as { judgment: unknown; routeReason: string; validation: { valid: boolean; violations: Array<{ rule: string; detail: string }> } };
+    assert.equal(original.judgment, null, "H26: the frozen receipt records no judgment");
+    assert.equal(original.routeReason, "prompt-unavailable");
+    const changed = {
+      ...original,
+      validation: { valid: false, violations: original.validation.violations.map((entry) => ({ ...entry, rule: "judgment.contradiction.approvedWithFinding" })) }
+    };
+    const { result } = handoff({ scope: "accepted", packetPath, receiptPath: jsonFile("h26-rule", changed) });
+    assert.equal(result.verification.state, "verified", `H26: rule ids are not re-derived without a judgment: ${JSON.stringify(result.verification.violations)}`);
+    assert.deepEqual(result.review.judgmentValidation, changed.validation, "H26: the changed rule is relayed as recorded");
+    assert.equal(result.review.findings, null, "H26: findings is null when the receipt records no judgment");
+
+    const claimsValid = { ...original, validation: { valid: true, violations: [] } };
+    const refused = handoff({ scope: "accepted", packetPath, receiptPath: jsonFile("h26-valid", claimsValid) }).result;
+    assert.equal(refused.verification.state, "verification-failed", "H26: the validity flag is still checked");
+    assert.ok((refused.verification.violations as Array<{ rule: string }>).some((entry) => entry.rule === "verify.skip.validation"), JSON.stringify(refused.verification.violations));
+  },
+
   // C1, I11: a valid owned subject is removed through a thin public
   // command backed by importable logic. The source is untouched, no
   // external critic runs (a marker-writing claude and codex first on PATH

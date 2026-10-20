@@ -96,7 +96,7 @@ Your source repository may be dirty. Staged and unstaged work, deletions, rename
 | `BLOCKED` | The review could not reach an admissible decision. |
 | `ESCALATE` | A decision belongs to the human or another authorized owner. |
 
-The agent reports the route, material findings or blocker, check results, and receipt. A route is review information. It grants no authority to repair, buy another reviewer call, merge, or deploy. A changed candidate needs a fresh review.
+The agent reports the route, material findings or blocker (or, for a refused judgment, the admission rules that refused it), check results, and receipt. A route is review information. It grants no authority to repair, buy another reviewer call, merge, or deploy. A changed candidate needs a fresh review.
 
 Each review writes its packet and receipt to one new run directory under `~/.torture/runs` (or `$TORTURE_HOME/runs`). Run directories are kept; TORTURE never prunes them. After the handoff, or after a lifecycle that stopped earlier, the skill runs `torture cleanup-subject`, which removes the temporary review repository only when its ownership record validates. If cleanup refuses, the agent reports the disposable state left behind. Packets and receipts stay durable either way. If something goes wrong, see [troubleshooting](docs/troubleshooting.md).
 
