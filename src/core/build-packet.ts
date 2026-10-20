@@ -64,17 +64,25 @@ export function assemblePacket(input: PacketAssemblyInput): PacketAssembly {
     base: subject.base,
     candidate: subject.candidate,
     // Obligations and claims state what must hold, not that it holds.
-    // mission, acceptanceCriteria, intentSource and callerRequest are the
-    // caller's authority; workerClaims are the worker's untrusted
-    // assertions and can never narrow the caller's obligation. Keep
-    // worker-authored text out of the caller fields.
+    // mission and acceptanceCriteria state the intended caller obligation.
+    // intentSource declares who wrote them (verbatim-request, harness, or
+    // worker-reformulation, a worker's labelled restatement of the
+    // request), and callerRequest carries the caller's own words when they
+    // were supplied. These fields are recorded as declared; the kernel does
+    // not authenticate them, so a valid packet does not prove the caller
+    // wrote the obligation. A worker's reformulation must stay labelled
+    // worker-reformulation and must never be presented as caller-authored.
+    // workerClaims are the worker's untrusted assertions and can never
+    // narrow the obligation.
     // The critic cites each criterion and claim by its zero-based position,
     // and validate-judgment.ts checks coverage by position. Never reorder,
     // dedupe, filter or split these arrays here, or every verdict after the
     // change lands on the wrong obligation. No test yet pins that the arrays
     // reach the packet unchanged and in order.
     // Reference: docs/integration-protocol.md, "Actors and authority" and
-    // "Review contract"; prompts/critic.md (obligationVerdicts).
+    // "Review contract"; docs/trust-model.md, "Intent boundary";
+    // prompts/critic.md (obligationVerdicts). Whether a reformulated
+    // obligation can support an actionable approval is open (D1).
     mission: subject.mission,
     acceptanceCriteria: subject.acceptanceCriteria,
     intentSource: subject.intentSource,
