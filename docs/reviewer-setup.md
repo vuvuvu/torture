@@ -68,9 +68,21 @@ reviewer CLI's user configuration files:
   Authentication still uses `CODEX_HOME`.
 
 A model or effort you set in those files therefore does not reach the critic.
-The CLI's defaults, and any configuration it still reads, decide the model and
-effort, and review quality depends partly on them. The receipt records the
-runtime and its version; it does not attest which model answered.
+
+The reviewer CLI does inherit the environment of the process that runs
+TORTURE: the adapters pass it no environment of their own, unlike declared
+checks, which run with a scrubbed one. An environment variable that the CLI
+reads as configuration can therefore still set the model or effort. Which
+variables a CLI reads is that CLI's behaviour; TORTURE neither lists nor
+checks them.
+
+The CLI's defaults, and any configuration it still reads from files or the
+environment, decide the model and effort, and review quality depends partly
+on them. The receipt records the runtime, its version and the flags it was
+invoked with. It does not record the inherited environment, and it does not
+attest which model answered. What reviewer identity a receipt should carry is
+open question D2 in the
+[integration protocol](integration-protocol.md#d2-reviewer-and-policy-identity).
 
 ## Cost
 

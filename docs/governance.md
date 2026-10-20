@@ -187,8 +187,8 @@ authorize critic replay. An unpersisted receipt is operationally
 non-actionable until the same value is persisted and verifies against its
 packet.
 
-This separates review judgment from storage state without discarding paid
-review work or inventing a recovery subsystem.
+This separates review judgment from storage state without discarding
+completed review work or inventing a recovery subsystem.
 
 Enforced by:
 
