@@ -1,6 +1,22 @@
 import { isGitSha, isPlainObject, violation } from "./helpers.ts";
 import { INTENT_SOURCES, type DeclaredCheck, type ReviewIntent, type SupportingFileSelector, type Violation } from "./types.ts";
 
+// Required intent text and check commands must contain a non-whitespace
+// character, so a blank command cannot run as a passing check (exit 0).
+// Whitespace is ECMAScript `\s`, the same set the schema's `"pattern": "\\S"`
+// tests, so schema and validator agree. Values are tested, never trimmed:
+// an admitted string reaches the packet byte for byte. This is input
+// hygiene only; an admitted mission can still be vague and an admitted
+// command can still prove nothing (`true` exits 0). Admission alone applies
+// it: packet validation, and so verify, keep the older non-empty rule, which
+// keeps receipts written before this rule verifying.
+// Reference: conformance case R10 (tests/protocol-conformance.ts); frozen
+// receipt fixtures/receipt-compat/v1.4/blank-intent-content; parity cases in
+// fixtures/intent/intent-parity-cases.json.
+function hasContent(value: unknown): value is string {
+  return typeof value === "string" && /\S/.test(value);
+}
+
 // Shape validation of declared review intent. It keeps the intended caller
 // obligation (mission, acceptanceCriteria, callerRequest) separate from the
 // worker's untrusted workerClaims, which cannot narrow that obligation.
@@ -9,8 +25,8 @@ import { INTENT_SOURCES, type DeclaredCheck, type ReviewIntent, type SupportingF
 // The intent-provenance decision D1 remains open.
 // schemas/intent.schema.json must accept and refuse exactly what this
 // function does; change both together. Unknown keys are deliberately
-// ignored by both, and a required string is refused only when it is empty:
-// a whitespace-only mission, criterion, claim or check command passes.
+// ignored by both. Mission, criteria, worker claims, callerRequest and check
+// commands must contain a non-whitespace character (see hasContent).
 // Reference: docs/trust-model.md, "Intent boundary"; docs/calling-torture.md,
 // "Intent"; check plan "intent schema mirrors validateIntent on every probe
 // case" (fixtures/intent/intent-parity-cases.json).
@@ -36,29 +52,29 @@ export function validateIntent(intent: unknown): Violation[] {
       violations.push(violation(`intent.schema.${key}`, "must be a 40+ character lowercase hex git object id"));
     }
   }
-  if (typeof intent.mission !== "string" || (intent.mission as string).length === 0) {
-    violations.push(violation("intent.schema.mission", "must be a standalone non-empty mission"));
+  if (!hasContent(intent.mission)) {
+    violations.push(violation("intent.schema.mission", "must be a standalone mission with non-whitespace content"));
   }
   const criteria = intent.acceptanceCriteria;
   if (!Array.isArray(criteria) || criteria.length === 0) {
     violations.push(violation("intent.schema.acceptanceCriteria", "must be a non-empty array of strings"));
-  } else if (criteria.some((entry) => typeof entry !== "string" || entry.length === 0)) {
-    violations.push(violation("intent.schema.acceptanceCriteria", "every criterion must be a non-empty string"));
+  } else if (criteria.some((entry) => !hasContent(entry))) {
+    violations.push(violation("intent.schema.acceptanceCriteria", "every criterion must be a string with non-whitespace content"));
   }
   if (!INTENT_SOURCES.includes(intent.intentSource as never)) {
     violations.push(violation("intent.schema.intentSource", `must be one of ${JSON.stringify(INTENT_SOURCES)}`));
   }
-  if (intent.callerRequest !== undefined && (typeof intent.callerRequest !== "string" || intent.callerRequest.length === 0)) {
-    violations.push(violation("intent.schema.callerRequest", "must be a non-empty string when present"));
+  if (intent.callerRequest !== undefined && !hasContent(intent.callerRequest)) {
+    violations.push(violation("intent.schema.callerRequest", "must be a string with non-whitespace content when present"));
   }
-  if (intent.intentSource === "verbatim-request" && (typeof intent.callerRequest !== "string" || intent.callerRequest.length === 0)) {
+  if (intent.intentSource === "verbatim-request" && !hasContent(intent.callerRequest)) {
     violations.push(violation("intent.schema.callerRequest", 'intentSource "verbatim-request" requires the verbatim callerRequest'));
   }
   const claims = intent.workerClaims;
   if (!Array.isArray(claims) || claims.length === 0) {
     violations.push(violation("intent.schema.workerClaims", "must be a non-empty array of the worker's explicit claims"));
-  } else if (claims.some((entry) => typeof entry !== "string" || entry.length === 0)) {
-    violations.push(violation("intent.schema.workerClaims", "every claim must be a non-empty string"));
+  } else if (claims.some((entry) => !hasContent(entry))) {
+    violations.push(violation("intent.schema.workerClaims", "every claim must be a string with non-whitespace content"));
   }
   const checks = intent.checks;
   if (!Array.isArray(checks) || checks.length === 0) {
@@ -68,8 +84,8 @@ export function validateIntent(intent: unknown): Violation[] {
     });
   } else {
     (checks as unknown[]).forEach((check, index) => {
-      if (!isPlainObject(check) || typeof check.command !== "string" || check.command.length === 0) {
-        violations.push(violation("intent.schema.checks", `check ${index} must declare a command string`));
+      if (!isPlainObject(check) || !hasContent(check.command)) {
+        violations.push(violation("intent.schema.checks", `check ${index} must declare a command string with non-whitespace content`));
       }
     });
   }
