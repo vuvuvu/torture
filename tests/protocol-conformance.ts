@@ -282,6 +282,18 @@ function assertBlockedBeforeChecks(outcome: CycleOutcome | Record<string, unknow
   assertBeforeChecks(outcome, subject, label);
 }
 
+// A prepare-only preflight stop: the same stop and exit code as a live run,
+// but no route, since prepare-only derives none (integration protocol,
+// "Prepare-only").
+function assertPrepareOnlyStopBeforeChecks(outcome: CycleOutcome | Record<string, unknown>, subject: Marked, problem: string, label: string): void {
+  assert.equal(outcome.route, null, `${label}: prepare-only derives no route: ${JSON.stringify(outcome)}`);
+  assert.equal(outcome.routeReason, undefined, `${label}: no routeReason without a route`);
+  assert.equal(outcome.problem, problem, `${label}: problem`);
+  assert.equal(outcome.prepareOnly, true, `${label}: prepareOnly`);
+  assert.equal(outcome.exitCode, 21, `${label}: exit code`);
+  assertBeforeChecks(outcome, subject, label);
+}
+
 function countingResolver(resolution: RuntimeResolution): { resolve: () => RuntimeResolution; calls: () => number } {
   let calls = 0;
   return { resolve: () => { calls += 1; return resolution; }, calls: () => calls };
@@ -912,12 +924,13 @@ const cases: Record<string, () => void> = {
   },
 
   // R9, prepare-only (docs/integration-protocol.md "Prepare-only"): a
-  // prepare-only operation must not be handed off as though a review
-  // occurred, and handoff tells them apart only by the run result's
+  // prepare-only operation derives no route and must not be handed off as
+  // though a review occurred; handoff tells them apart by the run result's
   // prepareOnly. So every structured result of a prepare-only run says it
-  // was one, whether it stops or succeeds; success is prepared with exit 0.
-  // A live run with the same stop says it was not.
-  "R9 every prepare-only run result says it was prepare-only, stops included": () => {
+  // was one and carries no route, whether it stops or succeeds; success is
+  // prepared with exit 0. A live run with the same stop says it was not,
+  // and keeps its route.
+  "R9 every prepare-only run result says it was prepare-only and derives no route, stops included": () => {
     const dirty = buildRepo();
     writeFileSync(path.join(dirty.dir, "stray.txt"), "dirty\n");
     const throwingReader: SnapshotReaderPort = {
@@ -942,6 +955,12 @@ const cases: Record<string, () => void> = {
         assert.equal(outcome.prepared, false, `${tag}: a stop is not a successful preparation`);
         assert.notEqual(outcome.exitCode, 0, `${tag}: a stop never exits 0`);
         assert.equal(outcome.reviewerInvocation, "not-invoked", tag);
+        if (prepareOnly) {
+          assert.equal(outcome.route, null, `${tag}: prepare-only derives no route, failed attempts included`);
+          assert.equal(outcome.routeReason, undefined, `${tag}: no routeReason without a route`);
+        } else if (["invalid-range", "workspace-not-clean", "packet-over-budget"].includes(problem)) {
+          assert.equal(outcome.route, "BLOCKED", `${tag}: the live stop keeps its BLOCKED route`);
+        }
         assert.equal(JSON.parse(JSON.stringify(buildRunCommandOutput(outcome))).prepareOnly, prepareOnly, `${tag}: the printed result carries it`);
       }
     }
@@ -956,6 +975,7 @@ const cases: Record<string, () => void> = {
     assert.equal(dirtyCli.status, 21);
     assert.equal(dirtyCli.json.problem, "workspace-not-clean");
     assert.equal(dirtyCli.json.prepareOnly, true, "R9 CLI: a stopped prepare-only run says prepare-only");
+    assert.equal(dirtyCli.json.route, null, "R9 CLI: and derives no route");
     // Success is still prepareOnly with prepared and exit 0.
     const succeeded = cycle({ prepareOnly: true });
     assert.equal(succeeded.prepareOnly, true);
@@ -1106,8 +1126,10 @@ const cases: Record<string, () => void> = {
     assert.equal(first.prepared, true, JSON.stringify(first));
     const before = readFileSync(first.packetPath as string, "utf8");
     const second = prepare();
-    assert.equal(second.route, "BLOCKED", JSON.stringify(second));
+    // A prepare-only stop derives no route; the refusal is its problem.
+    assert.equal(second.route, null, JSON.stringify(second));
     assert.equal(second.problem, "packet-exists");
+    assert.equal(second.exitCode, 21);
     assert.equal(readFileSync(first.packetPath as string, "utf8"), before, "D8: the first packet is not overwritten");
   },
 
@@ -1250,7 +1272,7 @@ const cases: Record<string, () => void> = {
     assert.equal(second.status, 21);
     const prepareOnly = marked("p7-prepare", subject);
     const third = runCli(["run", "--intent", writeIntentFile(prepareOnly.intent), "--prepare-only"], envWith({ TORTURE_HOME: path.join(subject.dir, "torture-home") }));
-    assertBlockedBeforeChecks(third.json, prepareOnly, "artifact-dir-inside-review-workspace", "P7 prepare-only");
+    assertPrepareOnlyStopBeforeChecks(third.json, prepareOnly, "artifact-dir-inside-review-workspace", "P7 prepare-only");
     assert.equal(git(subject.dir, ["status", "--porcelain", "--untracked-files=all", "--ignored"]), "", "P7: the review repository is untouched");
   },
 
@@ -1341,7 +1363,8 @@ const cases: Record<string, () => void> = {
   // P10, preflight ordering: required supporting content comes from the
   // pinned candidate, not from check output, so a missing file or an
   // unusable line range is found before declared checks run, on a live
-  // review and on prepare-only. The stop keeps its BLOCKED route.
+  // review and on prepare-only. A live run keeps its BLOCKED route;
+  // prepare-only derives none.
   "P10 unavailable or invalid required supporting content fails before checks": () => {
     const selections: [string, { path: string; startLine?: number; endLine?: number }][] = [
       ["missing", { path: "no-such-file.txt" }],
@@ -1358,7 +1381,8 @@ const cases: Record<string, () => void> = {
           prepareOnly,
           resolveRuntime: admitted(stubRuntime({ invoke: () => { invoked += 1; return completed(); } }))
         });
-        assertBlockedBeforeChecks(outcome, subject, "supporting-content", tag);
+        if (prepareOnly) assertPrepareOnlyStopBeforeChecks(outcome, subject, "supporting-content", tag);
+        else assertBlockedBeforeChecks(outcome, subject, "supporting-content", tag);
         assert.ok(typeof outcome.detail === "string" && outcome.detail.startsWith(`${selection.path}:`), `${tag}: the selection is named`);
         assert.equal(invoked, 0, `${tag}: the critic is never invoked`);
       }
@@ -2931,6 +2955,7 @@ const cases: Record<string, () => void> = {
       const { outcome, runFile } = runLifecycle(lifecycle, { prepareOnly: true, resolveRuntime: countedResolver(lifecycle, {}), ...options(lifecycle) });
       assert.equal(outcome.problem, problem, `L7 ${problem}: ${JSON.stringify(outcome)}`);
       assert.equal(outcome.prepareOnly, true);
+      assert.equal(outcome.route, null, `L7 ${problem}: prepare-only derives no route`);
       assert.equal(outcome.packetPath, undefined, `L7 ${problem}: no packet`);
       assert.deepEqual(lifecycle.counts, { resolutions: 0, invokes: 0 }, `L7 ${problem}: prepare-only resolves no reviewer and invokes nothing`);
       const { status, json } = handOffLifecycle(lifecycle, runFile);
