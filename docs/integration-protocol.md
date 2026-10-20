@@ -67,7 +67,9 @@ explicitly. A prepare-only operation needs no selection. The selection names
 a reviewer runtime, not a model. TORTURE passes no model or reasoning setting,
 and the bundled adapters do not load the runtime's user configuration files,
 so the model and reasoning effort are whatever the runtime uses without them:
-its defaults and any configuration it still reads (D2).
+its defaults and any configuration it still reads, including environment
+variables, since the runtime inherits the caller's environment. The receipt
+records neither that environment nor the model that answered (D2).
 
 ## Protocol artifacts
 
