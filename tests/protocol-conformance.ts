@@ -2585,6 +2585,36 @@ const cases: Record<string, () => void> = {
     assert.deepEqual(verified.review.judgmentValidation, reworded.validation, "H25: the detail is the receipt's own wording");
   },
 
+  // H26: a receipt that records no judgment (here the pre-review
+  // prompt-unavailable skip) has nothing to re-validate, so verify checks
+  // its validity flag is false and its route, not its rule ids: a
+  // schema-valid receipt whose recorded rule id was changed still verifies,
+  // and the handoff relays the changed rule. The documentation must not
+  // claim verification confirmed rule ids for such a receipt. This pins
+  // current verify behaviour; it is not a request to tighten it.
+  // Reference: docs/integration-protocol.md "Handoff interface";
+  // src/verify.ts, the judgment === null path.
+  "H26 verification of a receipt with no judgment does not confirm its rule ids": () => {
+    const frozen = path.join(root, "fixtures", "receipt-compat", "v1.4", "blocked-before-review");
+    const packetPath = path.join(frozen, "packet.json");
+    const original = JSON.parse(readFileSync(path.join(frozen, "receipt.json"), "utf8")) as { judgment: unknown; routeReason: string; validation: { valid: boolean; violations: Array<{ rule: string; detail: string }> } };
+    assert.equal(original.judgment, null, "H26: the frozen receipt records no judgment");
+    assert.equal(original.routeReason, "prompt-unavailable");
+    const changed = {
+      ...original,
+      validation: { valid: false, violations: original.validation.violations.map((entry) => ({ ...entry, rule: "judgment.contradiction.approvedWithFinding" })) }
+    };
+    const { result } = handoff({ scope: "accepted", packetPath, receiptPath: jsonFile("h26-rule", changed) });
+    assert.equal(result.verification.state, "verified", `H26: rule ids are not re-derived without a judgment: ${JSON.stringify(result.verification.violations)}`);
+    assert.deepEqual(result.review.judgmentValidation, changed.validation, "H26: the changed rule is relayed as recorded");
+    assert.equal(result.review.findings, null, "H26: findings is null when the receipt records no judgment");
+
+    const claimsValid = { ...original, validation: { valid: true, violations: [] } };
+    const refused = handoff({ scope: "accepted", packetPath, receiptPath: jsonFile("h26-valid", claimsValid) }).result;
+    assert.equal(refused.verification.state, "verification-failed", "H26: the validity flag is still checked");
+    assert.ok((refused.verification.violations as Array<{ rule: string }>).some((entry) => entry.rule === "verify.skip.validation"), JSON.stringify(refused.verification.violations));
+  },
+
   // C1, I11: a valid owned subject is removed through a thin public
   // command backed by importable logic. The source is untouched, no
   // external critic runs (a marker-writing claude and codex first on PATH
