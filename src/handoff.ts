@@ -366,7 +366,11 @@ function assemble(input: HandoffInput, dependencies: HandoffDependencies): Hando
   const invocation = trustedRun === null ? "unavailable" : trustedRun.reviewerInvocation;
 
   // The route: the persisted receipt's when there is one, verbatim, else
-  // a consistent run result's. Verification never rewrites it.
+  // a consistent run result's. Verification never rewrites it. A
+  // prepare-only run contributes no route: it is not a review, so a stop it
+  // reports as BLOCKED reaches the handoff only as the blocker below.
+  // Reference: docs/integration-protocol.md "Prepare-only"; pinned by
+  // tests/protocol-conformance.ts H20 and L7.
   let route: unknown = null;
   let routeReason: unknown = null;
   let routeSource: "receipt" | "run-result" | null = null;
@@ -374,7 +378,7 @@ function assemble(input: HandoffInput, dependencies: HandoffDependencies): Hando
     route = receipt.route;
     routeReason = receipt.routeReason;
     routeSource = "receipt";
-  } else if (trustedRun !== null && trustedRun.route !== null) {
+  } else if (trustedRun !== null && trustedRun.prepareOnly !== true && trustedRun.route !== null) {
     route = trustedRun.route;
     routeReason = trustedRun.routeReason ?? null;
     routeSource = "run-result";

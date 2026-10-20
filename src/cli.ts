@@ -214,7 +214,7 @@ if (command === "doctor") {
   } else {
     const loaded = readJsonFile(flags.intent as string);
     if (!loaded.ok) {
-      const outcome = operationalFailure({ problem: loaded.problem, detail: loaded.detail });
+      const outcome = operationalFailure({ problem: loaded.problem, detail: loaded.detail, prepareOnly: flags.prepareOnly });
       printJson(buildRunCommandOutput(outcome));
       process.exitCode = outcome.exitCode;
     } else {
