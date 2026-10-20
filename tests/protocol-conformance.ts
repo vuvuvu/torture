@@ -2465,12 +2465,13 @@ const cases: Record<string, () => void> = {
     }
   },
 
-  // H21-H25, refused judgments: the handoff carries the persisted receipt's
+  // H21-H26, refused judgments: the handoff carries the persisted receipt's
   // recorded validation as review.judgmentValidation, so a BLOCKED
   // invalid-judgment handoff names the admission rules that refused the
   // judgment instead of an empty findings list and a null blocker. It is
-  // the receipt's record, verbatim; verification.state says whether its
-  // validity flag and rule ids were re-derived.
+  // the receipt's record, verbatim. For a receipt that records a judgment,
+  // verification.state says whether its validity flag and rule ids were
+  // re-derived; for one that records none, H26 pins that the rule ids are not.
   // Reference: docs/integration-protocol.md "Verification and handoff".
 
   // H21: an APPROVED judgment against a failing declared check is refused,
@@ -2561,9 +2562,10 @@ const cases: Record<string, () => void> = {
 
   // H25: a readable receipt that fails verification still hands off what it
   // records, and verification.state keeps it apart from verified
-  // validation; the field is never rewritten. Verification binds the
-  // validity flag and the ordered rule ids, not the detail wording, so a
-  // receipt whose detail alone differs still verifies.
+  // validation; the field is never rewritten. For this judgment-bearing
+  // receipt verification binds the validity flag and the ordered rule ids,
+  // not the detail wording, so a receipt whose detail alone differs still
+  // verifies.
   "H25 recorded validation stays distinguishable from verified validation": () => {
     const frozen = path.join(root, "fixtures", "receipt-compat", "v1.4", "approved-with-failed-check");
     const packetPath = path.join(frozen, "packet.json");
