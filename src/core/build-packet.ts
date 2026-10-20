@@ -38,11 +38,14 @@ export type PacketAssembly =
   | { ok: false; problem: "invalid-budget-limit"; detail: string };
 
 // Pure K1 assembly: binds subject and evidence into a self-hashing packet.
-// The packet is the critic's whole authorised evidence; what is not in it
-// was not reviewed. The builder decides no relevance: it packs what the
-// intent and the evidence reader admitted, unchanged.
+// The packet defines the evidence authorised for the critic's judgment.
+// Evidence outside it must not be credited as reviewed. This is a protocol
+// boundary, not proof that the reviewer process cannot read other files:
+// actual read isolation depends on the adapter and is not verified for all
+// runtimes. The builder decides no relevance: it packs what the intent and
+// the evidence reader admitted, unchanged.
 // Reference: docs/integration-protocol.md, "Critic evidence boundary" and
-// "Protocol invariants" (I3).
+// "Protocol invariants" (I3); docs/trust-model.md, "Reviewer boundary".
 export function assemblePacket(input: PacketAssemblyInput): PacketAssembly {
   const { subject, evidence, maxPacketBytes, createdAt } = input;
   if (!Number.isSafeInteger(maxPacketBytes) || maxPacketBytes <= 0) {
@@ -104,8 +107,11 @@ export function assemblePacket(input: PacketAssemblyInput): PacketAssembly {
 
   // An over-budget packet stops the run; it is never trimmed to fit.
   // Dropping evidence silently would let the critic judge a smaller change
-  // than the one claimed. The caller supplies less irrelevant context,
-  // splits the change, or honestly narrows the mission instead. Check output
+  // than the one claimed. The caller may omit irrelevant optional context
+  // or prepare a smaller coherent review subject, but must not silently
+  // narrow the original task or its acceptance criteria. Changing caller
+  // obligations requires authority from the surrounding task or explicit
+  // delegation; otherwise stop and disclose the limitation. Check output
   // is bounded earlier, with an explicit marker (check-runner.ts).
   // Reference: check plan "an oversized or empty packet is refused".
   const budget = evaluatePacketBudget({ packetBytes: packet.packetBytes, maxBytes: maxPacketBytes });
