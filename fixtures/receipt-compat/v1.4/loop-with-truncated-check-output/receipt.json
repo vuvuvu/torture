@@ -1,0 +1,112 @@
+{
+  "packageType": "torture-receipt",
+  "version": "1.4",
+  "kernelVersion": "0.2.0-rc.7",
+  "receiptId": "a703561d9a9983d11ea640673d5afde2",
+  "createdAt": "2026-10-20T00:00:00.000Z",
+  "subject": {
+    "repo": "/tmp/fx-AgVFF9",
+    "base": "e4d92fdb49d1e1cbd711cdff77fd19f48f3c5f7b",
+    "candidate": "a605f6331a145a98628d39467e29217c1acaed93",
+    "mission": "Change a.txt from one to two.",
+    "acceptanceCriteria": [
+      "a.txt contains two"
+    ],
+    "candidateTree": "313eba2d168cdf6ede5f9caa87c9f1b5f7c3d304",
+    "intentSource": "verbatim-request",
+    "callerRequest": "Change a.txt from one to two.",
+    "workerClaims": [
+      "Changed a.txt to two"
+    ]
+  },
+  "evidenceIdentity": {
+    "packetSha256": "3865cf252843ca846f0689780935ef145bbb643e085fdf8a09836605a7972468",
+    "packetBytes": 10233
+  },
+  "reviewerBoundary": {
+    "runtime": {
+      "runtime": "stub",
+      "version": "stub 1",
+      "admitted": true,
+      "invocationFlags": [],
+      "execution": {
+        "status": "completed",
+        "failureReason": null,
+        "exitStatus": 0,
+        "signal": null,
+        "errorCode": null
+      },
+      "stderrBounded": "",
+      "outputBounded": "{\n  \"packageType\": \"torture-judgment\",\n  \"version\": \"1.0\",\n  \"packetSha256\": \"3865cf252843ca846f0689780935ef145bbb643e085fdf8a09836605a7972468\",\n  \"status\": \"LOOP\",\n  \"findings\": [\n    {\n      \"severity\": \"major\",\n      \"faultDomain\": \"IMPLEMENTATION_DEFECT\",\n      \"confidence\": \"HIGH\",\n      \"issue\": \"The declared check fails.\",\n      \"evidence\": \"Check exit status 1.\",\n      \"requiredAction\": \"Make the check pass.\",\n      \"requiredEvidence\": \"The check exiting 0.\",\n      \"suggestedResolution\": \"Fix the failing test.\"\n    }\n  ],\n  \"evidenceChecked\": [\n    {\n      \"label\": \"i=1; while [ $i -le 2000 ]; do if [ $i -eq 1717 ]; then echo \\\"test $i FAILED\\\"; else echo \\\"test $i ok\\\"; fi; i=$((i+1)); done; echo 'SUMMARY 1 FAILED test 1717'; exit 1\",\n      \"result\": \"FAIL\",\n      \"notes\": \"exit 1\"\n    }\n  ],\n  \"unsupportedOrAmbiguousClaims\": [],\n  \"obligationVerdicts\": [\n    {\n      \"obligation\": \"criterion\",\n      \"index\": 0,\n      \"result\": \"PASS\",\n      \"evidence\": \"the diff changes a.txt to two\"\n    },\n    {\n      \"obligation\": \"claim\",\n      \"index\": 0,\n      \"result\": \"PASS\",\n      \"evidence\": \"the diff changes a.txt to two\"\n    }\n  ],\n  \"criticRouting\": {\n    \"returnTo\": \"Worker\",\n    \"reason\": \"Fix the failing check.\"\n  }\n}"
+    },
+    "isolation": {
+      "contractVersion": "stub-isolation-v1",
+      "trustLevel": "stub",
+      "strongIsolationEquivalent": false,
+      "backend": "stub",
+      "gaps": []
+    },
+    "usage": {
+      "source": "stub",
+      "status": "unavailable"
+    }
+  },
+  "judgment": {
+    "packageType": "torture-judgment",
+    "version": "1.0",
+    "packetSha256": "3865cf252843ca846f0689780935ef145bbb643e085fdf8a09836605a7972468",
+    "status": "LOOP",
+    "findings": [
+      {
+        "severity": "major",
+        "faultDomain": "IMPLEMENTATION_DEFECT",
+        "confidence": "HIGH",
+        "issue": "The declared check fails.",
+        "evidence": "Check exit status 1.",
+        "requiredAction": "Make the check pass.",
+        "requiredEvidence": "The check exiting 0.",
+        "suggestedResolution": "Fix the failing test."
+      }
+    ],
+    "evidenceChecked": [
+      {
+        "label": "i=1; while [ $i -le 2000 ]; do if [ $i -eq 1717 ]; then echo \"test $i FAILED\"; else echo \"test $i ok\"; fi; i=$((i+1)); done; echo 'SUMMARY 1 FAILED test 1717'; exit 1",
+        "result": "FAIL",
+        "notes": "exit 1"
+      }
+    ],
+    "unsupportedOrAmbiguousClaims": [],
+    "obligationVerdicts": [
+      {
+        "obligation": "criterion",
+        "index": 0,
+        "result": "PASS",
+        "evidence": "the diff changes a.txt to two"
+      },
+      {
+        "obligation": "claim",
+        "index": 0,
+        "result": "PASS",
+        "evidence": "the diff changes a.txt to two"
+      }
+    ],
+    "criticRouting": {
+      "returnTo": "Worker",
+      "reason": "Fix the failing check."
+    }
+  },
+  "validation": {
+    "valid": true,
+    "violations": []
+  },
+  "route": "LOOP",
+  "routeReason": "valid-judgment",
+  "mutationCheck": {
+    "checked": true,
+    "changed": false
+  },
+  "policyIdentity": {
+    "effectiveCriticPromptSha256": "d56ebcd366bca03da91b02d0a0952148150ec908d5f61b9beff93fbebd217695",
+    "effectiveJudgmentSchemaSha256": "ad09470eca6a41176932ab6ec6a6da7aa78a94d32af96d75bf708e1568d5f3a1"
+  }
+}
