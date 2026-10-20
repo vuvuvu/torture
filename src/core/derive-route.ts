@@ -26,6 +26,17 @@ function blocked(routeReason: string): RouteDerivation {
   return { route: "BLOCKED", exitCode: ROUTE_EXIT_CODES.BLOCKED, routeReason };
 }
 
+// The critic proposes a status; this function decides the route (I6). The
+// order of the tests below is the route precedence: a source mutation, an
+// unobservable workspace, a skipped critic, an unadmitted reviewer, a failed
+// critic, or an invalid judgment each yield BLOCKED before the critic's own
+// status is considered. verify.ts calls this same function on stored
+// artifacts, so a change here also changes how receipts from earlier kernels
+// verify.
+// Reference: docs/routes.md, "Route precedence";
+// docs/integration-protocol.md, "Protocol invariants" (I6, I8); check plan
+// "verify re-derives a receipt from its artifacts" and "frozen receipts from
+// earlier kernels still verify".
 export function deriveRoute({ validation, judgment, execution, reviewerAdmitted, mutationCheck, skipReason }: RouteDerivationInput): RouteDerivation {
   if (mutationCheck.changed) {
     return blocked("critic-time-source-mutation");

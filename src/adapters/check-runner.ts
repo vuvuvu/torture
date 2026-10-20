@@ -5,6 +5,16 @@ import path from "node:path";
 import { runGit } from "./git-command.ts";
 
 export const DEFAULT_CHECK_TIMEOUT_MS = 600000;
+// Each stream keeps at most DEFAULT_OUTPUT_LIMIT_BYTES of the check's own
+// output: all of it when it fits, otherwise its first quarter and last
+// three quarters, with an omission marker added on top of the limit (see
+// readBoundedOutput). Any cut is marked with the stream's real size, never
+// silent. Exit status and timeout are recorded independently of output
+// length: deterministic approval gating uses those facts even when output
+// is cut. The critic still reads the captured output. Known limit: output
+// printed only in the omitted middle is lost.
+// Reference: docs/walkthrough.md, "Stage 3"; docs/architecture.md,
+// "Declared check runner"; tests/check-evidence.ts.
 export const DEFAULT_OUTPUT_LIMIT_BYTES = 8000;
 export const TIMED_OUT_EXIT_STATUS = 124;
 export const SPAWN_FAILURE_EXIT_STATUS = 125;
@@ -197,6 +207,12 @@ export function runDeclaredChecks({
       return { ok: false, problem: "invalid-check-declaration", detail: JSON.stringify(check), checkEvidence: [] };
     }
   }
+  // Checks run in extractions of the candidate commit, never in the review
+  // repository: a check is repository-controlled code that may write files,
+  // and its side effects must not redefine the candidate the packet
+  // describes.
+  // Reference: docs/architecture.md, "Declared check runner"; check plan
+  // "declared check runner scenario".
   // Each declared check gets its own root, created with an unpredictable
   // name only after the previous check has exited and its root was removed.
   // The root holds that check's private index, extraction and output files
