@@ -38,7 +38,7 @@ flowchart TD
     CLI["CLI entry<br/>src/cli.ts"] --> IV{"Intent and configuration valid?<br/>(budget; live: reviewer timeout)"}
     IV -- "no" --> OF["Operational failure, route null,<br/>exit 21 (no artifacts)"]
     IV -- "yes" --> RV{"Commit range valid?"}
-    RV -- "no" --> B1["BLOCKED outcome, exit 21<br/>(no artifacts yet)"]
+    RV -- "no" --> B1["Stop, exit 21 (no artifacts yet):<br/>BLOCKED on a live run,<br/>route null under --prepare-only"]
     RV -- "yes" --> WS{"Review workspace clean at the<br/>declared candidate?<br/>(prepared workspace rule)"}
     WS -- "no" --> B1
     WS -- "yes" --> AP{"Artifact base outside the<br/>review repository?"}
@@ -78,6 +78,9 @@ receipt itself cannot be persisted (then the result is `unpersisted`, exit
 21, with the completed receipt returned in the structured output) or an
 unexpected error escapes the cycle's own failure handling. Such an error may
 leave partial artifacts and no structured summary. Inspect what actually exists.
+Both shapes describe a live run. A `--prepare-only` run derives no route: a
+stop that a live run reports as a `BLOCKED` outcome reports `route: null`
+there, with the same `problem` and exit 21.
 When storage succeeds, the refusal itself is recorded evidence.
 
 ---
@@ -98,8 +101,8 @@ usage to be printed and exit 64; a missing reviewer selection is named
 on its own line before the usage, as are the other `--reviewer` errors. Numeric options
 should be supplied as plain positive decimal integers; callers should not rely
 on permissive parsing details. The intent file is read and parsed as JSON; an
-unreadable or unparseable intent prints a `BLOCKED`-shaped summary and exits 21
-immediately.
+unreadable or unparseable intent is an operational failure: it prints a
+summary with `route: null` and a `problem`, and exits 21 immediately.
 
 **Out:** the parsed intent is handed to `runCycle`, and the cycle's outcome is
 printed as JSON. A receipt-bearing result normally uses its route as the
@@ -576,8 +579,9 @@ unavailable result — is taken *before any evidence collection or artifact
 write*. The workspace must be clean with `HEAD` equal to the intent's
 candidate. A dirty workspace (`workspace-not-clean`), a mismatched `HEAD`
 (`workspace-candidate-mismatch`), or an observation that cannot complete
-(`workspace-observation-unavailable`) refuses the run as a plain BLOCKED
-outcome before any packet exists — `--prepare-only` included. After the
+(`workspace-observation-unavailable`) refuses the run before any packet
+exists: a live run reports it as a plain BLOCKED outcome, and under
+`--prepare-only` the same stop reports `route: null`, exit 21. After the
 critic returns, the same observation is taken again: a dirty tree or a
 changed `HEAD` is a Git-visible change and forces `BLOCKED` with
 `critic-time-source-mutation`; an unavailable exit observation forces
