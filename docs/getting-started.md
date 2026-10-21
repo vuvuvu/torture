@@ -22,10 +22,15 @@ tested.
 ```sh
 mkdir -p "$HOME/torture-tools"
 cd "$HOME/torture-tools"
-npm install --no-save torture
+npm install --prefix "$HOME/torture-tools" --no-save torture
 export PATH="$HOME/torture-tools/node_modules/.bin:$PATH"
 torture --version
 ```
+
+`--prefix` keeps the install in `torture-tools`. Without it, npm installs
+into the nearest parent directory that has a `package.json` or a
+`node_modules` directory, such as your home directory, and `torture` may
+then run an older copy found elsewhere on your `PATH`, or none.
 
 If `torture --version` prints 0.1.x, only `run` and `verify` are available;
 the other commands described here need 0.2.0 or later.
