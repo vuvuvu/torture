@@ -737,8 +737,10 @@ Two tracked zero-model checks cover the release path:
 2. **Consumer re-derivation** — `torture verify --receipt <path>` re-checks
    one receipt against its packet: packet identity, hash binding, judgment
    validity under the supported receipt-version rules, and the route.
-   Judgment validity means the validity flag and the ordered rule ids;
-   violation wording is diagnostic and is not compared.
+   For a receipt that records a critic judgment, judgment validity means
+   the validity flag and the ordered rule ids, re-derived from that
+   judgment; for one that records none, only that it records
+   `valid: false`. Violation wording is diagnostic and is not compared.
 
 **Why this matters:** the kernel's promise is deliberately bounded. APPROVED
 means *this critic, this slice, this evidence, this time*, not "the code is

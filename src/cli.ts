@@ -40,9 +40,11 @@ and never pruned by TORTURE. Keep --out outside the source and the prepared
 review repository.
 
 verify re-derives a receipt from its artifacts - packet self-identity, hash
-binding, judgment validity under current rules, and the route - with zero
-model calls and no access to the reviewed repository. The packet defaults
-to packet.json beside the receipt.
+binding and the route, plus, for a receipt that records a critic judgment,
+its validity flag and ordered rule ids under current rules (for one without
+a judgment, only that it records valid: false) - with zero model calls and
+no access to the reviewed repository. The packet defaults to packet.json
+beside the receipt.
 
 The run exit code is normally the route: APPROVED=0 LOOP=20 BLOCKED=21
 ESCALATE=22. An unpersisted completed receipt always exits 21 while preserving
