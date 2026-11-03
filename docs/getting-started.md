@@ -318,7 +318,7 @@ Six places are involved:
 | `TOOLING_DIR` (for example `~/torture-tools`) | The `torture` CLI and the bundled skill it shipped with |
 | `$AGENT_SKILLS_DIR/torture` | Your copy of the skill, which must match the CLI's version |
 | The agent's `PATH` | `torture`, `git` and the reviewer CLI, with its own login |
-| Your source repository | Your work. TORTURE never writes to it |
+| Your source repository | Your work. Preparation leaves it unchanged; declared checks are not confined to the disposable copy |
 | The temporary parent (normally the system temp directory) | The disposable review repository. `cleanup-subject` removes it only when its ownership record validates; a refusal is reported |
 | `~/.torture/runs`, or `$TORTURE_HOME/runs` | One run directory per review, holding the packet and receipt. Kept; never pruned |
 

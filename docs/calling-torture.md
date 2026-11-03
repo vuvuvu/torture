@@ -20,7 +20,7 @@ The result is ready (exit `0`) when `problems` is empty. Each problem has a stab
 
 The kernel requires the Git repository supplied in `intent.repo` to be clean and checked out at the exact `candidate` commit. It observes that workspace before evidence capture and after the critic boundary. Intent and output artifacts must be outside it. The kernel does not clean, check out, commit, or repair a workspace.
 
-This requirement applies to the **review workspace**. It does not mean the user's active **source workspace** must be clean or committed. Normal skill use satisfies it by preparing an isolated temporary Git repository, including an ephemeral candidate commit there for current uncommitted work. The source workspace stays untouched.
+This requirement applies to the **review workspace**. It does not mean the user's active **source workspace** must be clean or committed. Normal skill use satisfies it by preparing an isolated temporary Git repository, including an ephemeral candidate commit there for current uncommitted work. Preparation leaves the source workspace unchanged. Declared checks run separately and are not an OS sandbox; do not infer that they cannot write to source or other local paths.
 
 Choose `base` as an actual ancestor that represents the requested comparison. Do not assume `HEAD~1`. The base and candidate must be full commit IDs, and the candidate must change the base.
 
