@@ -44,17 +44,19 @@ Report which source state was requested, the original base, the exact candidate 
 
 ## Summary for the human
 
-Write the summary by reading fields from the doctor result, the handoff output and the saved preparation result. Never re-derive a route, a lifecycle state or a verification state. If the lifecycle is `incomplete` or `unverified`, say so first.
+Write the summary from the doctor result, the handoff output and the saved preparation result. Read declared check results from the persisted packet's `checkEvidence`; the handoff does not repeat them. If you discuss individual criterion or claim verdicts, read the persisted receipt's `judgment.obligationVerdicts`. Their indices are zero-based positions in the packet's criteria and claims. Never re-derive a route, a lifecycle state or a verification state. If the lifecycle is `incomplete` or `unverified`, say so first.
 
 - **Route or operational failure:** `review.route` and `routeReason`, or the run's `problem` when there was no review.
 - **Claim tested:** the mission and criteria from the intent, and the worker claims as narrowed at the scope gate.
 - **Findings, blocker or refusal:** `review.findings` or `review.blocker`; for `invalid-judgment`, the refused rules from `review.judgmentValidation`, marked as verified or as recorded only.
-- **Checks:** each declared check and its outcome.
+- **Checks:** each declared check and its outcome from `packet.checkEvidence`, including failures and timeouts.
 - **Evidence scope:** the base, the exact candidate, whether it is a temporary review commit, and every omission.
 - **Reviewer runtime:** `provenance.reviewer.runtime` and `version`, and who chose it: the human, or you because it was the only installed reviewer runtime.
 - **Invocation:** `invocation.state`.
 - **Verification and receipt:** `verification.state` and the receipt path.
 - **Authority:** the route is review information and grants no authority to repair, re-review, merge or deploy.
-- **Source:** "TORTURE reviewed a disposable copy and has no write path to the source; this report did not re-check the source." Never say the source was verified untouched unless a check in this review observed it.
+- **Source:** "TORTURE reviewed a disposable copy; this report did not re-check the source." If you compared source state, report that observation instead, distinguishing packet evidence from a later caller observation. Disposable preparation does not prevent declared checks from writing elsewhere on your machine; it is not an OS sandbox. Never claim that source writes are impossible, or that receipt verification establishes the current source state.
+
+Keep the critic's recorded findings separate from your own observations. Do not invent additional concerns to fill a report field. If a detail is absent from the handoff, inspect its packet, receipt or saved caller record before making an assertion; otherwise state the limit. An unchanged test suite and a claim that it exercises the changed behaviour are not contradictory by themselves.
 
 Repair, source commits, another critic call, merge, and deployment require authority from the surrounding task. A changed candidate needs fresh intent and a fresh review; the old receipt does not transfer.

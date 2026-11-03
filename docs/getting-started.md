@@ -203,6 +203,12 @@ Use the TORTURE skill with the Claude reviewer to review my current changes.
 If you name no reviewer, the skill uses the only installed reviewer CLI and
 tells you which, or asks you when both are installed.
 
+The review also needs the change author's explicit claims, separately from
+your requirements. A worker report, commit message or PR description can
+supply them. If none are available, the agent should request that missing
+account rather than invent claims from the implementation to satisfy intent
+validation. A caller-written interpretation is not the author's statement.
+
 ### What leaves your machine and what runs on it
 
 - **Sent to the reviewer:** a live review passes the packet (source, diffs,
@@ -254,6 +260,16 @@ consistent with its packet; it does not prove the software correct, or
 that the critic missed nothing. A changed candidate needs a fresh review.
 The run directory, holding `packet.json` and the receipt, stays after
 cleanup.
+
+Report source preservation as an observation, not a capability guarantee.
+Preparing a disposable clone does not make it impossible to write to the
+source: declared checks run commands on your machine and are not an OS
+sandbox. A before-and-after comparison can show that the source stayed
+unchanged during this review. If source preservation is one of the critic's
+criteria, disclose any missing observation in the packet; a comparison made
+afterward does not retroactively become evidence in that receipt. Keep a
+valid `BLOCKED` result when that evidence is missing, and identify any later
+comparison as a separate caller observation.
 
 ## 8. Upgrade
 
