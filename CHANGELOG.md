@@ -1,0 +1,66 @@
+# Changelog
+
+## 0.2.0
+
+This section describes the 0.2.0 release changes. Registry installation requires
+publication; use the [local package instructions](docs/getting-started.md) to
+test an unpublished candidate. Current validation and publication status are
+recorded in the [release preparation record](docs/maintainer/0.2.0-release-readiness.md).
+
+### Changes since 0.1.3
+
+- Added public `doctor`, `prepare-subject`, `handoff` and `cleanup-subject`
+  commands for readiness, disposable candidate preparation, verified handoff,
+  and ownership-checked cleanup.
+- Live `run` requires the caller to select `--reviewer claude` or
+  `--reviewer codex`. It does not choose or substitute a reviewer.
+- Intent version `2` separates the requested mission and criteria from worker
+  claims. The critic must return a verdict for every criterion and claim;
+  whitespace-only required content and check commands are refused.
+- Packets and receipts bind the candidate tree and effective reviewer policy.
+  The maintained frozen-receipt suite checks older receipt compatibility.
+- Run artifacts default to `$TORTURE_HOME/runs`, otherwise `~/.torture/runs`,
+  outside the working directory. They are retained after subject cleanup.
+- Declared checks run in separate candidate extractions. Long output keeps its
+  beginning and end with an explicit omission marker; output size does not
+  replace the command's exit status or timeout result.
+- Preflight checks intent and configuration, subject state, artifact placement,
+  live reviewer admission, and required supporting content before declared
+  checks. Run results distinguish operational failures, prepare-only stops and reviewer invocation
+  state. Handoff exposes the admission rules behind a refused judgment.
+- Claude review removes WebSearch as well as the tools removed by restricted
+  mode. Codex reads remain unconfined; see the [trust model](docs/trust-model.md).
+
+### Installation and migration
+
+Install the CLI outside reviewed projects with an explicit npm `--prefix`.
+Refresh the complete bundled skill after upgrading, using the documented
+contents-copy command so an existing installation is updated without nesting
+another `torture` directory. The copied skill and CLI versions must match.
+
+Existing 0.1.3 integrations must adopt intent version `2`, explicit reviewer
+selection, and the documented artifact and lifecycle semantics. See
+[getting started](docs/getting-started.md) for the agent workflow and the
+[CLI contract](docs/calling-torture.md) for programmatic integration.
+
+### Release preparation fixes
+
+- Corrected the locale-sensitive invalid-UTF-8 test fixture to write exact bytes
+  with Node, including on macOS.
+- Added installed-package regressions for repeated skill upgrades and npm's
+  parent-project installation behavior.
+- Added macOS 15 to the CI matrix alongside Ubuntu 24.04, on Node 24 and 26.
+  New job definitions do not establish that remote CI has passed.
+- Reworked first-use, upgrade and troubleshooting guidance around the package
+  version being installed and the environment the coding agent actually uses.
+
+### Limits
+
+Review approval remains bounded to the selected candidate, mission and supplied
+evidence. Verification checks recorded artifact consistency, not whether the
+critic found every defect. Reviewer model identity is not attested, and
+readiness does not establish invocation-flag compatibility. Declared checks run
+local code; live reviews send their evidence through the selected reviewer CLI.
+
+Fresh validation results and pending release conditions belong in the
+[release preparation record](docs/maintainer/0.2.0-release-readiness.md).

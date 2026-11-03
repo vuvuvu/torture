@@ -89,6 +89,13 @@ rejects development-only paths and checks that `skillVersion` and the
 skill's Step 0 `torture doctor --expect-version` literal match the package
 version.
 
+The consumer check also executes the documented skill-copy commands on a fresh
+installation and on an older copy twice. It checks that bundled skill files
+are refreshed at the top level, no nested `torture/torture` is created, and
+other skills and files beside the installation survive. An offline installation
+fixture with a parent `package.json` checks that `--prefix` keeps the CLI in
+the intended tooling directory without changing the parent project.
+
 Before release, run `npm pack --dry-run` and inspect the effective file list.
 Confirm that:
 
@@ -149,8 +156,10 @@ checkout triggering revision
 
 The installed-consumer stage inside `npm run check` builds through `prepack`,
 packs the package, installs the tarball offline, and runs the installed binary.
-The workflow runs on every push and pull request across the supported Node 24
-and Node 26 lines.
+The workflow is configured for every push and pull request on Ubuntu 24.04 and
+macOS 15, each with Node 24 and 26. A configured job is not evidence it passed;
+the release evidence must identify the actual results and any untested
+combinations. The publish job remains on Ubuntu with Node 24.
 
 Publishing must use the same source revision that passed the release gates. Do
 not publish from an unverified working tree or silently rebuild from a

@@ -141,8 +141,11 @@ const tests: Array<[string, (dir: string, candidate: string) => void]> = [
   }],
   ["output that is not UTF-8 keeps the limit, give or take three bytes a side, and accounts for every byte", (dir, candidate) => {
     // Every byte here is a UTF-8 continuation byte, so no cut can find a
-    // character boundary; the search for one stops after three bytes.
-    const evidence = runCheck(dir, candidate, { command: "head -c 20000 /dev/zero | tr '\\000' '\\200'" });
+    // character boundary; the search for one stops after three bytes. Node
+    // writes the bytes itself, because `tr '\000' '\200'` depends on the
+    // locale: under the check's LANG=C.UTF-8, macOS tr emitted 40000 bytes.
+    const evidence = runCheck(dir, candidate, { command: `'${process.execPath}' -e "process.stdout.write(Buffer.alloc(20000, 0x80))"` });
+    assert.equal(evidence.exitStatus, 0);
     const match = MARKER_PATTERN.exec(evidence.stdout);
     assert.ok(match, `the marker must be present, got ${JSON.stringify(evidence.stdout.slice(0, 80))}`);
     const [omitted, total, head, tail] = match.slice(1).map(Number) as [number, number, number, number];
@@ -150,6 +153,11 @@ const tests: Array<[string, (dir: string, candidate: string) => void]> = [
     assert.equal(omitted + head + tail, total, "the marker must account for every byte");
     assert.ok(head >= HEAD_BYTES - 3 && head <= HEAD_BYTES, `head kept ${head} bytes`);
     assert.ok(tail >= TAIL_BYTES - 3 && tail <= TAIL_BYTES, `tail kept ${tail} bytes`);
+    // Each cut gives up after three steps, and each kept lone continuation
+    // byte decodes to one replacement character.
+    assert.equal(head, HEAD_BYTES - 3);
+    assert.equal(tail, TAIL_BYTES - 3);
+    assertOutput(evidence.stdout, `${"�".repeat(head)}${omissionMarker(omitted, total, head, tail)}${"�".repeat(tail)}`, "invalid UTF-8 output");
   }],
   ["a check whose timeout fires records 124 and a timeout", (dir, candidate) => {
     const evidence = runCheck(dir, candidate, { command: "sleep 5", timeoutMs: 200 });

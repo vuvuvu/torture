@@ -26,13 +26,13 @@ validate intent
 observe review workspace
   │
   ▼
+preflight artifact placement and admit the selected reviewer, prompt and schema
+  │
+  ▼
 read exact Git subject + run declared checks
   │
   ▼
 build and persist packet
-  │
-  ▼
-resolve reviewer runtime
   │
   ▼
 invoke one fresh non-editing critic
@@ -51,6 +51,7 @@ build and persist receipt
 ```
 
 A `--prepare-only` run stops after the packet is written and validated from disk.
+It skips reviewer, prompt and schema admission; it still runs declared checks.
 
 ## Core
 

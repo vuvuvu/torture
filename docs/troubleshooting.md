@@ -43,10 +43,19 @@ directory's permissions.
 ### `version-mismatch`
 
 The version passed with `--expect-version` differs from the installed CLI.
-For the bundled skill this means your copy of the skill and the installed
-CLI come from different releases: copy the skill again from
-`node_modules/torture/skills/torture` in your tooling directory, or install
-the version the skill expects.
+For the bundled skill this means your copy of the skill and the `torture`
+the agent found come from different releases. Two common causes:
+
+- The skill was not copied again after an upgrade. Copy it from the
+  tooling directory with the commands in
+  [getting started](getting-started.md#4-copy-the-skill-into-your-agent),
+  then start a new agent session.
+- The agent runs a different `torture` from the one you upgraded. Ask the
+  agent to run `type -a torture` and `torture --version`; if an older copy
+  comes first on its `PATH`, put `$TOOLING_DIR/node_modules/.bin` first (see
+  [getting started](getting-started.md#5-make-torture-available-to-the-agent)).
+
+Or install the version the skill expects. `detail` names both versions.
 
 ### `no-admitted-reviewer`
 
@@ -63,6 +72,43 @@ why: the binary was not found, `--version` failed, or the CLI reports it is
 logged out. A name other than `codex` or `claude` is never admitted.
 Doctor and `run` never substitute another runtime; choosing a different
 one is your decision.
+
+## Installation and upgrade
+
+### The agent reports `torture: command not found`
+
+The agent's `PATH` does not include your tooling directory. An `export
+PATH=...` typed in one terminal reaches only that shell and the processes
+it starts, not an agent started from a desktop app, an IDE or another
+terminal. Make the `PATH` change persistent where the agent's environment
+comes from, then ask the agent to run `command -v torture` to confirm. See
+[getting started](getting-started.md#5-make-torture-available-to-the-agent).
+
+### `torture doctor` prints the usage text and exits 64
+
+The `torture` that ran is 0.1.x, which has only `run` and `verify`. Check
+`torture --version` and `type -a torture` from the agent. The npm `latest`
+tag may still point to 0.1.3: install 0.2.0 from the candidate tarball
+before publication, or with `torture@0.2.0` after it. See
+[getting started](getting-started.md#3-install-the-cli-outside-your-project).
+
+### The skill does not appear in the agent
+
+Check that `SKILL.md` sits directly in `$AGENT_SKILLS_DIR/torture/` and that
+`AGENT_SKILLS_DIR` is the agent's documented personal skills directory
+(`$HOME/.agents/skills` for Codex, `~/.claude/skills` for Claude Code).
+Codex detects new skills automatically; restart it if the skill is
+missing. In Claude Code, run `/reload-skills` or start a new session when
+`~/.claude/skills` did not exist when the session began.
+
+### A nested `torture/torture` directory
+
+The older copy command, `cp -R .../skills/torture "$AGENT_SKILLS_DIR/torture"`,
+creates `$AGENT_SKILLS_DIR/torture/torture` when the target already exists
+and leaves the top-level files unchanged. Copy with the commands in
+[getting started](getting-started.md#4-copy-the-skill-into-your-agent),
+which update the top-level files. They do not remove the nested copy; if it
+holds only an old TORTURE copy, you can remove it yourself.
 
 ## Other failures
 

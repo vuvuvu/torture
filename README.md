@@ -36,42 +36,39 @@ The worker makes or handles the change. The caller invokes the skill; in normal 
 
 ## Status
 
-- **Tested:** the deterministic guarantees, covered by the protocol-conformance tests and the installed-package check, on the platforms CI exercises (Linux, Node 24 and 26).
+- **Tested:** the deterministic guarantees, covered by the protocol-conformance tests and the installed-package check, on the platforms CI exercises (Linux, Node 24 and 26). The 0.2.0 CI configuration adds macOS jobs; their passing is not claimed here.
 - **Not claimed:** that the critic catches every defect, or that TORTURE outperforms ordinary review.
 - **Pre-1.0:** interfaces may change.
+- **Version:** this README describes 0.2.0 and installs that published version below. To test an unpublished candidate, use the [local-tarball instructions](docs/getting-started.md#3a-before-publication-install-the-candidate-tarball). Version 0.1.3 has only `run` and `verify` and cannot run the 0.2.0 skill; verify the installed version before continuing.
 
 ## Install and use
 
 You need Node.js 24 or 26, Git 2.42 or newer (for `--attr-source`), and an installed, authenticated Codex or Claude reviewer CLI for a live review. A live review always names its reviewer runtime; TORTURE does not pick one for you. A live review passes the packet (source, diffs, check output and project information) to that reviewer CLI, which normally sends it to its vendor's hosted model; see the [trust model](docs/trust-model.md#reviewer-boundary).
 
-Install TORTURE in your coding agent's tooling environment, outside the project being reviewed. For example, from a dedicated tooling directory:
+[Getting started](docs/getting-started.md) covers building and installing the candidate tarball before publication, skill paths and activation for Codex and Claude Code, the agent's `PATH`, readiness, a first review, and upgrades from 0.1.3. Install the CLI outside any project you review, then copy the bundled skill into your agent's personal skills directory:
 
 ```sh
-mkdir -p "$HOME/torture-tools"
-cd "$HOME/torture-tools"
-npm install --prefix "$HOME/torture-tools" --no-save torture
-export PATH="$HOME/torture-tools/node_modules/.bin:$PATH"
+TOOLING_DIR="$HOME/torture-tools"
+AGENT_SKILLS_DIR="$HOME/.agents/skills"    # Codex; Claude Code: "$HOME/.claude/skills"
+mkdir -p "$TOOLING_DIR"
+
+npm install --prefix "$TOOLING_DIR" --no-save torture@0.2.0
+
+mkdir -p "$AGENT_SKILLS_DIR/torture"
+cp -R "$TOOLING_DIR/node_modules/torture/skills/torture/." "$AGENT_SKILLS_DIR/torture/"
+export PATH="$TOOLING_DIR/node_modules/.bin:$PATH"
 ```
 
-`--prefix` keeps the install in `torture-tools`. Without it, npm installs into the nearest parent directory that has a `package.json` or a `node_modules` directory, such as your home directory, and `torture` may then run an older copy found elsewhere on your `PATH`, or none.
+`--prefix` keeps the install in `TOOLING_DIR`. Without it, npm may install into a parent directory and `torture` may run an older copy found elsewhere on your `PATH`. Neither install changes a reviewed project's `package.json` or lockfile. Installing the package does not register the skill; the copy does. Repeat the same copy after every upgrade: it overwrites the bundled skill files, replacing any edits you made to them, keeps other files in that directory, and never nests `torture/torture`. The `export` affects only the current shell and what it starts; the agent needs `torture` on its own `PATH`.
 
-If `torture --version` prints 0.1.x, only `run` and `verify` are available; the other commands described here need 0.2.0 or later.
-
-The package contains both the CLI and `node_modules/torture/skills/torture`. Copy that **whole skill directory** into a skill directory supported by your coding agent, under the name `torture`. For example, after setting `AGENT_SKILLS_DIR` to your agent's documented skills directory:
+Check readiness in the same environment your agent uses (same user, `PATH`, home directory and reviewer login), ideally by asking the agent to run it:
 
 ```sh
-cp -R node_modules/torture/skills/torture "$AGENT_SKILLS_DIR/torture"
+torture --version                       # 0.2.0
+torture doctor --expect-version 0.2.0
 ```
 
-The skill directory location depends on the agent; follow that agent's registration instructions. Give the agent the `PATH` above when it runs. Installing the npm package alone does not register the skill. Keep the tooling directory so its executable and bundled skill remain available. This installation does not change the reviewed project's `package.json` or lockfile. Copy the skill again after every upgrade: the copy carries the version it shipped with, and its readiness check stops when that differs from the installed CLI.
-
-Check readiness in the same environment your agent uses (same user, `PATH`, home directory and reviewer login):
-
-```sh
-torture doctor
-```
-
-It reports Node, Git, where artifacts will go, and which reviewer CLIs are installed and admitted. TORTURE itself creates or changes no files during doctor; the only commands it runs are `git --version` and each reviewer CLI's readiness probe commands (such as `--version` and its authentication status), which behave as that CLI does. It invokes no critic and chooses no reviewer. The skill runs it first; see [getting started](docs/getting-started.md) and [reviewer setup](docs/reviewer-setup.md).
+Doctor reports Node, Git, where artifacts will go, which reviewer CLIs are installed and admitted, and whether the CLI matches the expected version. TORTURE itself creates or changes no files during doctor; the only commands it runs are `git --version` and each reviewer CLI's readiness probe commands (such as `--version` and its authentication status), which behave as that CLI does. It invokes no critic and chooses no reviewer. The skill runs it first, with its own version; see [reviewer setup](docs/reviewer-setup.md) and [troubleshooting](docs/troubleshooting.md).
 
 Then ask your coding agent:
 
@@ -85,7 +82,7 @@ Use TORTURE to check whether this implementation satisfies <requirement>.
 
 To choose the reviewer, name it: "Use the TORTURE skill with the Codex reviewer to review my current changes." If you name none, the skill may use the only installed reviewer CLI and tells you which; if both are installed, it asks you.
 
-Readiness checks, in `doctor` and again when `run` admits the reviewer, run the reviewer CLI's probe commands. Beyond those, one live review cycle makes at most one critic invocation through the selected reviewer runtime, under that CLI's own account, and TORTURE never retries it; TORTURE makes no claim about how many provider or model requests the CLI makes inside it. Declared checks are commands in the review intent: they run on your machine in the temporary review repository, can execute the code under review, and run under `--prepare-only` too.
+Readiness checks, in `doctor` and again when `run` admits the reviewer, run the reviewer CLI's probe commands. Beyond those, one live review cycle makes at most one critic invocation through the selected reviewer runtime, under that CLI's own account, and TORTURE never retries it; TORTURE makes no claim about how many provider or model requests the CLI makes inside it. Declared checks are commands in the review intent: each runs on your machine in its own fresh candidate extraction, can execute the code under review, and runs under `--prepare-only` too.
 
 Your source repository may be dirty. Staged and unstaged work, deletions, renames, and untracked files can be represented in a temporary review repository without committing or cleaning your project. The skill may create an ephemeral commit **there** so the kernel can review an exact candidate. For current work, preparation includes every tracked change and all non-ignored untracked files, not only files already known to be relevant; the caller must inspect `includedUntracked` and the candidate scope to ensure unrelated files have not been swept into the review. Ignored untracked files are excluded by default and are not discovered or reported automatically; the calling agent must inspect them separately, and a material ignored file must be explicitly incorporated into the review candidate or disclosed as omitted evidence. An existing committed candidate can be reviewed separately even while your current worktree is dirty.
 
@@ -118,7 +115,7 @@ torture run --intent /absolute/path/to/intent.json --reviewer claude
 
 ## Documentation
 
-- [Getting started](docs/getting-started.md) takes you from install to a first review, and where each piece lives.
+- [Getting started](docs/getting-started.md) takes you from install to a first review and through upgrades, and says where each piece lives.
 - [Reviewer setup](docs/reviewer-setup.md) covers the Codex and Claude reviewer CLIs.
 - [Troubleshooting](docs/troubleshooting.md) has one entry per readiness problem and common failures.
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Installed-consumer regression: pack the real publishable tarball, install
 // it into a temporary consumer with install scripts disabled, and execute
-// the installed bin outside this checkout. Zero model calls: --help plus a
-// --prepare-only cycle against a temporary committed Git repository, proving
-// package.json, prompt, and judgment-schema asset resolution from the
-// emitted dist/ layout (src/run.ts resolves all three via ../ from its own
-// module URL).
+// the installed bin outside this checkout. Zero model calls: installed
+// commands exercise readiness, packet preparation, verification, handoff and
+// cleanup. A --prepare-only cycle proves the emitted modules and package
+// version load and packet preparation works. Prompt and judgment-schema
+// assets are inspected separately below; prepare-only skips their admission.
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -60,6 +60,22 @@ function tarballEntries(tarballPath: string): string[] {
     .map((entry) => entry.trim())
     .filter((entry) => entry.length > 0)
     .map((entry) => entry.replace(/^\.\//, "").replace(/^package\//, "").replace(/\/$/, ""));
+}
+
+// Every path under dir with its symlink target or base64 contents, so two
+// directories compare equal only when their structure and bytes match.
+function tree(dir: string): string[] {
+  const entries: string[] = [];
+  const walk = (current: string, relative: string): void => {
+    const stat = lstatSync(current);
+    if (stat.isSymbolicLink()) entries.push(`${relative} -> ${readlinkSync(current)}`);
+    else if (stat.isDirectory()) {
+      entries.push(`${relative}/`);
+      for (const name of readdirSync(current).sort()) walk(path.join(current, name), relative === "" ? name : `${relative}/${name}`);
+    } else entries.push(`${relative} ${readFileSync(current).toString("base64")}`);
+  };
+  walk(dir, "");
+  return entries;
 }
 
 function buildCommittedRepo(dir: string): { base: string; candidate: string } {
@@ -254,9 +270,22 @@ try {
   const prepareParent = path.join(work, "prepare-parent");
   mkdirSync(prepareParent);
   const prepareArgs = ["--source", subjectDir, "--base", base, "--candidate", candidate, "--temp-parent", prepareParent];
-  const copiedSkill = path.join(work, "agent-skills", "torture");
-  mkdirSync(path.dirname(copiedSkill));
-  cpSync(path.join(installedPackage, "skills", "torture"), copiedSkill, { recursive: true });
+  // The documented install, run as written: the same two shell commands,
+  // with TOOLING_DIR the directory holding node_modules/torture.
+  const copySkill = (skillsDir: string, toolingDir: string): void => {
+    const copied = runCommand(
+      "sh",
+      ["-c", 'mkdir -p "$AGENT_SKILLS_DIR/torture" && cp -R "$TOOLING_DIR/node_modules/torture/skills/torture/." "$AGENT_SKILLS_DIR/torture/"'],
+      { cwd: work, env: { ...process.env, AGENT_SKILLS_DIR: skillsDir, TOOLING_DIR: toolingDir } }
+    );
+    assert.equal(copied.status, 0, `skill copy failed: ${copied.stdout}${copied.stderr}`);
+  };
+  const shippedSkill = tree(path.join(installedPackage, "skills", "torture"));
+  const agentSkills = path.join(work, "agent-skills");
+  const copiedSkill = path.join(agentSkills, "torture");
+  mkdirSync(agentSkills);
+  copySkill(agentSkills, consumerDir);
+  assert.deepEqual(tree(copiedSkill), shippedSkill, "a fresh skill copy must equal the shipped skill directory");
   const binPath = { ...process.env, PATH: `${path.dirname(installedBin)}${path.delimiter}${process.env.PATH ?? ""}` };
   const preparations: Array<[string, CommandResult]> = [
     ["installed prepare-subject", runCommand(installedBin, ["prepare-subject", ...prepareArgs], { cwd: consumerDir })],
@@ -322,19 +351,6 @@ try {
   }
   const lifecycleHome = path.join(work, "lifecycle-home");
   const lifecycleEnv = { ...process.env, TORTURE_HOME: lifecycleHome, PATH: `${fakeBin}${path.delimiter}${process.env.PATH ?? ""}` };
-  const tree = (dir: string): string[] => {
-    const entries: string[] = [];
-    const walk = (current: string, relative: string): void => {
-      const stat = lstatSync(current);
-      if (stat.isSymbolicLink()) entries.push(`${relative} -> ${readlinkSync(current)}`);
-      else if (stat.isDirectory()) {
-        entries.push(`${relative}/`);
-        for (const name of readdirSync(current).sort()) walk(path.join(current, name), relative === "" ? name : `${relative}/${name}`);
-      } else entries.push(`${relative} ${readFileSync(current).toString("base64")}`);
-    };
-    walk(dir, "");
-    return entries;
-  };
   const sourceGit = (dir: string, args: string[]): string => {
     const result = runCommand("git", args, { cwd: dir });
     assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
@@ -555,8 +571,69 @@ try {
   assert.deepEqual(stale.expectedVersion, { value: "0.1.3", matches: false });
   const doctorHelp = runCommand(installedBin, ["doctor", "--help"], { cwd: consumerDir });
   assert.equal(doctorHelp.status, 0, `installed doctor --help failed: ${doctorHelp.stderr}`);
+
+  // 19. The documented install with --prefix inside a directory whose parent
+  // has a package.json. Without --prefix npm installs into that parent; with
+  // it, the CLI and skill stay in the chosen tooling directory and the
+  // parent is untouched. Both installs are offline from the same tarball.
+  const npmOffline = ["--ignore-scripts", "--no-audit", "--no-fund", "--offline", "--no-save"];
+  const parentManifest = `${JSON.stringify({ name: "unrelated-parent", version: "0.0.0", private: true }, null, 2)}\n`;
+  const trapParent = (name: string): { parent: string; tooling: string } => {
+    const parent = path.join(work, name);
+    const tooling = path.join(parent, "torture-tools");
+    mkdirSync(tooling, { recursive: true });
+    writeFileSync(path.join(parent, "package.json"), parentManifest);
+    return { parent, tooling };
+  };
+  const captured = trapParent("captured-parent");
+  const capturedInstall = runCommand("npm", ["install", ...npmOffline, tarballPath], { cwd: captured.tooling, env: npmEnv });
+  assert.equal(capturedInstall.status, 0, `install without --prefix failed: ${capturedInstall.stderr}`);
+  assert.ok(existsSync(path.join(captured.parent, "node_modules", "torture")), "without --prefix npm must install into the parent, or this fixture no longer reproduces the trap");
+  assert.equal(existsSync(path.join(captured.tooling, "node_modules")), false, "without --prefix nothing lands in the tooling directory");
+  const prefixed = trapParent("prefixed-parent");
+  const prefixedInstall = runCommand("npm", ["install", "--prefix", prefixed.tooling, ...npmOffline, tarballPath], { cwd: prefixed.tooling, env: npmEnv });
+  assert.equal(prefixedInstall.status, 0, `install with --prefix failed: ${prefixedInstall.stderr}`);
+  const toolingBin = path.join(prefixed.tooling, "node_modules", ".bin", "torture");
+  assert.ok(existsSync(toolingBin), "with --prefix the CLI must be under the tooling directory");
+  assert.deepEqual(readdirSync(prefixed.parent).sort(), ["package.json", "torture-tools"], "with --prefix nothing may land in the parent");
+  assert.equal(readFileSync(path.join(prefixed.parent, "package.json"), "utf8"), parentManifest, "the parent package.json is unchanged");
+  const toolingVersion = runCommand(toolingBin, ["--version"], { cwd: work });
+  assert.equal(toolingVersion.stdout.trim(), expectedVersion, "the tooling directory's CLI is the packed version");
+
+  // 20. Repeating the documented copy upgrades a skill copied from an older
+  // package: top-level SKILL.md and the bundled references and scripts take
+  // the shipped bytes, the copy never nests torture/torture, and other
+  // skills and files in the skills directory survive. A second identical
+  // copy changes nothing.
+  const upgradeSkills = path.join(work, "upgrade-skills");
+  const oldSkill = path.join(upgradeSkills, "torture");
+  mkdirSync(path.join(oldSkill, "references"), { recursive: true });
+  mkdirSync(path.join(oldSkill, "scripts"), { recursive: true });
+  mkdirSync(path.join(upgradeSkills, "other-skill"));
+  const oldFiles = ["SKILL.md", "references/intent-preparation.md", "references/results-and-follow-up.md", "scripts/prepare-review.mjs"];
+  for (const relative of oldFiles) {
+    const shipped = readFileSync(path.join(installedPackage, "skills", "torture", relative), "utf8");
+    writeFileSync(path.join(oldSkill, relative), `old copy of ${relative}\nskillVersion: 0.1.3\n`);
+    assert.notEqual(readFileSync(path.join(oldSkill, relative), "utf8"), shipped);
+  }
+  const unrelated: Array<[string, string]> = [
+    [path.join(oldSkill, "local-notes.txt"), "the user's own note inside the skill\n"],
+    [path.join(upgradeSkills, "other-skill", "SKILL.md"), "another agent skill\n"],
+    [path.join(upgradeSkills, "notes.txt"), "the user's own file\n"]
+  ];
+  for (const [file, text] of unrelated) writeFileSync(file, text);
+  for (const attempt of ["upgrade", "repeat"]) {
+    copySkill(upgradeSkills, prefixed.tooling);
+    const upgradedFiles = tree(oldSkill).filter((entry) => !entry.startsWith("local-notes.txt "));
+    assert.deepEqual(upgradedFiles, shippedSkill, `the ${attempt} copy must refresh every shipped file`);
+    assert.equal(existsSync(path.join(oldSkill, "torture")), false, `the ${attempt} copy must not nest torture/torture`);
+    const upgradedVersion = /^skillVersion:\s*["']?([^"'\s]+)["']?\s*$/m.exec(readFileSync(path.join(oldSkill, "SKILL.md"), "utf8"))?.[1];
+    assert.equal(upgradedVersion, expectedVersion, `the ${attempt} copy's skillVersion is the package version`);
+    assert.deepEqual(readdirSync(upgradeSkills).sort(), ["notes.txt", "other-skill", "torture"], `the ${attempt} copy adds nothing beside torture`);
+    for (const [file, text] of unrelated) assert.equal(readFileSync(file, "utf8"), text, `the ${attempt} copy leaves ${path.relative(upgradeSkills, file)} intact`);
+  }
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
 
-console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, prepare-only asset resolution, default artifact root, prepare-subject via bin, packaged and copied-out skill script, handoff via bin, cleanup-subject via bin, critic-free installed lifecycle: prepare-only, pre-critic BLOCKED, verify, handoff, cleanup; installed doctor and the skill's Step 0 version literal)");
+console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, prepare-only asset resolution, default artifact root, prepare-subject via bin, packaged and copied-out skill script, handoff via bin, cleanup-subject via bin, critic-free installed lifecycle: prepare-only, pre-critic BLOCKED, verify, handoff, cleanup; installed doctor and the skill's Step 0 version literal; --prefix install under a parent package.json; repeated skill copy upgrades an old copy in place)");
