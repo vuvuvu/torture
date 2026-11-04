@@ -88,8 +88,9 @@ comes from, then ask the agent to run `command -v torture` to confirm. See
 
 The `torture` that ran is 0.1.x, which has only `run` and `verify`. Check
 `torture --version` and `type -a torture` from the agent. The npm `latest`
-tag may still point to 0.1.3: install 0.2.0 from the candidate tarball
-before publication, or with `torture@0.2.0` after it. See
+tag points to 0.1.3 as checked on 4 November 2026. Install repository
+candidate 0.2.0-rc.12 from its local tarball. Stable 0.2.0 is a future
+release; `torture@0.2.0` applies only after that version is published. See
 [getting started](getting-started.md#3-install-the-cli-outside-your-project).
 
 ### The skill does not appear in the agent

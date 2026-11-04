@@ -39,7 +39,7 @@ The worker makes or handles the change. The caller invokes the skill; in normal 
 - **Tested:** the deterministic guarantees, covered by the protocol-conformance tests and the installed-package check, on the platforms CI exercises (Linux, Node 24 and 26). The 0.2.0 CI configuration adds macOS jobs; their passing is not claimed here.
 - **Not claimed:** that the critic catches every defect, or that TORTURE outperforms ordinary review.
 - **Pre-1.0:** interfaces may change.
-- **Version:** this README describes 0.2.0 and installs that published version below. To test an unpublished candidate, use the [local-tarball instructions](docs/getting-started.md#3a-before-publication-install-the-candidate-tarball). Version 0.1.3 has only `run` and `verify` and cannot run the 0.2.0 skill; verify the installed version before continuing.
+- **Version:** this README describes the repository development candidate **0.2.0-rc.12**, installed from a local tarball below. Stable **0.2.0** is a future release. Public npm `latest` is **0.1.3**, checked 4 November 2026; it has only `run` and `verify` and cannot run this candidate's skill. Verify the installed version before continuing.
 
 ## Install and use
 
@@ -52,20 +52,23 @@ TOOLING_DIR="$HOME/torture-tools"
 AGENT_SKILLS_DIR="$HOME/.agents/skills"    # Codex; Claude Code: "$HOME/.claude/skills"
 mkdir -p "$TOOLING_DIR"
 
-npm install --prefix "$TOOLING_DIR" --no-save torture@0.2.0
+# In a checkout of the RC12 source; npm pack builds dist.
+npm ci
+npm pack --pack-destination "$TOOLING_DIR"
+npm install --prefix "$TOOLING_DIR" --no-save "$TOOLING_DIR/torture-0.2.0-rc.12.tgz"
 
 mkdir -p "$AGENT_SKILLS_DIR/torture"
 cp -R "$TOOLING_DIR/node_modules/torture/skills/torture/." "$AGENT_SKILLS_DIR/torture/"
 export PATH="$TOOLING_DIR/node_modules/.bin:$PATH"
 ```
 
-`--prefix` keeps the install in `TOOLING_DIR`. Without it, npm may install into a parent directory and `torture` may run an older copy found elsewhere on your `PATH`. Neither install changes a reviewed project's `package.json` or lockfile. Installing the package does not register the skill; the copy does. Repeat the same copy after every upgrade: it overwrites the bundled skill files, replacing any edits you made to them, keeps other files in that directory, and never nests `torture/torture`. The `export` affects only the current shell and what it starts; the agent needs `torture` on its own `PATH`.
+`--prefix` keeps the install in `TOOLING_DIR`. Without it, npm may install into a parent directory and `torture` may run an older copy found elsewhere on your `PATH`. This install does not change a reviewed project's `package.json` or lockfile. Installing the package does not register the skill; the copy does. Repeat the same copy after every upgrade: it overwrites the bundled skill files, replacing any edits you made to them, keeps other files in that directory, and never nests `torture/torture`. The `export` affects only the current shell and what it starts; the agent needs `torture` on its own `PATH`.
 
 Check readiness in the same environment your agent uses (same user, `PATH`, home directory and reviewer login), ideally by asking the agent to run it:
 
 ```sh
-torture --version                       # 0.2.0
-torture doctor --expect-version 0.2.0
+torture --version                       # 0.2.0-rc.12
+torture doctor --expect-version 0.2.0-rc.12
 ```
 
 Doctor reports Node, Git, where artifacts will go, which reviewer CLIs are installed and admitted, and whether the CLI matches the expected version. TORTURE itself creates or changes no files during doctor; the only commands it runs are `git --version` and each reviewer CLI's readiness probe commands (such as `--version` and its authentication status), which behave as that CLI does. It invokes no critic and chooses no reviewer. The skill runs it first, with its own version; see [reviewer setup](docs/reviewer-setup.md) and [troubleshooting](docs/troubleshooting.md).

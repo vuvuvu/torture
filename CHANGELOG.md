@@ -1,9 +1,11 @@
 # Changelog
 
-## 0.2.0
+## 0.2.0 (planned)
 
-This section describes the 0.2.0 release changes. Registry installation requires
-publication; use the [local package instructions](docs/getting-started.md) to
+The current repository candidate is **0.2.0-rc.12**. RC12 corrects the
+premature stable version metadata in the release-preparation branch; the
+implementation is unchanged. This section describes the planned 0.2.0 release
+changes. Registry installation requires publication; use the [local package instructions](docs/getting-started.md) to
 test an unpublished candidate. Current validation and publication status are
 recorded in the [release preparation record](docs/maintainer/0.2.0-release-readiness.md).
 
