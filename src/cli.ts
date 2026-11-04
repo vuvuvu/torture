@@ -12,12 +12,18 @@ import { verifyReceipt } from "./verify.ts";
 const USAGE = `torture: one bounded review cycle - explicit evidence, one fresh non-editing critic, one decision receipt
 
 usage:
+  torture review (--current | --base <ref>) --reviewer <name> --input <file> [options]
   torture doctor [--reviewer <name>] [--expect-version <version>]
   torture prepare-subject --source <repo> --base <commit> (--candidate <commit> | --current) [--temp-parent <dir>]
   torture run --intent <intent.json> (--reviewer <name> | --prepare-only) [options]
   torture verify --receipt <receipt.json> [--packet <packet.json>]
   torture handoff --scope <disposition> [--preparation <file>] [--run-result <file>] [--packet <file>] [--receipt <file>]
   torture cleanup-subject --preparation <file>
+
+review is the normal entry point: it runs readiness, preparation, your
+semantic input, one cycle, a verified handoff and guarded cleanup, and owns
+every lifecycle file. The commands below are its low-level stages. See
+torture review --help.
 
 run options:
   --reviewer <name>       reviewer runtime to invoke (codex, claude); required for
@@ -176,7 +182,11 @@ function parseVerifyFlags(args: string[]): { receipt: string; packet?: string } 
 
 const [command, ...rest] = process.argv.slice(2);
 
-if (command === "doctor") {
+if (command === "review") {
+  // Loaded only for review, so the low-level commands do not depend on it.
+  const { runReviewCommand } = await import("./review-cli.ts");
+  process.exitCode = await runReviewCommand(rest);
+} else if (command === "doctor") {
   if (rest.length === 1 && (rest[0] === "--help" || rest[0] === "help")) {
     console.log(DOCTOR_USAGE);
     process.exitCode = 0;

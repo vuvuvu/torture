@@ -1,0 +1,333 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { setImmediate } from "node:timers/promises";
+import { resolveDefaultArtifactRoot, readJsonFile } from "./adapters/fs-artifact-store.ts";
+import { EVIDENCE_DIFF_OPTIONS } from "./adapters/git-command.ts";
+import { buildRunCommandOutput } from "./cli-output.ts";
+import { cleanupSubject } from "./cleanup-subject.ts";
+import { canonicalize, sha256Hex } from "./core/canonical.ts";
+import { ROUTE_EXIT_CODES } from "./core/derive-route.ts";
+import { isPlainObject } from "./core/helpers.ts";
+import type { ReviewPacket, ReviewReceipt, Violation } from "./core/types.ts";
+import { validateIntent } from "./core/validate-intent.ts";
+import { runDoctor } from "./doctor.ts";
+import { assembleHandoff, authorityBoundary, type HandoffScope } from "./handoff.ts";
+import { prepareSubject, runGit } from "./prepare-subject.ts";
+import type { ReviewDependencies, ReviewOutcome, ReviewRequest, ReviewScope } from "./review-types.ts";
+import { resolveRealPath, runCycle, type CycleOutcome } from "./run.ts";
+import { verifyReceipt } from "./verify.ts";
+
+const SEMANTIC_FIELDS = ["mission", "acceptanceCriteria", "intentSource", "callerRequest", "workerClaims", "checks", "supportingFiles", "knownRisks", "omittedEvidence"] as const;
+const IGNORED_FILES = "Ignored files are not enumerated or included. Reported omissions do not establish that excluded evidence is immaterial; the caller owns that decision.";
+
+function semantics(input: unknown): Record<string, unknown> {
+  return isPlainObject(input) ? Object.fromEntries(SEMANTIC_FIELDS.filter((key) => input[key] !== undefined).map((key) => [key, input[key]])) : {};
+}
+
+/** Validate caller semantics without inventing obligations or persisting a fake subject. */
+export function reviewInputViolations(input: unknown): Violation[] {
+  if (input === undefined) input = {};
+  if (!isPlainObject(input)) return validateIntent(input);
+  return validateIntent({ ...semantics(input), intentVersion: "2", repo: "prevalidation-only", base: "0".repeat(40), candidate: "0".repeat(40) });
+}
+
+class ReviewStop extends Error {
+  readonly code: number;
+  readonly problem: string;
+  constructor(code: number, problem: string, detail: string) {
+    super(detail);
+    this.code = code;
+    this.problem = problem;
+  }
+}
+
+function within(target: string, directory: string): boolean {
+  const relative = path.relative(resolveRealPath(directory), resolveRealPath(target));
+  return relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative));
+}
+
+function privateJson(file: string, value: unknown): void {
+  writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { flag: "wx", mode: 0o600 });
+}
+
+function object(value: unknown): Record<string, unknown> {
+  return isPlainObject(value) ? value : {};
+}
+
+/** Wait for an explicitly supplied scope callback, with cancellation even if it never resolves. */
+async function scopeAccepted(callback: NonNullable<ReviewDependencies["acceptScope"]>, scope: ReviewScope, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return false;
+  let onAbort: () => void = () => {};
+  const aborted = new Promise<boolean>((resolve) => {
+    onAbort = () => resolve(false);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try { return await Promise.race([Promise.resolve().then(() => callback(scope)), aborted]); }
+  finally { signal.removeEventListener("abort", onAbort); }
+}
+
+/** One bounded lifecycle. The existing kernel remains the only review engine. */
+export async function review(request: ReviewRequest, deps: ReviewDependencies = {}): Promise<ReviewOutcome> {
+  const stages: Record<string, unknown> = {};
+  const artifacts: Record<string, string> = {};
+  const persistenceErrors: { record: string; detail: string }[] = [];
+  const result: Record<string, unknown> = {
+    command: "review", status: "needs-input", exitCode: 23,
+    route: null, routeReason: null, findings: null,
+    lifecycle: { state: "incomplete", reasons: ["not-started"] },
+    verification: { state: "none" }, invocation: { state: "not-invoked" },
+    checks: [], scope: null, cleanup: { state: "not-prepared" }, needsInput: [], ignoredFiles: IGNORED_FILES,
+    artifacts, authority: authorityBoundary(), stages,
+    nextAction: "Supply the caller-owned review semantics and select the review scope.",
+    persistence: { terminal: "unpersisted", errors: persistenceErrors },
+    signalHandling: {
+      cancelled: false,
+      limits: "Synchronous kernel and subprocess work can delay signal handling. Cleanup waits for the active stage to return. SIGKILL and process crashes can leave an owned subject; retained preparation supports guarded manual cleanup."
+    }
+  };
+  let exitCode = 23;
+  let directory: string | undefined;
+  let preparation: Record<string, unknown> | undefined;
+  let run: CycleOutcome | undefined;
+  let disposition: HandoffScope = "not-reached";
+  let stage = "input";
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  deps.signal?.addEventListener("abort", abort, { once: true });
+  if (deps.signal?.aborted) controller.abort();
+  process.on("SIGINT", abort);
+  process.on("SIGTERM", abort);
+  const signal = controller.signal;
+  const stopped = () => {
+    if (signal.aborted) throw new ReviewStop(24, "aborted", "Review cancelled. No further cycle will be started.");
+  };
+  const safePoint = async () => {
+    // OS signals queued during synchronous subprocess work need an event-loop
+    // turn while our listeners are still installed. No active stage is raced.
+    await setImmediate();
+    stopped();
+  };
+  const save = (name: string, value: unknown): void => {
+    if (directory === undefined) return;
+    const file = path.join(directory, `${name}.json`);
+    try {
+      (deps.writeJson ?? privateJson)(file, value);
+      artifacts[name] = file;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      persistenceErrors.push({ record: name, detail });
+      throw new ReviewStop(24, "record-write-failed", `Could not persist ${name}: ${detail}`);
+    }
+  };
+  const fail = (error: unknown): void => {
+    const expected = error instanceof ReviewStop;
+    exitCode = expected ? error.code : 1;
+    result.status = exitCode === 23 ? "needs-input" : exitCode === 1 ? "internal-error" : "operational-failure";
+    result.problem = expected ? error.problem : "internal-error";
+    result.detail = error instanceof Error ? error.message : String(error);
+    result.failedStage = stage;
+    result.nextAction = exitCode === 23
+      ? result.scope === null
+        ? "Supply the missing caller semantics or an explicit reviewable selection, then invoke review again."
+        : "Inspect the actual scope and omissions. If they satisfy the original obligation, repeat the same command with --accept-scope and the displayed token. Otherwise revise the selection and disclose any revised claims honestly."
+      : "Inspect the retained stage records and resolve the reported problem. TORTURE grants no retry or continuation authority.";
+  };
+
+  try {
+    await safePoint();
+    const needsInput = reviewInputViolations(request.input).map((entry) => ({ field: entry.rule.replace(/^intent\.schema\./, ""), detail: entry.detail }));
+    if (!request.reviewer?.trim()) needsInput.push({ field: "reviewer", detail: "Select the reviewer explicitly; there is no fallback." });
+    if (!request.current && !request.base?.trim()) needsInput.push({ field: "base", detail: "Supply a base for the committed candidate or explicitly select current mode." });
+    if (request.current && request.candidate !== undefined) throw new ReviewStop(64, "usage", "current and candidate cannot both be selected");
+    if (needsInput.length > 0) {
+      result.needsInput = needsInput;
+      throw new ReviewStop(23, "missing-or-invalid-input", "Supply valid caller semantics and command choices before preparing a subject.");
+    }
+
+    stage = "source";
+    let source: string;
+    try {
+      source = resolveRealPath(runGit(path.resolve(request.source ?? process.cwd()), ["rev-parse", "--show-toplevel"], undefined, { scope: "source" }).toString().trim());
+    } catch (error) {
+      throw new ReviewStop(24, "source-unavailable", error instanceof Error ? error.message : String(error));
+    }
+    stage = "doctor";
+    const doctor = (deps.doctor ?? runDoctor)({ reviewer: request.reviewer, expectVersion: request.expectVersion });
+    stages.doctor = doctor;
+    if (doctor.exitCode !== 0 || doctor.result.ready !== true) throw new ReviewStop(doctor.exitCode === 1 ? 1 : 24, "readiness-failed", "The selected reviewer or environment is not ready; inspect stages.doctor.");
+    await safePoint();
+
+    stage = "artifacts";
+    const root = request.outDir === undefined ? resolveDefaultArtifactRoot() : { ok: true as const, path: request.outDir };
+    if (!root.ok) throw new ReviewStop(24, "invalid-artifact-root", root.detail);
+    const parent = resolveRealPath(root.path);
+    if (within(parent, source)) throw new ReviewStop(24, "artifacts-inside-source", "Lifecycle artifacts must be outside the entire source repository, including symlinked placement.");
+    try {
+      mkdirSync(parent, { recursive: true, mode: 0o700 });
+      directory = mkdtempSync(path.join(parent, "review-"));
+    } catch (error) {
+      throw new ReviewStop(24, "artifact-directory-failed", error instanceof Error ? error.message : String(error));
+    }
+    artifacts.directory = directory;
+    save("input", request.input);
+    save("doctor", doctor);
+
+    stage = "preparation";
+    const prepared = (deps.prepare ?? prepareSubject)({ source, base: request.base ?? "HEAD", current: request.current === true, candidate: request.current ? undefined : request.candidate ?? "HEAD" });
+    stages.preparation = prepared;
+    if (prepared.result.prepared === true) preparation = prepared.result;
+    // Keep the complete record before computing scope or binding any intent.
+    if (preparation !== undefined && within(directory, String(preparation.temp))) throw new ReviewStop(24, "artifacts-inside-subject", "Lifecycle artifacts must be outside the entire prepared subject root.");
+    save("preparation", prepared.result);
+    if (prepared.exitCode !== 0 || preparation === undefined) {
+      const noChange = prepared.exitCode === 0 || prepared.result.problem === "no-reviewable-change" || prepared.result.problem === "no-reviewable-superproject-change";
+      if (noChange) result.needsInput = [{ field: "scope", detail: "There is no reviewable change in the selected scope. Select a committed candidate or supply reviewable work explicitly." }];
+      throw new ReviewStop(noChange ? 23 : prepared.exitCode === 1 ? 1 : 24, String(prepared.result.problem ?? "preparation-failed"), String(prepared.result.detail ?? "No reviewable subject was prepared."));
+    }
+    await safePoint();
+
+    stage = "scope";
+    const changedFiles = runGit(String(preparation.repo), ["diff", ...EVIDENCE_DIFF_OPTIONS, "--ignore-submodules=none", "--name-only", "-z", String(preparation.base), String(preparation.candidate)]).toString().split("\0").filter(Boolean).sort();
+    const input = semantics(request.input);
+    const omittedEvidence = [...(input.omittedEvidence as string[] | undefined ?? []), ...(preparation.omittedEvidence as string[])];
+    const identities = {
+      source, base: String(preparation.base), originalCandidate: String(preparation.originalCandidate),
+      candidateTree: String(preparation.candidateTree), temporaryCommit: preparation.temporaryCommit === true,
+      changedFiles, includedUntracked: [...preparation.includedUntracked as string[]].sort(), omittedEvidence
+    };
+    const scope: ReviewScope = {
+      ...identities, candidate: String(preparation.candidate),
+      token: sha256Hex(canonicalize(identities)), ignoredFiles: IGNORED_FILES
+    };
+    result.scope = scope;
+    save("scope", scope);
+    if (changedFiles.length === 0) {
+      result.needsInput = [{ field: "scope", detail: "The candidate has no changes against the selected base." }];
+      throw new ReviewStop(23, "no-reviewable-change", "Select a nonempty candidate range.");
+    }
+    const accepted = request.acceptScope === scope.token ||
+      (request.acceptScope === undefined && deps.acceptScope !== undefined && await scopeAccepted(deps.acceptScope, scope, signal));
+    await safePoint();
+    if (!accepted) {
+      disposition = request.acceptScope !== undefined || deps.acceptScope !== undefined ? "rejected" : "not-reached";
+      result.needsInput = [{ field: "acceptScope", detail: request.acceptScope === undefined ? "Inspect the actual scope and omissions, then resubmit with this scope token." : "Scope token does not match this preparation. Inspect the new scope and omissions before accepting its token." }];
+      throw new ReviewStop(23, request.acceptScope === undefined ? "scope-acceptance-required" : "scope-token-mismatch", "No checks or critic were invoked.");
+    }
+    disposition = "accepted";
+
+    stage = "intent";
+    const intent = { ...input, intentVersion: "2", repo: preparation.repo, base: preparation.base, candidate: preparation.candidate, omittedEvidence };
+    stages.intent = intent;
+    const violations = validateIntent(intent);
+    if (violations.length > 0) {
+      stages.intentViolations = violations;
+      result.needsInput = violations.map((entry) => ({ field: entry.rule.replace(/^intent\.schema\./, ""), detail: entry.detail }));
+      throw new ReviewStop(23, "invalid-bound-intent", "The bound intent was refused by the existing validator.");
+    }
+    save("intent", intent);
+    await safePoint();
+
+    stage = "run";
+    // A throw can leave invocation indeterminate. Never turn that into retry authority.
+    result.invocation = { state: "indeterminate" };
+    run = (deps.cycle ?? runCycle)({ intent, reviewerName: request.reviewer, outDir: directory, maxPacketBytes: request.maxPacketBytes, reviewerTimeoutMs: request.reviewerTimeoutMs });
+    stages.run = buildRunCommandOutput(run);
+    result.invocation = { state: run.reviewerInvocation };
+    save("run", stages.run);
+    await safePoint();
+    if (run.exitCode === 1) throw new ReviewStop(1, run.problem ?? "kernel-internal-error", run.detail ?? "The existing kernel reported an unexpected internal failure.");
+    // Promotion happens below, through verified handoff continuity only.
+    exitCode = 24;
+    result.status = "operational-failure";
+    result.problem = run.problem ?? "review-unverified";
+    result.detail = run.detail ?? "A verified durable review and matching handoff are required.";
+  } catch (error) {
+    fail(error);
+  } finally {
+    // Handoff while the ownership record still exists, even after a sidecar failure.
+    if (preparation !== undefined) {
+      stage = "handoff";
+      try {
+        const handoff = (deps.handoff ?? assembleHandoff)({
+          scope: disposition, preparation: { ok: true, value: preparation },
+          runResult: run === undefined ? undefined : { ok: true, value: buildRunCommandOutput(run) }
+        });
+        stages.handoff = handoff;
+        result.lifecycle = handoff.result.lifecycle;
+        result.verification = handoff.result.verification;
+        if (run !== undefined) {
+          // Read once for this projection and pass these exact values to the verifier.
+          const packet = run.packetPath === undefined ? undefined : readJsonFile(run.packetPath);
+          const receipt = run.receiptPath === undefined ? undefined : readJsonFile(run.receiptPath);
+          const verified = packet?.ok && receipt?.ok ? verifyReceipt({ packet: packet.value, receipt: receipt.value }) : undefined;
+          stages.summaryVerification = verified ?? { verified: false, violations: [], detail: "No durable packet/receipt pair." };
+          const hr = object(handoff.result.review);
+          const pr = object(handoff.result.preparation);
+          const continuity = object(handoff.result.runResult);
+          const durablePacket = packet?.ok ? packet.value as ReviewPacket : undefined;
+          const durableReceipt = receipt?.ok ? receipt.value as ReviewReceipt : undefined;
+          if (handoff.exitCode === 0 && object(handoff.result.lifecycle).state === "verified" &&
+              object(handoff.result.verification).state === "verified" && pr.continuity === "verified" &&
+              continuity.continuity === "consistent" && verified?.verified === true && durableReceipt !== undefined && durablePacket !== undefined &&
+              object(handoff.result.verification).packetSha256 === durablePacket.packetSha256 &&
+              object(handoff.result.verification).receiptId === durableReceipt.receiptId &&
+              canonicalize(run.receipt) === canonicalize(durableReceipt) &&
+              hr.route === durableReceipt.route && hr.routeReason === durableReceipt.routeReason &&
+              canonicalize(hr.findings) === canonicalize(durableReceipt.judgment?.findings ?? null)) {
+            result.route = durableReceipt.route;
+            result.routeReason = durableReceipt.routeReason;
+            result.findings = durableReceipt.judgment?.findings ?? null;
+            result.checks = durablePacket.checkEvidence;
+            artifacts.packet = run.packetPath!;
+            artifacts.receipt = run.receiptPath!;
+            if (persistenceErrors.length === 0 && !signal.aborted && run.exitCode !== 1) {
+              exitCode = ROUTE_EXIT_CODES[durableReceipt.route];
+              result.status = "review-completed";
+              delete result.problem;
+              delete result.detail;
+              delete result.failedStage;
+              result.nextAction = "Inspect the verified review and decide the next action. Workflow authority remains with the caller.";
+            }
+          }
+        }
+        save("handoff", handoff.result);
+        if (handoff.exitCode === 1) throw new ReviewStop(1, "handoff-internal-error", String(handoff.result.detail ?? "The existing handoff stage failed unexpectedly."));
+      } catch (error) { fail(error); }
+
+      stage = "cleanup";
+      try {
+        const cleanup = (deps.cleanup ?? cleanupSubject)({ preparation: { ok: true, value: preparation } });
+        stages.cleanup = cleanup;
+        result.cleanup = cleanup.result;
+        save("cleanup", cleanup.result);
+        if (cleanup.exitCode !== 0) throw new ReviewStop(24, "cleanup-refused", "Ownership-guarded cleanup did not complete. Inspect the retained preparation and cleanup records.");
+      } catch (error) { fail(error); }
+    }
+    // Deliver any final queued signal before writing the terminal record and
+    // removing listeners. The cleanup stage has already returned.
+    await setImmediate();
+    if (signal.aborted) {
+      object(result.signalHandling).cancelled = true;
+      stage = "cancellation";
+      fail(new ReviewStop(24, "aborted", "Review cancelled; any returned invocation state and verified artifacts are retained. No second cycle was started."));
+    }
+    result.exitCode = exitCode;
+    stage = "final";
+    if (directory !== undefined) {
+      // Include the terminal location in the record itself, retracting it on failure.
+      artifacts.final = path.join(directory, "final.json");
+      object(result.persistence).terminal = "persisted";
+      try { save("final", result); }
+      catch (error) {
+        delete artifacts.final;
+        object(result.persistence).terminal = "unpersisted";
+        fail(error);
+        result.exitCode = exitCode;
+      }
+    }
+    deps.signal?.removeEventListener("abort", abort);
+    process.removeListener("SIGINT", abort);
+    process.removeListener("SIGTERM", abort);
+  }
+  return { exitCode, result };
+}

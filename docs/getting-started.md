@@ -16,7 +16,7 @@ Install it from its local package tarball
 **0.2.0** remains a future release; section 3b applies only after its publication.
 Public npm `latest` is **0.1.3**, checked 4 November 2026. RC12 has not been
 published by this preparation. Version **0.1.3** has only `run` and `verify`,
-so it fails at the first step of the RC12 skill (`torture doctor`). An unpinned install can
+so it fails at the first command of the RC12 skill (`torture review`). An unpinned install can
 select an older release; do not continue with a 0.1.x CLI.
 
 ## 1. Prerequisites
@@ -173,8 +173,9 @@ If `type -a` lists more than one `torture`, the first one wins. An older
 copy earlier on the `PATH`, such as one installed globally or by the 0.1.3
 instructions into a parent directory, shadows the one you just installed.
 Put `$TOOLING_DIR/node_modules/.bin` first, or remove the stale copy yourself
-after checking what it is. The skill's readiness check in the next section
-also stops when the CLI it finds differs from the skill copy.
+after checking what it is. The readiness check in the next section, which
+every review repeats, also stops when the CLI it finds differs from the
+skill copy.
 
 ## 6. Check readiness
 
@@ -182,8 +183,9 @@ also stops when the CLI it finds differs from the skill copy.
 torture doctor --expect-version 0.2.0-rc.12
 ```
 
-This is the same check the skill runs before every review, with the
-version from its own `skillVersion`. TORTURE itself creates or changes no
+`torture review` runs this same check before every review, and the skill
+passes the version from its own `skillVersion` with `--expect-version`. Run
+it on its own to see what is installed before your first review. TORTURE itself creates or changes no
 files during doctor; the only commands it runs are `git --version` and
 each reviewer CLI's probe commands (such as `--version` and its
 authentication status), which behave as that CLI does. It reports the
@@ -192,7 +194,9 @@ parent, and every bundled reviewer runtime with whether it is installed
 and admitted. It invokes no critic and chooses no reviewer. Exit 0 means
 ready; exit 21 lists `problems`, each explained in
 [troubleshooting](troubleshooting.md). Add `--reviewer codex` or
-`--reviewer claude` to check only that one.
+`--reviewer claude` to check only that one. Inside `torture review`, a
+failed readiness check is reported as `readiness-failed` (exit 24) with the
+doctor result in `stages.doctor`.
 
 Run it where the agent runs: same user, `PATH`, home directory and
 reviewer login. A doctor result from a different shell, container, sandbox
@@ -200,6 +204,13 @@ or machine says nothing about the agent's environment. Asking the agent to
 run it is the reliable way.
 
 ## 7. Ask for a review
+
+There are two ways in. Both use the same `torture review` command, which
+runs readiness, preparation, one review cycle, the verified handoff and
+guarded cleanup, and writes every intermediate file itself. The full
+reference is the [high-level review guide](high-level-review.md).
+
+### Through your agent
 
 Ask your agent, for example:
 
@@ -216,6 +227,40 @@ supply them. If none are available, the agent should request that missing
 account rather than invent claims from the implementation to satisfy intent
 validation. A caller-written interpretation is not the author's statement.
 
+The agent writes these semantics (mission, acceptance criteria, worker
+claims, checks) to a small input file outside your repository. That file
+is the only one it writes. It then calls `torture review` with `--json`. The
+first call prepares the candidate, shows the actual scope (changed paths,
+included untracked files, omissions) and exits 23 without running any check
+or critic. The agent inspects the scope, tells you if it is not the review
+you asked for, and otherwise repeats the same call with
+`--accept-scope <token>`. The token only detects change: if the scope
+changed in between, the second call stops again before any check runs.
+
+### At your own terminal
+
+```sh
+torture review --current --reviewer claude --interactive
+```
+
+The command asks for each semantic field you have not supplied with
+`--input <file>`, leaving blank answers absent rather than filling them in.
+Then it shows the prepared scope and runs the review only if you type
+`yes`. Ctrl-C at the prompt rejects it. Without `--interactive`, the command
+never prompts, even at a terminal. Use `--base <ref>` instead of `--current`
+to review a committed candidate.
+
+### Exit codes
+
+| Exit | Meaning |
+| --- | --- |
+| 0, 20, 21, 22 | A verified review with route `APPROVED`, `LOOP`, `BLOCKED` or `ESCALATE` |
+| 23 | Needs input: semantics, a reviewer, a selection, or scope acceptance |
+| 24 | Operational failure: readiness, preparation, storage, verification, cleanup or interruption |
+
+Read `status` and `route` in the result; do not infer a route from an exit
+code. A route appears only when TORTURE verified the receipt.
+
 ### What leaves your machine and what runs on it
 
 - **Sent to the reviewer:** a live review passes the packet (source, diffs,
@@ -223,10 +268,10 @@ validation. A caller-written interpretation is not the author's statement.
   normally sends it to its vendor's hosted model, under that CLI's own
   account. The Codex adapter's reads are not confined to the packet. See
   the [trust model](trust-model.md#reviewer-boundary).
-- **Run locally:** declared checks are commands in the review intent. Each
-  runs on your machine in its own fresh candidate extraction, with a scrubbed
-  environment, and can execute the code under review. They also run under
-  `run --prepare-only`, which invokes no critic.
+- **Run locally:** declared checks are commands in your review input. Each
+  runs on your machine with your normal access, in its own fresh candidate
+  extraction, with a scrubbed environment, and can execute the code under
+  review. The disposable candidate is not a sandbox.
 - **Calls:** apart from the reviewer CLI's readiness probe commands, each
   live review cycle makes at most one critic invocation, and TORTURE never
   retries it. TORTURE makes no claim about how many provider or model
@@ -236,7 +281,7 @@ validation. A caller-written interpretation is not the author's statement.
 
 The exchange below is **illustrative**: it shows the shape of a report,
 not output from a real review. Your agent's wording will differ; the
-fields come from the handoff that `torture handoff` assembles.
+fields come from the `torture review` result.
 
 ```text
 You:   Use the TORTURE skill with the Codex reviewer to check that the new
@@ -245,8 +290,9 @@ You:   Use the TORTURE skill with the Codex reviewer to check that the new
 Agent: TORTURE review, lifecycle verified.
        Route: LOOP (valid-judgment)
        Reviewer: codex <version>, chosen by you
-       Claim tested: requests that fail with 4xx are not retried; worker
-         claims accepted at the scope gate.
+       Claim tested: requests that fail with 4xx are not retried.
+       Scope: src/fetch.ts, test/fetch.test.ts; accepted by the agent
+         after inspection; no untracked files included.
        Findings:
          - major, IMPLEMENTATION_DEFECT: a 429 response is retried, but the
            mission says no 4xx response is retried (src/fetch.ts:42).
@@ -254,7 +300,7 @@ Agent: TORTURE review, lifecycle verified.
        Evidence: base 3f2a9c1…, candidate e81b07d… (temporary review commit
          in a disposable repository); no omitted evidence.
        Verification: verified.
-       Receipt: ~/.torture/runs/<run-directory>/receipt-<id>.json
+       Receipt: ~/.torture/runs/review-<id>/<receipt file>
        Cleanup: temporary review repository removed.
        The route is review information. It does not authorize a fix,
        another review, a merge or a deploy.
@@ -265,8 +311,11 @@ The four routes are `APPROVED`, `LOOP`, `BLOCKED` and `ESCALATE`; the
 [routes](routes.md) how they are derived. "Verified" means the receipt is
 consistent with its packet; it does not prove the software correct, or
 that the critic missed nothing. A changed candidate needs a fresh review.
-The run directory, holding `packet.json` and the receipt, stays after
-cleanup.
+The `review-*` directory, holding the lifecycle records, packet and
+receipt, stays after cleanup. If the process is killed before cleanup, run
+`torture cleanup-subject --preparation <that directory>/preparation.json`;
+it removes the disposable repository only when the ownership record
+matches.
 
 Report source preservation as an observation, not a capability guarantee.
 Preparing a disposable clone does not make it impossible to write to the
@@ -299,9 +348,9 @@ re-copying is required, not optional.
 
 ### Upgrading from 0.1.3
 
-- **CLI:** 0.1.3 has only `run` and `verify`. Run there, `torture doctor`
-  prints the usage text and exits 64, so the RC12 skill using a 0.1.3 CLI
-  stops at its readiness step as a usage error. Install RC12 from the tarball as above.
+- **CLI:** 0.1.3 has only `run` and `verify`. Run there, `torture review`
+  and `torture doctor` print the usage text and exit 64, so the RC12 skill
+  using a 0.1.3 CLI stops at its first command as a usage error. Install RC12 from the tarball as above.
 - **Where 0.1.3 went:** the 0.1.3 instructions ran `npm install` without
   `--prefix`, so that copy may sit in a parent directory's `node_modules`
   rather than in `torture-tools`. Use `type -a torture` from the agent to
@@ -311,9 +360,10 @@ re-copying is required, not optional.
   `ls "$AGENT_SKILLS_DIR/torture"`. The section 4 commands update the
   top-level files and do not remove the nested copy. If it holds only an
   old TORTURE copy, you can remove it yourself.
-- **Intents written by hand:** RC12 refuses intent version `"1"`. The
-  bundled skill writes intent version `"2"` for you. A harness that writes
-  its own intents must add `intentSource` and `workerClaims`; see the
+- **Intents written by hand:** RC12 refuses intent version `"1"`.
+  `torture review` binds intent version `"2"` to the prepared subject for
+  you; its semantic input needs `intentSource` and `workerClaims`. A harness
+  that writes its own intents for `torture run` must add both; see the
   [CLI integration contract](calling-torture.md#intent).
 
 ## Environment topology
@@ -326,11 +376,13 @@ Six places are involved:
 | `$AGENT_SKILLS_DIR/torture` | Your copy of the skill, which must match the CLI's version |
 | The agent's `PATH` | `torture`, `git` and the reviewer CLI, with its own login |
 | Your source repository | Your work. Preparation leaves it unchanged; declared checks are not confined to the disposable copy |
-| The temporary parent (normally the system temp directory) | The disposable review repository. `cleanup-subject` removes it only when its ownership record validates; a refusal is reported |
-| `~/.torture/runs`, or `$TORTURE_HOME/runs` | One run directory per review, holding the packet and receipt. Kept; never pruned |
+| The temporary parent (normally the system temp directory) | The disposable review repository. `torture review` removes it through the ownership-guarded cleanup; a refusal is reported (exit 24) |
+| `~/.torture/runs`, or `$TORTURE_HOME/runs` | One owner-only `review-*` directory per review, holding the lifecycle records (your input as received, readiness, preparation, scope, intent, run, handoff, cleanup, final result), the packet and the receipt. Kept; never pruned |
 
 ## Next
 
+- [High-level review](high-level-review.md) for `torture review` input,
+  scope tokens, results and recovery.
 - [Reviewer setup](reviewer-setup.md) for each reviewer CLI.
 - [Troubleshooting](troubleshooting.md) when something stops.
 - [Trust model](trust-model.md) for what the review does and does not

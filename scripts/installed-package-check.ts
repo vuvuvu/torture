@@ -551,17 +551,14 @@ try {
   // 17. No reviewer ran anywhere in the installed lifecycle.
   assert.equal(existsSync(criticMarker), false, "the installed lifecycle invoked no reviewer");
 
-  // 18. Installed readiness. The skill's Step 0 doctor command carries the
-  // same version literal as skillVersion, package.json and the installed
-  // --version, so a bump that misses one fails here. Run as the skill
-  // writes it, on step 13's reviewer-free PATH, the installed doctor
-  // reports the version as matching and is not ready, because no reviewer
-  // runtime is admitted; an older literal does not match. Its output holds
-  // local paths, so it is checked here and never committed.
-  const stepZero = /torture doctor --expect-version (\S+)/.exec(skillText)?.[1];
-  assert.equal(stepZero, expectedVersion, "the skill's Step 0 --expect-version literal must match the package version");
+  // 18. The normal high-level skill forwards its own expected version to
+  // readiness. The existing low-level doctor remains independently usable.
+  const skillReviewVersion = /^\s*torture review --current\b[^\n]*--expect-version\s+(\S+)/m.exec(skillText)?.[1];
+  assert.equal(skillReviewVersion, expectedVersion, "the skill's review --expect-version literal must match the package version");
+  const skillDoctorVersion = /^\s*torture doctor --expect-version\s+(\S+)/m.exec(skillText)?.[1];
+  assert.equal(skillDoctorVersion, expectedVersion, "the skill's reviewer-discovery doctor literal must also match the package version");
   const doctorEnv = { ...process.env, TORTURE_HOME: lifecycleHome, PATH: reviewerFree };
-  const readiness = runCommand(installedBin, ["doctor", "--expect-version", stepZero], { cwd: consumerDir, env: doctorEnv });
+  const readiness = runCommand(installedBin, ["doctor", "--expect-version", skillDoctorVersion], { cwd: consumerDir, env: doctorEnv });
   assert.equal(readiness.status, 21, `installed doctor on a reviewer-free PATH is not ready: ${readiness.stdout}${readiness.stderr}`);
   const readinessResult = json(readiness, "installed doctor");
   assert.equal(readinessResult.tortureVersion, expectedVersion);
@@ -571,6 +568,46 @@ try {
   assert.deepEqual(stale.expectedVersion, { value: "0.1.3", matches: false });
   const doctorHelp = runCommand(installedBin, ["doctor", "--help"], { cwd: consumerDir });
   assert.equal(doctorHelp.status, 0, `installed doctor --help failed: ${doctorHelp.stderr}`);
+
+  // Installed high-level entry point, with no critic authority. The probe-only
+  // executable admits readiness but records any attempted actual invocation.
+  // This covers emitted imports, actual preparation, owned records and cleanup;
+  // route-bearing real-agent acceptance is measured separately, not faked here.
+  const reviewHelp = runCommand(installedBin, ["review", "--help"], { cwd: consumerDir });
+  assert.equal(reviewHelp.status, 0, `installed review --help failed: ${reviewHelp.stderr}`);
+  assert.ok(reviewHelp.stdout.includes("--accept-scope <token>"), "installed review explains the explicit scope gate");
+  const missingReview = installed(["review", "--current", "--reviewer", "claude", "--json"], "installed review missing semantics", doctorEnv);
+  assert.equal(missingReview.status, 23);
+  assert.equal(missingReview.result.status, "needs-input");
+  assert.ok(missingReview.result.needsInput.some((entry: { field: string }) => entry.field === "workerClaims"));
+  assert.equal(missingReview.result.scope, null);
+
+  const probeOnlyBin = path.join(work, "review-probe-bin");
+  mkdirSync(probeOnlyBin);
+  writeFileSync(path.join(probeOnlyBin, "claude"), `#!/usr/bin/env node\nconst fs = require("node:fs");\nconst args = process.argv.slice(2);\nif (args.length === 1 && args[0] === "--version") { console.log("2.1.317"); }\nelse if (args.length === 2 && args[0] === "auth" && args[1] === "status") { console.log(JSON.stringify({ loggedIn: true })); }\nelse { fs.writeFileSync(${JSON.stringify(criticMarker)}, "unexpected high-level reviewer invocation"); process.exitCode = 99; }\n`, { mode: 0o755 });
+  const semanticInput = path.join(work, "review-semantic-input.json");
+  const priorIntent = JSON.parse(readFileSync(lifecycleIntentPath, "utf8"));
+  const { mission, acceptanceCriteria, intentSource, callerRequest, workerClaims, checks } = priorIntent;
+  writeFileSync(semanticInput, JSON.stringify({ mission, acceptanceCriteria, intentSource, callerRequest, workerClaims, checks }));
+  const highLevelEnv = { ...doctorEnv, PATH: `${probeOnlyBin}${path.delimiter}${reviewerFree}` };
+  const reviewArgs = ["review", "--source", lifecycleSource, "--current", "--base", lifecycleBase, "--reviewer", "claude", "--input", semanticInput, "--expect-version", expectedVersion, "--json"];
+  const scopedReview = installed(reviewArgs, "installed review scope gate", highLevelEnv);
+  assert.equal(scopedReview.status, 23, JSON.stringify(scopedReview.result));
+  assert.equal(scopedReview.result.status, "needs-input");
+  assert.match(scopedReview.result.scope.token, /^[0-9a-f]{64}$/);
+  assert.equal(scopedReview.result.scope.base, lifecycleBase);
+  assert.deepEqual(scopedReview.result.scope.includedUntracked, ["c.txt"]);
+  assert.equal(scopedReview.result.invocation.state, "not-invoked");
+  assert.equal(scopedReview.result.route, null);
+  assert.equal(scopedReview.result.cleanup.cleanup, "removed");
+  const highPreparation = JSON.parse(readFileSync(scopedReview.result.artifacts.preparation, "utf8"));
+  assert.equal(existsSync(highPreparation.temp), false, "installed review cleans its own temporary subject");
+  assert.ok(existsSync(scopedReview.result.artifacts.final), "installed review retains its complete terminal record");
+  const mismatchedReview = installed([...reviewArgs, "--accept-scope", "0".repeat(64)], "installed review mismatched scope", highLevelEnv);
+  assert.equal(mismatchedReview.status, 23);
+  assert.equal(mismatchedReview.result.problem, "scope-token-mismatch");
+  assert.equal(mismatchedReview.result.invocation.state, "not-invoked");
+  assert.equal(mismatchedReview.result.cleanup.cleanup, "removed");
 
   // 19. The documented install with --prefix inside a directory whose parent
   // has a package.json. Without --prefix npm installs into that parent; with
