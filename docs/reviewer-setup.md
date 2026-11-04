@@ -6,6 +6,17 @@ Codex and Claude. You, or the skill acting for you, choose which one runs
 each live review with `--reviewer`. TORTURE never chooses or substitutes a
 reviewer runtime.
 
+## Install and log in where the agent runs
+
+Install the reviewer CLI by its vendor's instructions and log in as the
+same user, with the same home directory, as the coding agent that runs
+TORTURE. The reviewer runs as a child of `torture`, so it must be on the
+agent's `PATH` and its login must be readable from the agent's
+environment. Ask the agent to run the probe commands below through its own
+shell tool; a check from another terminal can find a different binary or
+login. If `type -a codex` or `type -a claude` lists several copies, the
+first one on the agent's `PATH` is the one TORTURE probes and invokes.
+
 ## What TORTURE checks
 
 `torture doctor` and every live `run` probe the reviewer runtime with its

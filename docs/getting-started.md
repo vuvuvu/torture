@@ -1,72 +1,205 @@
 # Getting started
 
-This page takes you from nothing installed to a first TORTURE review, and
-says where each piece lives. It assumes a coding agent that supports
-skills, such as Codex or Claude Code.
+This page takes you from nothing installed to a first TORTURE review, then
+through upgrades, and says where each piece lives. It assumes a coding
+agent that supports skills, such as Codex or Claude Code.
 
-Tested on Linux (Ubuntu 24.04) with Node 24 and 26. Other platforms are not
-tested.
+Tested in CI on Linux (Ubuntu 24.04) with Node 24 and 26. The 0.2.0 CI
+configuration adds macOS 15 jobs; this page does not claim they have
+passed. Other platforms are not tested.
+
+## Which version this page describes
+
+This page describes the repository development candidate **0.2.0-rc.12**.
+Install it from its local package tarball
+([section 3a](#3a-before-publication-install-the-candidate-tarball)). Stable
+**0.2.0** remains a future release; section 3b applies only after its publication.
+Public npm `latest` is **0.1.3**, checked 4 November 2026. RC12 has not been
+published by this preparation. Version **0.1.3** has only `run` and `verify`,
+so it fails at the first step of the RC12 skill (`torture doctor`). An unpinned install can
+select an older release; do not continue with a 0.1.x CLI.
 
 ## 1. Prerequisites
 
 - Node.js 24 or 26.
 - Git 2.42 or newer (TORTURE needs `git --attr-source`).
 - For a live review, a reviewer CLI: Codex or Claude, installed and logged
-  in. See [reviewer setup](reviewer-setup.md). A live review passes the
-  packet, which holds source, diffs, check output and project information,
-  to that CLI, which normally sends it to its vendor's hosted model (see the
-  [trust model](trust-model.md#reviewer-boundary)).
+  in. See [reviewer setup](reviewer-setup.md).
 
-## 2. Install the CLI outside your project
+## 2. Choose the two directories
+
+Two shell variables appear in every command below. Set them in the shell
+you install from:
 
 ```sh
-mkdir -p "$HOME/torture-tools"
-cd "$HOME/torture-tools"
-npm install --prefix "$HOME/torture-tools" --no-save torture
-export PATH="$HOME/torture-tools/node_modules/.bin:$PATH"
-torture --version
+TOOLING_DIR="$HOME/torture-tools"          # holds the CLI; outside every project
+AGENT_SKILLS_DIR="$HOME/.agents/skills"    # Codex personal skills
+# AGENT_SKILLS_DIR="$HOME/.claude/skills"  # Claude Code personal skills
+mkdir -p "$TOOLING_DIR"
 ```
 
-`--prefix` keeps the install in `torture-tools`. Without it, npm installs
+`TOOLING_DIR` is any directory outside the projects you review. Keep it:
+the agent runs the CLI from it, and later skill copies come from it.
+
+`AGENT_SKILLS_DIR` is the personal skills directory your agent documents.
+These two come from the agents' documentation (checked November 2026):
+
+| Agent | Personal skills directory | Source |
+| --- | --- | --- |
+| Codex | `$HOME/.agents/skills` | [Codex skills](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills) |
+| Claude Code | `~/.claude/skills` | [Claude Code skills](https://code.claude.com/docs/en/skills) |
+
+For another agent, use the directory its documentation names. TORTURE
+cannot check that you picked the right one.
+
+## 3. Install the CLI outside your project
+
+### 3a. Before publication: install the candidate tarball
+
+You need the candidate's package tarball, `torture-0.2.0-rc.12.tgz`. If the
+maintainer gave you one, place it at `$TOOLING_DIR/torture-0.2.0-rc.12.tgz` or
+substitute its absolute path in the install command. Otherwise build it
+from a source checkout of the candidate commit:
+
+```sh
+# in a checkout of the 0.2.0-rc.12 candidate source
+npm ci
+npm pack --pack-destination "$TOOLING_DIR"
+```
+
+`npm pack` builds `dist` and writes `torture-0.2.0-rc.12.tgz` into
+`TOOLING_DIR`. Then install it:
+
+```sh
+npm install --prefix "$TOOLING_DIR" --no-save "$TOOLING_DIR/torture-0.2.0-rc.12.tgz"
+"$TOOLING_DIR/node_modules/.bin/torture" --version    # 0.2.0-rc.12
+```
+
+### 3b. After publication: install from npm
+
+Once 0.2.0 is on npm, name the version, so you get that version even if
+`latest` has moved:
+
+```sh
+npm install --prefix "$TOOLING_DIR" --no-save torture@0.2.0
+"$TOOLING_DIR/node_modules/.bin/torture" --version    # 0.2.0
+```
+
+The remaining examples assume the RC12 installation from section 3a. If you
+follow section 3b after stable publication, use `0.2.0` in place of
+`0.2.0-rc.12` in expected CLI/skill output and every `--expect-version`
+argument below. The copied skill and installed CLI must match the version
+you selected.
+
+`--prefix` keeps the install in `TOOLING_DIR`. Without it, npm installs
 into the nearest parent directory that has a `package.json` or a
 `node_modules` directory, such as your home directory, and `torture` may
-then run an older copy found elsewhere on your `PATH`, or none.
+then run an older copy found elsewhere on your `PATH`, or none. Neither
+form changes a reviewed project's `package.json` or lockfile.
 
-If `torture --version` prints 0.1.x, only `run` and `verify` are available;
-the other commands described here need 0.2.0 or later.
+## 4. Copy the skill into your agent
 
-## 3. Copy the skill into your agent
-
-Copy the whole `node_modules/torture/skills/torture` directory into the
-skills directory your agent documents, under the name `torture`:
-
-```sh
-cp -R node_modules/torture/skills/torture "$AGENT_SKILLS_DIR/torture"
-```
-
-Copy it again after every upgrade. The copy carries the version it shipped
-with; its readiness check stops when that differs from the installed CLI.
-
-## 4. Check readiness
+The package bundles the skill at `node_modules/torture/skills/torture`.
+Installing the package does not register it with any agent. Copy its
+**contents** into `$AGENT_SKILLS_DIR/torture`:
 
 ```sh
-torture doctor
+mkdir -p "$AGENT_SKILLS_DIR/torture"
+cp -R "$TOOLING_DIR/node_modules/torture/skills/torture/." "$AGENT_SKILLS_DIR/torture/"
 ```
 
-TORTURE itself creates or changes no files during doctor; the only commands
-it runs are `git --version` and each reviewer CLI's probe commands (such as
-`--version` and its authentication status), which behave as that CLI does.
-It reports the installed version, Node, Git, where artifacts will go, the
-temporary parent, and every bundled reviewer runtime with whether it is
-installed and admitted. It invokes no critic and chooses no reviewer. Exit
-0 means ready; exit 21 lists `problems`, each explained in
+Run the same two commands after every upgrade. They create the directory
+on first use. On later runs they overwrite the bundled files (`SKILL.md`,
+`references/`, `scripts/`) with the new version and leave any other files
+in that directory alone; they delete nothing. If you edited a bundled file,
+the copy replaces your edit.
+
+Do not use the older `cp -R .../skills/torture "$AGENT_SKILLS_DIR/torture"`
+form for upgrades. When the target already exists, that form creates a
+nested `torture/torture` copy and leaves the old top-level files unchanged.
+
+Check that the copy matches the CLI:
+
+```sh
+grep '^skillVersion:' "$AGENT_SKILLS_DIR/torture/SKILL.md"   # skillVersion: "0.2.0-rc.12"
+```
+
+Make the agent load the skill:
+
+- **Codex** detects new and changed skills automatically; if `torture`
+  does not appear, restart Codex. Invoke it explicitly with `$torture` or
+  through `/skills`, or let Codex choose it from the skill's description.
+- **Claude Code** picks up changes under `~/.claude/skills/` during a
+  session. If `~/.claude/skills` did not exist when the session started,
+  run `/reload-skills` or start a new session. Invoke it as `/torture`, or
+  ask for a TORTURE review in your own words.
+
+After an upgrade, start a new agent session, so no session keeps using
+skill text it loaded earlier.
+
+## 5. Make `torture` available to the agent
+
+The agent runs `torture` by name, so `torture` must be on the agent's
+`PATH`, not only on the `PATH` of the terminal you installed from. These
+can differ:
+
+- `export PATH=...` changes only the current shell and the processes it
+  starts. An agent started from that shell inherits it. An agent started
+  some other way does not: from a desktop app, an IDE, a new terminal, a
+  service or a scheduled task.
+- To make it persistent, add the line to your shell's startup file
+  yourself (for example `~/.zshrc` or `~/.bashrc`), or to whatever
+  configures the agent's environment. Which files an agent's command shell
+  reads is that agent's behaviour, so test it from the agent, not only from
+  your terminal.
+
+```sh
+export PATH="$TOOLING_DIR/node_modules/.bin:$PATH"
+```
+
+Write the expanded path if the startup file does not set `TOOLING_DIR`,
+for example `export PATH="$HOME/torture-tools/node_modules/.bin:$PATH"`.
+
+Then ask the agent to run these commands **through its own shell tool**
+and show you the output:
+
+```sh
+command -v torture    # expect $TOOLING_DIR/node_modules/.bin/torture
+type -a torture       # every torture on PATH, in lookup order
+torture --version     # expect 0.2.0-rc.12, the same as skillVersion
+```
+
+If `type -a` lists more than one `torture`, the first one wins. An older
+copy earlier on the `PATH`, such as one installed globally or by the 0.1.3
+instructions into a parent directory, shadows the one you just installed.
+Put `$TOOLING_DIR/node_modules/.bin` first, or remove the stale copy yourself
+after checking what it is. The skill's readiness check in the next section
+also stops when the CLI it finds differs from the skill copy.
+
+## 6. Check readiness
+
+```sh
+torture doctor --expect-version 0.2.0-rc.12
+```
+
+This is the same check the skill runs before every review, with the
+version from its own `skillVersion`. TORTURE itself creates or changes no
+files during doctor; the only commands it runs are `git --version` and
+each reviewer CLI's probe commands (such as `--version` and its
+authentication status), which behave as that CLI does. It reports the
+installed version, Node, Git, where artifacts will go, the temporary
+parent, and every bundled reviewer runtime with whether it is installed
+and admitted. It invokes no critic and chooses no reviewer. Exit 0 means
+ready; exit 21 lists `problems`, each explained in
 [troubleshooting](troubleshooting.md). Add `--reviewer codex` or
 `--reviewer claude` to check only that one.
 
-The skill runs doctor itself before every review, so this step is for you
-to see the state up front.
+Run it where the agent runs: same user, `PATH`, home directory and
+reviewer login. A doctor result from a different shell, container, sandbox
+or machine says nothing about the agent's environment. Asking the agent to
+run it is the reliable way.
 
-## 5. Ask for a review
+## 7. Ask for a review
 
 Ask your agent, for example:
 
@@ -75,17 +208,113 @@ Use the TORTURE skill with the Claude reviewer to review my current changes.
 ```
 
 If you name no reviewer, the skill uses the only installed reviewer CLI and
-tells you which, or asks you when both are installed. Apart from the
-reviewer CLI's readiness probe commands, each live review cycle makes at
-most one critic invocation through the selected reviewer runtime, under
-that CLI's own account, and TORTURE never retries it. Declared checks run
-on your machine in the temporary review repository and can execute the code
-under review.
+tells you which, or asks you when both are installed.
 
-The agent reports the route (`APPROVED`, `LOOP`, `BLOCKED` or `ESCALATE`),
-findings or the blocker, the checks, whether the review verified, and where
-the receipt is. A route is review information: it grants no authority to
-repair, re-review, merge or deploy.
+The review also needs the change author's explicit claims, separately from
+your requirements. A worker report, commit message or PR description can
+supply them. If none are available, the agent should request that missing
+account rather than invent claims from the implementation to satisfy intent
+validation. A caller-written interpretation is not the author's statement.
+
+### What leaves your machine and what runs on it
+
+- **Sent to the reviewer:** a live review passes the packet (source, diffs,
+  check output and project information) to the reviewer CLI, which
+  normally sends it to its vendor's hosted model, under that CLI's own
+  account. The Codex adapter's reads are not confined to the packet. See
+  the [trust model](trust-model.md#reviewer-boundary).
+- **Run locally:** declared checks are commands in the review intent. Each
+  runs on your machine in its own fresh candidate extraction, with a scrubbed
+  environment, and can execute the code under review. They also run under
+  `run --prepare-only`, which invokes no critic.
+- **Calls:** apart from the reviewer CLI's readiness probe commands, each
+  live review cycle makes at most one critic invocation, and TORTURE never
+  retries it. TORTURE makes no claim about how many provider or model
+  requests the CLI makes inside it.
+
+### What a result looks like
+
+The exchange below is **illustrative**: it shows the shape of a report,
+not output from a real review. Your agent's wording will differ; the
+fields come from the handoff that `torture handoff` assembles.
+
+```text
+You:   Use the TORTURE skill with the Codex reviewer to check that the new
+       retry limit in src/fetch.ts never retries a 4xx response.
+
+Agent: TORTURE review, lifecycle verified.
+       Route: LOOP (valid-judgment)
+       Reviewer: codex <version>, chosen by you
+       Claim tested: requests that fail with 4xx are not retried; worker
+         claims accepted at the scope gate.
+       Findings:
+         - major, IMPLEMENTATION_DEFECT: a 429 response is retried, but the
+           mission says no 4xx response is retried (src/fetch.ts:42).
+       Checks: npm test -- fetch passed (exit 0).
+       Evidence: base 3f2a9c1…, candidate e81b07d… (temporary review commit
+         in a disposable repository); no omitted evidence.
+       Verification: verified.
+       Receipt: ~/.torture/runs/<run-directory>/receipt-<id>.json
+       Cleanup: temporary review repository removed.
+       The route is review information. It does not authorize a fix,
+       another review, a merge or a deploy.
+```
+
+The four routes are `APPROVED`, `LOOP`, `BLOCKED` and `ESCALATE`; the
+[README](../README.md#what-the-result-means) gives their meanings and
+[routes](routes.md) how they are derived. "Verified" means the receipt is
+consistent with its packet; it does not prove the software correct, or
+that the critic missed nothing. A changed candidate needs a fresh review.
+The run directory, holding `packet.json` and the receipt, stays after
+cleanup.
+
+Report source preservation as an observation, not a capability guarantee.
+Preparing a disposable clone does not make it impossible to write to the
+source: declared checks run commands on your machine and are not an OS
+sandbox. A before-and-after comparison can show that the source stayed
+unchanged during this review. If source preservation is one of the critic's
+criteria, disclose any missing observation in the packet; a comparison made
+afterward does not retroactively become evidence in that receipt. Keep a
+valid `BLOCKED` result when that evidence is missing, and identify any later
+comparison as a separate caller observation.
+
+## 8. Upgrade
+
+Use the same `TOOLING_DIR` and `AGENT_SKILLS_DIR`:
+
+1. Install the new version into `TOOLING_DIR`, with the tarball
+   ([3a](#3a-before-publication-install-the-candidate-tarball)) or the
+   pinned npm version ([3b](#3b-after-publication-install-from-npm)).
+2. Copy the skill again with the two commands in
+   [section 4](#4-copy-the-skill-into-your-agent).
+3. Check that `grep '^skillVersion:' "$AGENT_SKILLS_DIR/torture/SKILL.md"`
+   and `torture --version`, run by the agent, print the same version.
+4. Start a new agent session and run
+   `torture doctor --expect-version <that-version>` with the installed version.
+
+The RC12 skill stops with `version-mismatch` when its copy and the
+installed CLI differ. This check is available in the 0.2.0 candidates. A
+0.1.3 copy runs no readiness check and does not catch a mismatch, so
+re-copying is required, not optional.
+
+### Upgrading from 0.1.3
+
+- **CLI:** 0.1.3 has only `run` and `verify`. Run there, `torture doctor`
+  prints the usage text and exits 64, so the RC12 skill using a 0.1.3 CLI
+  stops at its readiness step as a usage error. Install RC12 from the tarball as above.
+- **Where 0.1.3 went:** the 0.1.3 instructions ran `npm install` without
+  `--prefix`, so that copy may sit in a parent directory's `node_modules`
+  rather than in `torture-tools`. Use `type -a torture` from the agent to
+  find every copy (see [section 5](#5-make-torture-available-to-the-agent)).
+- **Skill:** repeating the 0.1.3 copy command on an existing skill
+  directory created `$AGENT_SKILLS_DIR/torture/torture`. Check with
+  `ls "$AGENT_SKILLS_DIR/torture"`. The section 4 commands update the
+  top-level files and do not remove the nested copy. If it holds only an
+  old TORTURE copy, you can remove it yourself.
+- **Intents written by hand:** RC12 refuses intent version `"1"`. The
+  bundled skill writes intent version `"2"` for you. A harness that writes
+  its own intents must add `intentSource` and `workerClaims`; see the
+  [CLI integration contract](calling-torture.md#intent).
 
 ## Environment topology
 
@@ -93,21 +322,18 @@ Six places are involved:
 
 | Place | What lives there |
 | --- | --- |
-| Tooling directory (for example `~/torture-tools`) | The `torture` CLI and the bundled skill it shipped with |
-| The agent's skill directory | Your copy of the skill |
+| `TOOLING_DIR` (for example `~/torture-tools`) | The `torture` CLI and the bundled skill it shipped with |
+| `$AGENT_SKILLS_DIR/torture` | Your copy of the skill, which must match the CLI's version |
 | The agent's `PATH` | `torture`, `git` and the reviewer CLI, with its own login |
-| Your source repository | Your work. TORTURE never writes to it |
+| Your source repository | Your work. Preparation leaves it unchanged; declared checks are not confined to the disposable copy |
 | The temporary parent (normally the system temp directory) | The disposable review repository. `cleanup-subject` removes it only when its ownership record validates; a refusal is reported |
 | `~/.torture/runs`, or `$TORTURE_HOME/runs` | One run directory per review, holding the packet and receipt. Kept; never pruned |
-
-Doctor, `run` and the reviewer must all run in the environment the agent
-uses: the same user, `PATH`, home directory and reviewer login. A doctor
-result from a different shell, container, sandbox or machine says nothing
-about the agent's environment.
 
 ## Next
 
 - [Reviewer setup](reviewer-setup.md) for each reviewer CLI.
 - [Troubleshooting](troubleshooting.md) when something stops.
+- [Trust model](trust-model.md) for what the review does and does not
+  establish.
 - [CLI integration contract](calling-torture.md) if you are writing a
   harness rather than using the skill.
