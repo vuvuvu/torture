@@ -1,7 +1,7 @@
 ---
 name: torture
 skillVersion: "0.2.0-rc.12"
-description: Review current or committed code through an isolated temporary Git candidate, one evidence-bound critic cycle, and a verified receipt. Use when the user asks for a TORTURE review.
+description: Review current or committed code through a disposable Git candidate, one evidence-bound critic cycle, and a verified receipt. Use when the user asks for a TORTURE review or invokes TORTURE without a review request.
 ---
 
 # TORTURE
@@ -10,9 +10,15 @@ Use this skill when a human asks a coding agent to check work with TORTURE. The 
 
 The worker made or handles the change. You are the caller; you may also be the worker. The critic receives the admitted review packet in a fresh context, not your conversation or hidden reasoning. It cannot edit the candidate. With the Claude reviewer its file tools are confined to the scratch directory holding the packet and it has no shell; the Codex reviewer's reads are not confined. Neither is an operating-system isolation guarantee.
 
+## Start with the request
+
+Read the current request and relevant context actually available in this conversation. A short request can still be clear. If the target and goal are supported, continue to the ordinary review below without a menu. For a vague request, use [candidate intent](references/intent-preparation.md#reconstruct-candidate-intent) to propose an interpretation and resolve material ambiguity before preparing anything. Never infer the worker's claims or permission to invoke a critic.
+
+If there is **no substantive review request**, including a bare `$torture`, follow [environment discovery](references/environment-and-diagnostics.md#bare-invocation). Observe the immediate environment, report its limits, present exactly the three choices there, and wait. Do this before step 0 below. A doctor failure blocks a review but must not suppress these choices. Do not write semantic input, prepare a subject, run declared checks, select a reviewer or invoke a critic during this entry scan.
+
 ## One review
 
-You supply the meaning of the review; one `torture review` command does the mechanics. It checks readiness, prepares the disposable candidate, binds your input to it, runs one cycle, verifies the handoff and runs ownership-guarded cleanup, and it writes every intermediate file itself. Do not run `prepare-subject`, `run`, `handoff` or `cleanup-subject` yourself, write an `intent.json`, or create, edit or pass back any lifecycle record. Run every command with the installed executable exactly as written; `0.2.0-rc.12` is this copy of the skill's own version.
+You supply the meaning of the review; one `torture review` command does the mechanics. It checks readiness, prepares the disposable candidate, binds your input to it, runs one cycle, verifies the handoff and runs ownership-guarded cleanup, and it writes every intermediate file itself. For an ordinary review, do not run `prepare-subject`, `run`, `handoff` or `cleanup-subject` yourself, write an `intent.json`, or create, edit or pass back any lifecycle record. The separate [synthetic diagnostic](references/environment-and-diagnostics.md#after-the-diagnostic-choice) uses existing low-level interfaces only on its own fixture. Run commands with the resolved installed executable; `0.2.0-rc.12` is this copy of the skill's own version.
 
 0. Choose the reviewer runtime: the one the human named. Otherwise discover what is installed with
 
@@ -22,7 +28,7 @@ You supply the meaning of the review; one `torture review` command does the mech
 
    which invokes no critic, reads no repository and creates or changes no files; the only commands it runs are `git --version` and the reviewer CLIs' probe commands, which behave as each CLI does. A nonzero doctor exit stops the review: exit 21 lists `problems` (report each with its `detail` and the remedy in the [troubleshooting guide](https://github.com/vuvuvu/torture/blob/main/docs/troubleshooting.md)), 64 is a usage error, 1 an internal failure. If `installedReviewerRuntimes` has exactly one entry, use that one and say which you chose; if it has several, ask the human which to use, naming each and whether it is in `admittedReviewerRuntimes`, with no default preference. Doctor's result is not a selection and grants nothing; your choice reaches the review only through `--reviewer`.
 1. Identify the requested source state, goal, acceptance criteria, and material evidence, and pick the selection (see [intent preparation](references/intent-preparation.md#select-the-subject)): `--current` for working changes against `HEAD`, `--current --base <ref>` to include earlier branch commits, `--base <ref>` for the committed `HEAD`, or `--base <ref> --candidate <ref>`. Never assume `HEAD~1` is the base. Inspect the source without cleaning, stashing, resetting, checking out, adding, or committing there. Inspect ignored files separately: the review never includes them.
-2. Write the semantic input using [intent preparation](references/intent-preparation.md): the caller's obligation (mission and criteria, with a truthful `intentSource` and the human's request verbatim as `callerRequest` when you have it) separate from the worker's explicit `workerClaims`, meaningful checks, supporting files, `knownRisks` and `omittedEvidence`. Put the file outside the source repository. Never invent a claim, criterion or check; if no honest review can be built, stop and say why.
+2. Write the semantic input using [intent preparation](references/intent-preparation.md): the caller's obligation (mission and criteria, with a truthful `intentSource` and the human's request verbatim as `callerRequest` when you have it) separate from the worker's explicit `workerClaims`, meaningful checks, supporting files, `knownRisks` and `omittedEvidence`. Put the file outside the source repository. Validate proposed criteria against the request and observed context before admitting them. Never invent a claim, criterion or check; if no honest review can be built, stop and say why.
 3. Prepare and see the actual scope. This runs readiness and preparation, but no check and no critic:
 
    ```sh

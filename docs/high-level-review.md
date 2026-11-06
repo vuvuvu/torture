@@ -19,6 +19,12 @@ Stable 0.2.0 is a future release.
 
 ## Two ways to run it
 
+The [bundled skill](../skills/torture/SKILL.md) handles intent clarification
+and a bare `$torture` invocation in chat. With no review request it observes
+the immediate environment and offers three choices before any preparation,
+declared check or critic call. This adds no CLI menu or automatic reviewer
+selection; the two command paths below remain unchanged.
+
 **A human at a terminal** answers prompts and accepts the scope in one
 invocation:
 

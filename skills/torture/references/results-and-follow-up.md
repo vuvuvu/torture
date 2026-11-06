@@ -50,6 +50,14 @@ Anything in `stages` without a verified lifecycle and verification is unverified
 
 Verification confirms supported artifact invariants, not semantic correctness or the current source state. `torture verify` remains available for checking a receipt on its own.
 
+## Retention and diagnostic failures
+
+Report `artifacts.directory`, the actual packet/receipt paths when present, verification state and cleanup outcome together. Run records are retained outside the prepared subject under `$TORTURE_HOME/runs`, otherwise `~/.torture/runs`, or the explicit `--out` destination. TORTURE never auto-prunes them. Ownership-guarded cleanup removes only the disposable prepared subject; its removal does not mean the packet or receipt was deleted. Do not change that cleanup policy or preserve a checkout merely because a receipt is missing.
+
+Early input/readiness failures can happen before an artifact directory exists. Later failures may leave only some records. Inspect the structured output and actual paths; do not invent an artifact path or receipt. Say "no receipt was produced" when that is what the observed stage establishes, or "receipt persistence was not established" when output is incomplete. A locally retained path is not proof of archival or accessibility from another session or host. Identify known transient locations and state when host lifetime is unknown; never copy source or artifacts to another destination without authority.
+
+For a diagnostic failure, record the stage/command, observed problem, relevant non-secret environment facts, suspected cause, bounded correction and observed verification, including stages not reached. Distinguish readiness failure, missing semantics, evidence gap, suspected product defect and verified critic result. Keep observations separate from suspected causes. If failure precedes artifact storage, preserve the terminal diagnostic in the caller's permitted records when needed. Do not dump secrets or the raw environment. Repeating the same failed repair without new evidence is not diagnosis. The invocation/retry boundary above still applies: neither a diagnostic nor missing persistence authorizes another critic call.
+
 ## Summary for the human
 
 Write the summary from the review result. If you discuss individual criterion or claim verdicts, read the persisted receipt's `judgment.obligationVerdicts` at `artifacts.receipt`; their indices are zero-based positions in the packet's criteria and claims. Never re-derive a route, a lifecycle state or a verification state. If the lifecycle is `incomplete` or `unverified`, say so first.
