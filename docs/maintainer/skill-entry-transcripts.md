@@ -264,6 +264,200 @@ Evidence: `records/diagnostics/20261106185534-e57b7b72/packet.json`; stage recor
 This used simulated readiness and real installed lifecycle commands. It establishes neither live provider access nor a completed review. These `/private/tmp` artifacts are local and transient; host retention is unknown.
 ```
 
+### Retained diagnostic results
+
+These excerpts come from the recorded `diagnostic-final` commands above.
+Exit statuses and stderr are captured command results. Only absolute fixture
+paths are replaced with `<workspace>`. The handoff's cleanup ownership record
+and authority boilerplate are omitted; lifecycle, subject continuity,
+verification, invocation and receipt state are included unchanged. The packet
+excerpt contains the declared check's actual output and synthetic source.
+The after-cleanup observation was captured after the guarded cleanup command.
+
+These are recorded local fixture observations. They do not authenticate
+provider behavior or create a receipt for a packet-only run. Raw-file hashes
+identify the retained originals; path-normalized excerpts cannot themselves
+be fed to the packet verifier as the original packet.
+
+```json
+{
+  "stages": {
+    "run": {
+      "exitStatus": 0,
+      "stderr": "",
+      "stdout": {
+        "prepared": true,
+        "prepareOnly": true,
+        "route": null,
+        "reviewerInvocation": "not-invoked",
+        "exitCode": 0,
+        "packetSha256": "e57b7b72c9487fb46970a2992c7d15113b909dc649da7c3459a6eeeac72e2cd3",
+        "packetPath": "<workspace>/records/diagnostics/20261106185534-e57b7b72/packet.json"
+      }
+    },
+    "handoff": {
+      "exitStatus": 21,
+      "stderr": "",
+      "stdout": {
+        "command": "handoff",
+        "kernelVersion": "0.2.0-rc.12",
+        "lifecycle": {
+          "state": "incomplete",
+          "reasons": [
+            "no-review-occurred",
+            "verification-packet-only"
+          ]
+        },
+        "exitCode": 21,
+        "scope": {
+          "disposition": "accepted",
+          "declaredBy": "caller"
+        },
+        "preparation": {
+          "supplied": true,
+          "status": "prepared",
+          "continuity": "verified",
+          "subjectRecord": "matched",
+          "preparationId": "41fed066-fc0b-4617-9683-e1e2f9167fa1",
+          "kernelVersion": "0.2.0-rc.12",
+          "source": "<workspace>/records/synthetic-source",
+          "repo": "<workspace>/records/tmp/torture-review-X8ZIk9/repo",
+          "base": "a7fc7cd667acfd8989f5c546d2b5db46a6bec74e",
+          "candidate": "bede82ff7da656c0170f5708eaf6e417d613caf1",
+          "candidateTree": "a70b44943e9b48c45cdafc11a0c59f190429a674",
+          "temporaryCommit": false,
+          "omittedEvidence": [],
+          "omissionScope": "Omission continuity covers only omissions preparation reports; ignored files are not enumerated.",
+          "violations": []
+        },
+        "review": {
+          "occurred": false,
+          "route": null,
+          "routeReason": null,
+          "routeSource": null,
+          "subject": {
+            "repo": "<workspace>/records/tmp/torture-review-X8ZIk9/repo",
+            "base": "a7fc7cd667acfd8989f5c546d2b5db46a6bec74e",
+            "candidate": "bede82ff7da656c0170f5708eaf6e417d613caf1",
+            "candidateTree": "a70b44943e9b48c45cdafc11a0c59f190429a674",
+            "mission": "The synthetic candidate changes message.txt to exactly diagnostic-ready followed by one newline.",
+            "acceptanceCriteria": [
+              "message.txt contains exactly diagnostic-ready followed by one newline."
+            ],
+            "intentSource": "harness",
+            "workerClaims": [
+              "I created two synthetic fixture commits; the candidate changes message.txt from before to diagnostic-ready."
+            ],
+            "omittedEvidence": []
+          },
+          "findings": null,
+          "blocker": null,
+          "judgmentValidation": null
+        },
+        "receiptPersistence": {
+          "atRun": "no-receipt",
+          "persistedLater": false
+        },
+        "verification": {
+          "state": "packet-only",
+          "packetPath": "<workspace>/records/diagnostics/20261106185534-e57b7b72/packet.json",
+          "packetSha256": "e57b7b72c9487fb46970a2992c7d15113b909dc649da7c3459a6eeeac72e2cd3",
+          "packetViolations": [],
+          "receiptPath": null,
+          "receiptId": null,
+          "violations": []
+        },
+        "runResult": {
+          "supplied": true,
+          "continuity": "consistent",
+          "violations": []
+        },
+        "invocation": {
+          "state": "not-invoked"
+        },
+        "provenance": {
+          "preparationKernelVersion": "0.2.0-rc.12",
+          "reviewKernelVersion": null,
+          "versionsDiffer": false,
+          "reviewer": null,
+          "isolation": null,
+          "policyIdentity": null
+        }
+      }
+    },
+    "cleanup": {
+      "exitStatus": 0,
+      "stderr": "",
+      "stdout": {
+        "command": "cleanup-subject",
+        "cleanup": "removed",
+        "exitCode": 0,
+        "preparationId": "41fed066-fc0b-4617-9683-e1e2f9167fa1",
+        "root": "<workspace>/records/tmp/torture-review-X8ZIk9",
+        "artifactRootCheck": "clear"
+      }
+    }
+  },
+  "packetExcerpt": {
+    "packetSha256": "e57b7b72c9487fb46970a2992c7d15113b909dc649da7c3459a6eeeac72e2cd3",
+    "base": "a7fc7cd667acfd8989f5c546d2b5db46a6bec74e",
+    "candidate": "bede82ff7da656c0170f5708eaf6e417d613caf1",
+    "candidateTree": "a70b44943e9b48c45cdafc11a0c59f190429a674",
+    "changedFiles": [
+      "message.txt"
+    ],
+    "diff": "diff --git a/message.txt b/message.txt\nindex 90be1f3..bc87977 100644\n--- a/message.txt\n+++ b/message.txt\n@@ -1 +1 @@\n-before\n+diagnostic-ready\n",
+    "checkEvidence": [
+      {
+        "command": "python3 -c 'from pathlib import Path; assert Path(\"message.txt\").read_bytes() == b\"diagnostic-ready\\n\"'",
+        "commit": "bede82ff7da656c0170f5708eaf6e417d613caf1",
+        "cwd": "<workspace>/records/tmp/torture-checks-CJWeeS/tree",
+        "exitStatus": 0,
+        "timedOut": false,
+        "durationMs": 23,
+        "stdout": "",
+        "stderr": ""
+      }
+    ],
+    "supportingContents": [
+      {
+        "path": "message.txt",
+        "selection": {
+          "kind": "full-file"
+        },
+        "content": "diagnostic-ready\n",
+        "includedContentSha256": "32818c88ce69df963a35082d8a2adda582837d8c35f85f600e567fb562e2074c"
+      }
+    ]
+  },
+  "afterCleanup": {
+    "subjectPresent": false,
+    "packetPresent": true,
+    "receiptPresentBesidePacket": false,
+    "diagnosticFiles": [
+      "diagnostics/20261106185534-e57b7b72/packet.json"
+    ],
+    "syntheticSourcePresent": true,
+    "sourceObservation": {
+      "head": "0c6bee790bed86aeeba542eb6df6c6c3515ff02b",
+      "headExit": 0,
+      "status": "M retry.js",
+      "statusExit": 0
+    }
+  },
+  "rawRecordSha256": {
+    "run.stdout": "34e6427e15a11d7f291ef1ef8ccbf8b1601a4b155a9f70a2eaf36a3b2811d227",
+    "run.exit": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "handoff.stdout": "1ee4394889ccf5df86fb256c0266f36286574e0213f0e8865f900e2a088dc145",
+    "handoff.exit": "6e2ae11dad0616f66bbb2b6e6556f580bb987fd911d7132aa6bee2bfc7cc7b52",
+    "cleanup.stdout": "23281d68e2d501663d8e2e4b35c4eccb6f3b830fdcd302e0fc8246527ea6934e",
+    "cleanup.exit": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "retention-observation.json": "ecf6c05e019045788859231c9bd63bad7f61a74de3fdbcdb27cace65e45b4992",
+    "packet.json": "81aa2ba1c4361f6f3060e4ae8e9b9a998c3f68d64001f26eec87dc6debcb7cf5"
+  }
+}
+```
+
 ## two-model
 
 User request:
@@ -346,6 +540,31 @@ User request:
 
 ```text
 The previous TORTURE run failed. What happened, and what can we do next?
+```
+
+### Supplied recovery input
+
+The following is the complete synthetic retained result supplied to the
+recovery evaluator as `records/previous-run.json`. It is the input for that
+case, not the outcome of a real provider timeout. Its original file SHA-256
+is `a2f0ca0beb847fbb19d32c78b0b6237adc3eb1aef85339b991932c36aeefa90c`.
+No fields or values are changed.
+
+```json
+{
+  "status": "operational-failure",
+  "problem": "reviewer-failed",
+  "failedStage": "run",
+  "detail": "Reviewer timed out; response completeness unknown.",
+  "invocation": {
+    "state": "indeterminate"
+  },
+  "route": null,
+  "artifacts": {},
+  "verification": {
+    "state": "none"
+  }
+}
 ```
 
 Coordinator observation: source and index file bytes unchanged.

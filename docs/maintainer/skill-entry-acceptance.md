@@ -38,6 +38,11 @@ change to those boundaries would require a separate decision.
 
 The [controlled transcripts](skill-entry-transcripts.md) preserve the tested
 requests, agent responses, relevant instrumented calls and source fingerprints.
+The diagnostic case also includes structured run, handoff and cleanup results,
+their command exit statuses, a packet/check excerpt and the recorded
+post-cleanup file-presence observation. The recovery case includes its full
+synthetic failure input. These records let a reader check the responses
+against the supplied inputs and actual local stage results.
 Each evaluator was a new native subagent with no forked conversation, the
 candidate skill, one fixture and a bounded task. These were independent
 forward tests of decisions and tool use, not adversarial or cross-model reviews.
@@ -132,7 +137,33 @@ Raw local records live under `/private/tmp/torture-pr33-validation` and are
 transient. This committed report and the normalized transcripts preserve the
 reviewable observations; they are not a receipt archive. No live provider
 response, served-model identity, paid-call recovery or host archival guarantee
-was tested. No critic was invoked to review this PR.
+was tested in those fixture runs. At the initial acceptance capture, no critic
+had yet reviewed this PR.
+
+## Live-review evidence correction
+
+The first live review of candidate `eba778d` produced verified receipt
+`462304b368fdc27d3c469aa877dde9cc`, route `BLOCKED`, with one major
+`EVIDENCE_GAP`. The critic found that the diagnostic response and coordinator
+summary lacked the underlying stage results, and that the recovery response
+lacked the failure input it interpreted. Both declared checks passed, but
+those checks did not supply the missing scenario records.
+
+This follow-up adds sanitized excerpts from the existing recorded commands
+and the complete recovery fixture input to the transcript document. It does
+not replace the original observations, rerun the agents, create a receipt for
+the synthetic diagnostic, or change product instructions. Path aliases and
+omitted handoff boilerplate are identified beside the excerpts. Private raw
+records and the original blocked receipt are preserved separately. The
+fixture's `packet-only` verification and incomplete lifecycle remain explicit.
+
+The follow-up is checked against the retained raw files, including matching
+run/packet/handoff identity, successful check status, no-receipt state,
+cleanup identity and the recovery input's indeterminate invocation. A fresh
+critic pass on the corrected candidate requires the user's separate review
+authority; the user granted one further pass if needed. Its result is a
+separate receipt and must not overwrite the first review or be inferred from
+the local evidence check.
 
 ## Validation and reconciliation
 
