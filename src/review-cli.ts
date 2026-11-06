@@ -193,10 +193,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-async function readAll(stream: Readable): Promise<string> {
+async function readAll(stream: Readable, signal: AbortSignal): Promise<string | null> {
   const chunks: Buffer[] = [];
-  for await (const chunk of stream) chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk as Buffer);
-  return Buffer.concat(chunks).toString("utf8");
+  const abort = () => { stream.destroy(); };
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    if (signal.aborted) {
+      abort();
+      return null;
+    }
+    for await (const chunk of stream) chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk as Buffer);
+    return signal.aborted ? null : Buffer.concat(chunks).toString("utf8");
+  } catch (error) {
+    if (signal.aborted) return null;
+    throw error;
+  } finally {
+    signal.removeEventListener("abort", abort);
+  }
 }
 
 function cliNeedsInput(detail: string): ReviewOutcome {
@@ -615,11 +628,15 @@ async function execute(
 ): Promise<ReviewOutcome> {
   let input: unknown;
   if (flags.input === "-") {
-    const raw = await readAll(io.stdin);
-    try {
-      input = JSON.parse(raw) as unknown;
-    } catch (error) {
-      return cliNeedsInput(`stdin is not valid JSON: ${(error as Error).message}`);
+    const raw = await readAll(io.stdin, signal);
+    // An aborted read reaches the core with the already-aborted signal. Its
+    // existing safe point reports cancellation before validation or preparation.
+    if (raw !== null) {
+      try {
+        input = JSON.parse(raw) as unknown;
+      } catch (error) {
+        return cliNeedsInput(`stdin is not valid JSON: ${(error as Error).message}`);
+      }
     }
   } else if (flags.input !== undefined) {
     const loaded = readJsonFile(path.resolve(io.cwd, flags.input));

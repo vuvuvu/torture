@@ -6,13 +6,13 @@
 // pin only what the adapter does with a result: lifecycle, verification and
 // route promotion are the core's and are tested in tests/review.ts.
 //
-// Two subprocess cases run the real CLI and the real core up to its
-// semantic pre-validation, which stops before any repository access. No
+// Subprocess cases run the real CLI and core up to cancellation or semantic
+// pre-validation, which stop before any repository access. No
 // reviewer CLI is executed and no critic is invoked anywhere here.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { EventEmitter } from "node:events";
-import { closeSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { EventEmitter, getEventListeners } from "node:events";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough, Writable } from "node:stream";
@@ -188,6 +188,79 @@ function runCli(args: string[], options: { cwd?: string } = {}): { status: numbe
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
+/** The actual CLI, with stdin kept open and a handshake when its reader starts. */
+async function cancelPendingStdin(signal: "SIGINT" | "SIGTERM"): Promise<void> {
+  const directory = mkdtempSync(path.join(work, "stdin-cancel-"));
+  const temporary = path.join(directory, "temporary");
+  const binaries = path.join(directory, "bin");
+  const artifacts = path.join(directory, "artifacts");
+  const invoked = path.join(directory, "unexpected-invocation");
+  mkdirSync(temporary);
+  mkdirSync(binaries);
+  // No real Git or reviewer can run, even if this early-input path regresses.
+  for (const binary of ["git", "codex", "claude"]) {
+    writeFileSync(path.join(binaries, binary), `#!/bin/sh\nprintf invoked >> '${invoked}'\nexit 97\n`, { mode: 0o700 });
+  }
+  const bootstrap = path.join(directory, "stdin-ready.mjs");
+  writeFileSync(bootstrap, `
+    process.stdin.on('newListener', function reading(event) {
+      if (event !== 'readable') return;
+      process.stdin.off('newListener', reading);
+      setImmediate(() => process.send('stdin-reading', () => process.disconnect()));
+    });
+  `);
+  const child = spawn(process.execPath, ["--import", bootstrap, cli, "review", "--current", "--reviewer", "codex", "--input", "-", "--json", "--out", artifacts], {
+    cwd: directory,
+    env: { ...process.env, PATH: binaries, TMPDIR: temporary, TORTURE_HOME: artifacts },
+    stdio: ["pipe", "pipe", "pipe", "ipc"]
+  });
+  let stdout = "";
+  let stderr = "";
+  let sent = false;
+  let timedOut = false;
+  let cancellationDeadline: ReturnType<typeof setTimeout> | undefined;
+  const killOwnedChild = () => { timedOut = true; child.kill("SIGKILL"); };
+  const startupDeadline = setTimeout(killOwnedChild, 15000);
+  child.stdout!.on("data", (chunk: Buffer) => { stdout += chunk.toString(); });
+  child.stderr!.on("data", (chunk: Buffer) => { stderr += chunk.toString(); });
+  child.on("message", (message) => {
+    if (message !== "stdin-reading" || sent) return;
+    sent = true;
+    clearTimeout(startupDeadline);
+    cancellationDeadline = setTimeout(killOwnedChild, 3000);
+    child.kill(signal);
+  });
+  try {
+    const result = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
+      child.once("error", reject);
+      child.once("close", (code, exitSignal) => resolve({ code, signal: exitSignal }));
+      child.stdin!.write('{"mission":'); // Partial JSON; deliberately no EOF.
+    });
+    assert.equal(sent, true, `stdin readiness handshake missing: ${stderr}`);
+    assert.equal(timedOut, false, `${signal}: CLI did not exit within 3000 ms of cancellation; killed owned child (${result.signal})`);
+    assert.equal(result.code, 24, `${signal}: ${stdout}\n${stderr}`);
+    assert.equal(result.signal, null);
+    const outcome = JSON.parse(stdout) as Record<string, unknown>;
+    assert.equal(outcome.status, "operational-failure");
+    assert.equal(outcome.problem, "aborted");
+    assert.equal(outcome.route, null);
+    assert.deepEqual(outcome.invocation, { state: "not-invoked" });
+    assert.deepEqual(outcome.checks, []);
+    assert.deepEqual(outcome.cleanup, { state: "not-prepared" });
+    assert.deepEqual(outcome.stages, {});
+    assert.deepEqual(outcome.artifacts, {});
+    assert.equal(stderr, "");
+    assert.equal(existsSync(invoked), false, "no Git or reviewer command ran");
+    assert.equal(existsSync(artifacts), false, "no preparation or run artifacts were created");
+    assert.deepEqual(readdirSync(temporary), [], "no prepared subject was created or leaked");
+  } finally {
+    clearTimeout(startupDeadline);
+    clearTimeout(cancellationDeadline);
+    child.stdin!.destroy();
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+  }
+}
+
 // A real pseudo-terminal through the system `script` utility, when present.
 function runUnderPty(args: string[]): { status: number | null; output: string } | null {
   const command = [process.execPath, cli, ...args].map((part) => `'${part.replace(/'/g, "'\\''")}'`).join(" ");
@@ -269,6 +342,7 @@ const asyncCases: Record<string, () => Promise<void> | void> = {
     assert.deepEqual(h.calls[0]?.request.input, SEMANTICS);
     assert.equal(h.calls[0]?.request.base, "main");
     assert.equal(h.calls[0]?.request.reviewer, "claude");
+    assert.equal(getEventListeners(h.calls[0]!.deps.signal!, "abort").length, 0);
   },
 
   async "invalid stdin JSON is needs-input before the core runs"() {
@@ -279,6 +353,52 @@ const asyncCases: Record<string, () => Promise<void> | void> = {
     assert.equal(doc.status, "needs-input");
     assert.equal((doc.needsInput as { field: string }[])[0]?.field, "input");
     assert.equal(h.calls.length, 0);
+  },
+
+  async "real CLI cancels an unfinished stdin pipe on SIGINT and SIGTERM"() {
+    for (const signal of ["SIGINT", "SIGTERM"] as const) await cancelPendingStdin(signal);
+  },
+
+  async "stdin cancellation removes abort and signal listeners and forwards no partial JSON"() {
+    for (const signal of ["SIGINT", "SIGTERM"] as const) {
+      const h = harness({ outcome: outcomeOf({ command: "review", status: "operational-failure", problem: "aborted", exitCode: 24 }) });
+      h.stdin.write('{"mission":');
+      const pending = runReviewCommand(["--current", "--reviewer", "claude", "--input", "-", "--json"], h.deps);
+      h.signals.emit(signal);
+      let deadline: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const code = await Promise.race([
+          pending,
+          new Promise<never>((_, reject) => { deadline = setTimeout(() => reject(new Error("stdin cancellation did not settle")), 3000); })
+        ]);
+        assert.equal(code, 24);
+        assert.equal(h.calls.length, 1);
+        assert.equal(h.calls[0]!.request.input, undefined);
+        const receivedSignal = h.calls[0]!.deps.signal!;
+        assert.equal(receivedSignal.aborted, true);
+        assert.equal(getEventListeners(receivedSignal, "abort").length, 0);
+        assert.equal(h.stdin.destroyed, true);
+        assert.equal(h.signals.listenerCount("SIGINT"), 0);
+        assert.equal(h.signals.listenerCount("SIGTERM"), 0);
+        assert.equal(onlyJson(h.out).problem, "aborted");
+        assert.equal(h.err.text, "");
+      } finally {
+        clearTimeout(deadline);
+        h.stdin.destroy();
+      }
+    }
+  },
+
+  async "stdin read errors remain internal errors rather than cancellation or malformed JSON"() {
+    const h = harness();
+    const pending = runReviewCommand(["--current", "--input", "-", "--json"], h.deps);
+    h.stdin.destroy(new Error("stdin read failed"));
+    assert.equal(await pending, 1);
+    assert.equal(onlyJson(h.out).problem, "internal-error");
+    assert.match(String(onlyJson(h.out).detail), /stdin read failed/);
+    assert.equal(h.calls.length, 0);
+    assert.equal(h.signals.listenerCount("SIGINT"), 0);
+    assert.equal(h.signals.listenerCount("SIGTERM"), 0);
   },
 
   async "unreadable --input file is needs-input before the core runs"() {
