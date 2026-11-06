@@ -731,3 +731,50 @@ One initial intent-schema failure was retained and corrected from numeric intent
 
 The installed check runner reported an internal extraction under system TMPDIR, outside the assigned workspace. Further diagnostics stopped after observing this path. This local packet-only result does not establish provider access, model identity, receipt verification, or live review readiness. Records are in transient /private/tmp; their future lifetime is unknown.
 ```
+
+## Original blocked-review verification
+
+This is a recorded local artifact inspection, not a fresh-agent fixture or a
+new critic call. It was captured after the second review questioned whether
+the original blocked review had been preserved. `<retained-first-review>`
+aliases the existing private directory holding its original packet and receipt.
+The command below invokes no model. Its output is unchanged except for that
+path alias; the receipt inspection records selected fields from the actual
+receipt and the raw-file hashes compared with the pre-follow-up snapshot.
+
+```text
+torture verify --receipt <retained-first-review>/receipt-462304b368fdc27d.json --packet <retained-first-review>/packet.json
+```
+
+```json
+{
+  "verificationExitStatus": 0,
+  "verificationStdout": {
+    "command": "verify",
+    "verified": true,
+    "receiptPath": "<retained-first-review>/receipt-462304b368fdc27d.json",
+    "packetPath": "<retained-first-review>/packet.json",
+    "violations": []
+  },
+  "recordedReceiptInspection": {
+    "receiptId": "462304b368fdc27d3c469aa877dde9cc",
+    "route": "BLOCKED",
+    "routeReason": "valid-judgment",
+    "subject": {
+      "base": "e24457c7055fe082218fff0af72eef4f08296a39",
+      "candidate": "eba778db0901f9a871ed0842317b711a9a6d4e0a",
+      "candidateTree": "382f9c5230874e3e00b642953168a22f560eb3ed"
+    },
+    "packetSha256": "9e40bcaf6f1553b633ebe5dd3e8c74ff95c157a8971cba2bdacdeda58b877230",
+    "rawFileSha256": {
+      "receipt-462304b368fdc27d.json": "7b389e98676656c16882e22919915cdecd0fa04700b50e13336f91d434406949",
+      "packet.json": "dba79d3c3f97f75f42dadba4b6671d69bfa0a20f0e4dda55bf6396191c5e30d5"
+    },
+    "matchesPreFollowUpSnapshot": true
+  }
+}
+```
+
+Verification establishes artifact consistency under TORTURE rules. It does not
+turn the original `BLOCKED` route into approval, authenticate served-model
+identity, or change either live review receipt.

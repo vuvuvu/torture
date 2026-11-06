@@ -165,6 +165,20 @@ authority; the user granted one further pass if needed. Its result is a
 separate receipt and must not overwrite the first review or be inferred from
 the local evidence check.
 
+The fresh review of `4e06ec4` produced verified receipt
+`09506d0b68a656220ae47dec0101005b`, route `LOOP`. All nine caller criteria
+and the seven original worker claims received `PASS`; the new eighth claim
+was `UNSUPPORTED` only for its assertion that the first blocked review had
+been preserved. The critic requested a recorded inspection or verification
+of that original receipt.
+
+The [original blocked-review verification](skill-entry-transcripts.md#original-blocked-review-verification)
+now records a successful zero-model verification, the actual receipt identity
+and `BLOCKED` route, and matching raw packet/receipt hashes from before this
+follow-up. This final evidence addition was checked locally after the second
+live review. It has not had another critic pass; the verified `LOOP` receipt
+continues to describe `4e06ec4`, not this subsequent document correction.
+
 ## Validation and reconciliation
 
 - `npm run check`: passed, including 33 high-level review tests, the CLI suite,
