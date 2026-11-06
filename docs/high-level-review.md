@@ -1,0 +1,269 @@
+# Reviewing with `torture review`
+
+`torture review` is the normal way to run a TORTURE review. One command
+checks readiness, prepares a disposable exact candidate outside your
+source repository, binds your review semantics to that candidate, runs one
+kernel cycle with at most one critic call, assembles a verified handoff,
+and removes the disposable candidate through the ownership-guarded cleanup.
+It prints one result.
+
+You still own the meaning of the review: the mission and acceptance
+criteria, the worker's genuine claims, checks that could expose a failure,
+the evidence that matters, the reviewer runtime, and the decision whether
+the prepared scope is the one you meant. TORTURE owns the mechanics and
+every lifecycle file. You do not save preparation results, write
+`intent.json`, sequence low-level commands or clean up by hand.
+
+This page describes the repository development candidate 0.2.0-rc.12.
+Stable 0.2.0 is a future release.
+
+## Two ways to run it
+
+**A human at a terminal** answers prompts and accepts the scope in one
+invocation:
+
+```sh
+torture review --current --reviewer claude --interactive
+```
+
+`--interactive` asks for any semantic field your input file does not
+supply, then shows the prepared scope and asks you to type `yes`. Anything
+else rejects it, and no check or critic runs. It needs a terminal on both
+stdin and stdout and cannot be combined with `--json`.
+
+**An agent or script** makes two calls with the same arguments:
+
+```sh
+# 1. Prepare and show the actual scope. No checks, no critic. Exits 23.
+torture review --base main --reviewer claude --input review-input.json --json
+
+# 2. After inspecting that scope, accept exactly it.
+torture review --base main --reviewer claude --input review-input.json \
+  --accept-scope <token-from-call-1> --json
+```
+
+Without `--interactive`, `torture review` never prompts, even on a
+terminal. There is no `--yes` and no bare `--accept-scope`.
+
+## Semantic input
+
+The input file holds the caller-owned fields of the existing review intent
+(version 2). It is **your** file: write it anywhere outside the source
+repository, or pass it on stdin with `--input -`. Stdin is never read
+without `--input -`.
+
+```json
+{
+  "mission": "Retry HTTP 503 responses without changing other response behavior.",
+  "acceptanceCriteria": [
+    "503 responses are retried at most twice",
+    "Successful responses are not retried",
+    "Other error responses retain their existing behavior"
+  ],
+  "intentSource": "verbatim-request",
+  "callerRequest": "Retry HTTP 503 responses without changing other response behavior.",
+  "workerClaims": [
+    "Only 503 responses are retried, at most twice",
+    "Added tests covering 503, 200 and 500 responses"
+  ],
+  "checks": [{ "command": "npm ci && npm test" }],
+  "supportingFiles": [{ "path": "src/retry-policy.ts" }],
+  "knownRisks": [],
+  "omittedEvidence": []
+}
+```
+
+Leave out `intentVersion`, `repo`, `base` and `candidate`. TORTURE binds
+them to the subject it prepared, and values you supply cannot override
+them. `supportingFiles`, `knownRisks`, `omittedEvidence` and
+`callerRequest` are optional; `callerRequest` is required with
+`intentSource: "verbatim-request"`. How to choose each field honestly,
+including checks that could defeat a claim, is in the bundled skill's
+[intent preparation](../skills/torture/references/intent-preparation.md).
+
+TORTURE validates the shape of this input before preparing anything. That
+check says nothing about whether the mission is meaningful, whether the
+claims are the worker's own, or whether a check proves anything. TORTURE
+never invents claims, criteria or checks, and never fills a missing one
+with a placeholder.
+
+Everything else the command writes is a tool-owned lifecycle record (see
+[what is kept](#what-is-kept)). Do not edit those records or feed them back
+in.
+
+## Selecting the candidate
+
+There is no guessed base, no merge-base substitution and no fallback
+between modes.
+
+| Command | Reviews |
+| --- | --- |
+| `--current` | Current tracked and non-ignored untracked working state against `HEAD`. |
+| `--current --base main` | Committed branch changes since `main` **plus** the working changes. |
+| `--base main` | The committed candidate `HEAD` against `main`. Working files are outside the review. |
+| `--base main --candidate feature` | The committed `feature` against `main`. |
+
+`--candidate` cannot be combined with `--current`. With `--current` and no
+working change, the command stops with needs-input rather than switching
+to a committed review. `--source <dir>` selects the repository; the
+default is the Git repository containing the working directory. Your
+source branch, index, `HEAD` and working files are not changed by
+preparation.
+
+## Accepting the scope
+
+The first call prepares the candidate and returns its actual scope:
+
+- source, base, original candidate, candidate and candidate tree;
+- whether the candidate is a temporary review commit (made only in the
+  disposable repository, never in your source);
+- every changed path, every included untracked file and every omission
+  that preparation reported;
+- the ignored-file limitation: ignored files are never enumerated or
+  included, so TORTURE cannot tell you whether one matters;
+- a scope token.
+
+Then it cleans up the disposable candidate and exits 23. Before accepting,
+decide whether the scope is the review you meant: whether unrelated
+untracked work was swept in, whether a reported omission or an ignored file
+is material, and whether the original obligation can still be reviewed
+honestly. The token accepts the listed omissions together with the scope.
+
+The second call prepares the candidate again and recomputes the token. It
+covers the source, base, original candidate, candidate tree, whether a
+temporary commit was made, changed paths, included untracked files, and the
+omissions: those you declared in `omittedEvidence` plus those preparation
+reported. It does not cover temporary paths, preparation ids or
+temporary-commit timestamps, so re-preparing unchanged work with unchanged
+input gives the same token. If anything it covers
+changed, for example a new untracked file, the call stops with needs-input
+before any check runs, and you inspect the new scope. The exact candidate
+commit appears in the result and receipt either way.
+
+The token detects change. It is not an identity, a signature or a grant of
+authority.
+
+TORTURE never narrows a scope for you. To review less, change your
+selection or the source state, and revise your own input truthfully:
+resupply the original obligation, keep the worker claims honest, and
+disclose the gap in `knownRisks` or `omittedEvidence`.
+
+## Results
+
+`--json` prints exactly one JSON document on stdout; prompts and notices
+go to stderr only. Without `--json` the same result is printed as a short
+report. Read `status` first; it is authoritative.
+
+| `status` | Exit | Meaning |
+| --- | --- | --- |
+| `review-completed` | 0, 20, 21, 22 | A verified review. The exit is its route: `APPROVED` 0, `LOOP` 20, `BLOCKED` 21, `ESCALATE` 22. |
+| `needs-input` | 23 | Something only you can supply: semantics, reviewer, selection, or scope acceptance. `needsInput` lists each `field` and `detail`. |
+| `operational-failure` | 24 | The command could not complete: readiness, preparation, storage, verification or cleanup. `problem` and `detail` say which. |
+| `internal-error` | 1 | An unexpected failure. |
+| (usage) | 64 | Invalid arguments. With `--json`, a document with `status: "usage-error"`. |
+
+A verified `BLOCKED` is a completed review, not an operational failure.
+Exit 21 here always means a verified `BLOCKED`, never a missing input or a
+failed stage. Do not infer a route from an exit code; read `route`.
+
+Key fields:
+
+- `route`, `routeReason`, `findings`: present only when TORTURE verified the
+  persisted packet and receipt and the handoff matched them. Otherwise
+  `route` is `null`.
+- `checks`: each declared check's outcome, read from the verified packet.
+- `lifecycle.state` and `verification.state`: `verified` only when both
+  were established. `verification.receiptPath` is the durable receipt.
+- `invocation.state`: whether the critic was called (`not-invoked`,
+  `invoked` or `indeterminate`). Never treat `invoked` or `indeterminate`
+  as permission to call a critic again.
+- `scope`: the prepared scope and its token.
+- `cleanup`: the cleanup result. A refused cleanup makes the command an
+  `operational-failure` (exit 24) even when the review itself was verified;
+  the verified route stays in `route`.
+- `artifacts`: where each lifecycle record was written.
+- `authority`: what the result does not authorize.
+- `nextAction`: the next step the result supports.
+- `stages`: raw results from each stage, kept for diagnosis. A route or
+  finding that appears only in `stages` is unverified; never report it as
+  the review outcome.
+
+## What it will not do
+
+- **Choose a reviewer.** `--reviewer` is required. TORTURE does not pick,
+  substitute or fall back to another runtime. `--expect-version` is passed
+  to the readiness check.
+- **Retry.** The critic is called at most once per command. A later command
+  is another review; whether another critic call is authorized is your
+  decision, not TORTURE's.
+- **Confine checks.** Declared checks run on your machine with your normal
+  access, each in a fresh extraction of the candidate. The disposable
+  candidate is not an operating-system sandbox, and a declared check can
+  write elsewhere. Report source preservation as an observation, never as
+  a guarantee.
+- **Judge meaning.** Verification confirms that artifacts are consistent
+  under TORTURE's rules, not that the software is correct or that the
+  critic missed nothing.
+- **Grant authority.** A route is review information. It does not
+  authorize repair, another review, commits, merges or deploys.
+
+`--max-packet-bytes` and `--reviewer-timeout-ms` are passed to the cycle
+unchanged.
+
+## What is kept
+
+Each invocation that passes input validation and readiness, including a
+first call that stops for scope acceptance, creates one new directory under the artifact root (`$TORTURE_HOME/runs`,
+else `~/.torture/runs`) or under `--out`. It must be outside the source
+repository and the disposable subject, including through symlinks. The
+directory is created owner-only (0700) and its files 0600 where the file
+system supports it. It holds your input as received, the readiness and
+preparation results, the scope, the bound intent, the run result, the
+handoff, the cleanup result and the final result; the kernel writes the
+packet and receipt there too. These records hold your semantic input,
+source, diffs and check output. TORTURE never prunes them; remove them
+yourself when you no longer need them. A call refused before artifact-directory
+creation writes no records: missing or invalid semantics, a missing reviewer or
+base, conflicting modes, an unavailable source, or failed readiness. Once input
+validation and readiness pass and the directory is created, records are kept
+even if base/candidate resolution, no-change selection or preparation then
+fails. Those stops retain input, readiness, preparation and final results; they
+do not imply a critic ran.
+
+The complete preparation result is saved before scope, intent or run steps
+can fail, so cleanup always has it. If a record cannot be written, the
+printed result still carries the stage output, the failed write is
+reported, and the result does not claim durability that was not
+established.
+
+## Interruption and recovery
+
+On SIGINT or SIGTERM the command stops at the next safe point and runs
+guarded cleanup. At the `--interactive` scope prompt, Ctrl-C rejects the
+scope. A declared check or critic call that is already running is not
+interrupted by TORTURE: those stages are synchronous, so the stop happens
+when they return, and cleanup never races them. An interrupted command
+never starts a second cycle. It reports `operational-failure` (exit 24)
+with `problem: "aborted"`. If the review was already verified, `route`
+still shows it and the receipt is kept.
+
+SIGKILL, a crash or a power loss can leave the disposable subject behind.
+Its saved `preparation.json` supports the existing guarded recovery:
+
+```sh
+torture cleanup-subject --preparation <lifecycle-directory>/preparation.json
+```
+
+It removes the subject only when the ownership record matches, and refuses
+otherwise. Never delete the subject by name or path.
+
+## Low-level commands
+
+`torture doctor`, `prepare-subject`, `run`, `verify`, `handoff` and
+`cleanup-subject` remain available unchanged for harness authors who need
+to own individual stages. `torture review` composes those same stages and
+adds no new review engine, packet, receipt or protocol. See the
+[CLI integration contract](calling-torture.md) and the
+[integration protocol](integration-protocol.md). `torture doctor` is still
+useful on its own to discover which reviewer runtimes are installed and
+admitted.
