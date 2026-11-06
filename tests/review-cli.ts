@@ -18,6 +18,7 @@ import path from "node:path";
 import { PassThrough, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
+import { review, reviewInputViolations } from "../src/review.ts";
 import { parseReviewArgs, renderHuman, runReviewCommand, type ReviewCliDependencies } from "../src/review-cli.ts";
 import type { ReviewDependencies, ReviewOutcome, ReviewRequest, ReviewScope } from "../src/review-types.ts";
 
@@ -451,6 +452,40 @@ const asyncCases: Record<string, () => Promise<void> | void> = {
     });
     assert.equal(request.reviewer, "claude");
     assert.doesNotMatch(h.err.text, /Mission \(/, "supplied fields are not asked again");
+  },
+
+  async "interactive asks for a required callerRequest when other semantics are complete"() {
+    const partial = { ...SEMANTICS, intentSource: "verbatim-request" };
+    const requestText = "  Retry HTTP 503 responses at most twice.  ";
+    const h = harness({ tty: true, answers: [requestText] });
+    // Use the real validator: the general harness only checks unconditional fields.
+    h.deps.reviewInputViolations = reviewInputViolations;
+    const code = await runReviewCommand(["--current", "--reviewer", "claude", "--input", inputFile(partial), "--interactive"], h.deps);
+    assert.match(h.err.text, /Human's request, word for word \(required for verbatim-request\)/);
+    assert.deepEqual(h.calls[0]?.request.input, { ...partial, callerRequest: requestText });
+    assert.deepEqual(reviewInputViolations(h.calls[0]?.request.input), []);
+    assert.equal(code, 23, "the fake core still requires scope acceptance");
+    assert.doesNotMatch(h.err.text, /still incomplete|Mission \(|Worker claims:/);
+  },
+
+  async "blank conditional callerRequest remains needs-input without readiness or invocation"() {
+    const partial = { ...SEMANTICS, intentSource: "verbatim-request" };
+    const h = harness({ tty: true, answers: ["   "] });
+    h.deps.reviewInputViolations = reviewInputViolations;
+    let outcome: ReviewOutcome | undefined;
+    h.deps.review = async (request, deps) => {
+      outcome = await review(request, deps);
+      return outcome;
+    };
+    const code = await runReviewCommand(["--current", "--reviewer", "claude", "--input", inputFile(partial), "--interactive"], h.deps);
+    assert.match(h.err.text, /Human's request, word for word \(required for verbatim-request\)/);
+    assert.equal(code, 23);
+    assert.match(h.err.text, /still incomplete/);
+    assert.match(h.out.text, /callerRequest/);
+    assert.equal(outcome?.result.status, "needs-input");
+    assert.deepEqual((outcome?.result.needsInput as { field: string }[]).map((entry) => entry.field), ["callerRequest"]);
+    assert.deepEqual(outcome?.result.invocation, { state: "not-invoked" });
+    assert.deepEqual(outcome?.result.stages, {});
   },
 
   async "a blank required answer stays absent rather than invented"() {

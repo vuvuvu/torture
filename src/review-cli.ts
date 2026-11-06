@@ -293,7 +293,8 @@ const SEMANTIC_PROMPT_NOTE = "Answer from what the human required and what the w
 async function promptSemantics(input: Record<string, unknown>, prompter: Prompter, stderr: Writable): Promise<Record<string, unknown>> {
   const result: Record<string, unknown> = { ...input };
   const missing = (key: string): boolean => result[key] === undefined;
-  if (!["mission", "acceptanceCriteria", "intentSource", "workerClaims", "checks"].some(missing)) return result;
+  const missingRequiredRequest = result.intentSource === "verbatim-request" && missing("callerRequest");
+  if (!["mission", "acceptanceCriteria", "intentSource", "workerClaims", "checks"].some(missing) && !missingRequiredRequest) return result;
   print(stderr, SEMANTIC_PROMPT_NOTE);
   if (missing("mission")) {
     const mission = await prompter.ask("Mission (the caller's obligation, standalone): ");

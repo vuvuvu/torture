@@ -1,8 +1,10 @@
 # Getting started
 
 This page takes you from nothing installed to a first TORTURE review, then
-through upgrades, and says where each piece lives. It assumes a coding
-agent that supports skills, such as Codex or Claude Code.
+through scope acceptance, results and recovery. You can work at your own
+terminal or through a coding agent that supports skills, such as Codex or
+Claude Code. Terminal users can skip copying and activating the agent skill
+in section 4; both paths need the same CLI and legitimate review inputs.
 
 Tested in CI on Linux (Ubuntu 24.04) with Node 24 and 26. The 0.2.0 CI
 configuration adds macOS 15 jobs; this page does not claim they have
@@ -59,16 +61,34 @@ cannot check that you picked the right one.
 You need the candidate's package tarball, `torture-0.2.0-rc.12.tgz`. If the
 maintainer gave you one, place it at `$TOOLING_DIR/torture-0.2.0-rc.12.tgz` or
 substitute its absolute path in the install command. Otherwise build it
-from a source checkout of the candidate commit:
+from a source checkout of the candidate commit. Obtain the full commit ID
+from the candidate handoff; a version label alone does not identify its source.
+To obtain a separate checkout, run `git clone https://github.com/vuvuvu/torture.git`,
+then `cd torture` and `git checkout --detach <candidate-commit>` with that ID.
+Use the guide in that checkout, rather than the guide on a moving `main`.
+
+Before building, record the revision and check that the source is clean:
 
 ```sh
-# in a checkout of the 0.2.0-rc.12 candidate source
+# in the selected candidate checkout
+git rev-parse HEAD
+git status --short    # expect no output; resolve unexpected changes before building
 npm ci
 npm pack --pack-destination "$TOOLING_DIR"
+shasum -a 256 "$TOOLING_DIR/torture-0.2.0-rc.12.tgz"
 ```
 
 `npm pack` builds `dist` and writes `torture-0.2.0-rc.12.tgz` into
-`TOOLING_DIR`. Then install it:
+`TOOLING_DIR`. Keep the source revision and tarball SHA-256 together. On
+systems without `shasum`, use `sha256sum`. For a supplied tarball, compare
+its hash with the maintainer's handoff and obtain the matching source/guide;
+its filename and `--version` output cannot prove that relationship.
+
+The package includes `skills/torture` and its references, but does not include
+`docs/`. Keep the matching checkout for this guide and its documentation
+links. The installed semantic reference is
+`$TOOLING_DIR/node_modules/torture/skills/torture/references/intent-preparation.md`.
+Then install the tarball:
 
 ```sh
 npm install --prefix "$TOOLING_DIR" --no-save "$TOOLING_DIR/torture-0.2.0-rc.12.tgz"
@@ -167,6 +187,7 @@ and show you the output:
 command -v torture    # expect $TOOLING_DIR/node_modules/.bin/torture
 type -a torture       # every torture on PATH, in lookup order
 torture --version     # expect 0.2.0-rc.12, the same as skillVersion
+torture review --help # expect --input, --interactive, --json and --accept-scope
 ```
 
 If `type -a` lists more than one `torture`, the first one wins. An older
@@ -204,6 +225,19 @@ or machine says nothing about the agent's environment. Asking the agent to
 run it is the reliable way.
 
 ## 7. Ask for a review
+
+First gather the caller's actual request and the author's explicit account
+of the change. Use the existing [intent-preparation reference](../skills/torture/references/intent-preparation.md#write-the-semantic-input)
+to prepare mission, criteria, truthful intent provenance, genuine worker
+claims, meaningful check commands and relevant evidence. It includes the
+semantic JSON example used by both paths. For `verbatim-request`, include
+the human's request word for word as `callerRequest`. Do not infer worker
+claims from code or invent missing requirements to get past validation.
+If the necessary account is unavailable, stop and obtain it.
+
+Save input JSON outside the source repository, so current-state selection
+does not accidentally include it. Checks run in fresh candidate extractions;
+include dependency setup in the check command when needed.
 
 There are two ways in. Both use the same `torture review` command, which
 runs readiness, preparation, one review cycle, the verified handoff and
@@ -243,12 +277,26 @@ changed in between, the second call stops again before any check runs.
 torture review --current --reviewer claude --interactive
 ```
 
-The command asks for each semantic field you have not supplied with
-`--input <file>`, leaving blank answers absent rather than filling them in.
-Then it shows the prepared scope and runs the review only if you type
+Run this inside the source repository. You can supply the same semantic
+JSON as the agent path with `--input /absolute/path/review-input.json`, or
+answer the missing-field prompts. Each criterion, claim and check command
+is entered on its own line; a blank line ends that list. Blank required
+answers remain absent and the command stops with `needs-input` before
+preparation. Optional evidence fields can be supplied in the input file.
+When the inputs are complete, it shows the prepared scope and runs the review only if you type
 `yes`. Ctrl-C at the prompt rejects it. Without `--interactive`, the command
 never prompts, even at a terminal. Use `--base <ref>` instead of `--current`
 to review a committed candidate.
+
+### Inspect the scope before accepting
+
+For either path, compare the changed paths, base and candidate, included
+untracked files and every omission with the requested review. Current mode
+includes all non-ignored untracked files, which can include unrelated work.
+Ignored untracked files are neither enumerated nor included; check for
+material missing evidence yourself. Reject or revise an unintended selection.
+A scope token detects changes; accepting it is the caller's decision, not
+proof that the scope is adequate.
 
 ### Exit codes
 
@@ -326,6 +374,26 @@ criteria, disclose any missing observation in the packet; a comparison made
 afterward does not retroactively become evidence in that receipt. Keep a
 valid `BLOCKED` result when that evidence is missing, and identify any later
 comparison as a separate caller observation.
+
+### Recover from a stop
+
+Read `status`, `invocation.state`, `verification.state` and the top-level
+`route` together. Follow the [result reference](../skills/torture/references/results-and-follow-up.md)
+for the full field meanings.
+
+| Observed state | Next step |
+| --- | --- |
+| `needs-input`, invocation `not-invoked` | Supply the missing input or inspect and accept the scope. No critic ran. |
+| Readiness or preparation failure, invocation `not-invoked` | Diagnose the reported stage. A new call still requires the original authority and the protocol's same-review conditions. |
+| Invocation `invoked` | Inspect retained records and any verified result. Do not retry the critic automatically, including after verification or cleanup failure. |
+| Invocation `indeterminate`, or missing/malformed output | Establish what happened from retained records. Do not assume the critic was never called or start another call without authority. |
+
+An operational failure can retain a verified route, for example when cleanup
+is refused after verification. Report both the failure and that route. A raw
+route inside `stages` is not a verified outcome. Before critic invocation,
+checks may still have run and had effects. See [interruption and recovery](high-level-review.md#interruption-and-recovery)
+for guarded cleanup, and the [integration protocol](integration-protocol.md)
+for retry authority. TORTURE does not retry a critic automatically.
 
 ## 8. Upgrade
 
