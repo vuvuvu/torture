@@ -138,7 +138,8 @@ try {
   // ../schemas), and the public metadata files. package/package.json is
   // always included by npm; README.md and LICENSE are asserted so a future
   // files-array regression cannot silently drop them.
-  for (const required of ["dist/cli.js", "prompts/critic.md", "schemas/judgment.schema.json", "skills/torture/SKILL.md", "skills/torture/scripts/prepare-review.mjs", "skills/torture/references/intent-preparation.md", "skills/torture/references/results-and-follow-up.md", "package.json", "README.md", "LICENSE"]) {
+  const environmentReference = "skills/torture/references/environment-and-diagnostics.md";
+  for (const required of ["dist/cli.js", "prompts/critic.md", "schemas/judgment.schema.json", "skills/torture/SKILL.md", "skills/torture/scripts/prepare-review.mjs", "skills/torture/references/intent-preparation.md", "skills/torture/references/results-and-follow-up.md", environmentReference, "package.json", "README.md", "LICENSE"]) {
     assert.ok(entries.includes(required), `tarball must include ${required}`);
   }
 
@@ -170,6 +171,11 @@ try {
   const installedBin = path.join(consumerDir, "node_modules", ".bin", "torture");
   const installedPackage = path.join(consumerDir, "node_modules", "torture");
   assert.ok(existsSync(installedBin), "installed consumer must expose the torture bin");
+  assert.deepEqual(
+    readFileSync(path.join(installedPackage, environmentReference)),
+    readFileSync(path.join(root, environmentReference)),
+    "installed environment and diagnostics reference must preserve the candidate bytes"
+  );
 
   // 4. The installed bin executes outside the checkout. This proves the
   // emitted JavaScript loads (rewritten imports) and the shebang wiring

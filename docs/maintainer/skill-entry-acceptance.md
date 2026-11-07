@@ -187,7 +187,10 @@ continues to describe `4e06ec4`, not this subsequent document correction.
   live critics.
 - Final `npm pack` followed by offline installation and
   `node scripts/installed-package-check.ts --tarball <candidate.tgz>`: passed.
-  The installed skill and references equal the candidate byte for byte.
+  The earlier report asserted that the installed skill and references equalled
+  the candidate byte for byte. The retained check output does not establish
+  that source-to-installed comparison; it established installed-to-copied
+  equality. Treat the broader historical assertion as unverified.
 - Candidate tarball SHA-256:
   `ac70e62b93e8af2058536d725896880cc2c00b1fcca4775c25b2c3dbbc4a24ab`.
 - Relative Markdown links/anchors and `git diff --check`: checked locally.
@@ -199,3 +202,46 @@ retain their existing meanings. Human requirements, genuine worker claims,
 scope judgment, live-call authority and subsequent action remain caller-owned.
 The next step is human review of the focused PR, with the existing preparation
 metadata-refresh limitation available as a separate follow-up.
+
+## PR #33 acceptance follow-up
+
+The rc.12 acceptance review of `eef0edf22525bc4f8d777be652814f27a93fddc2`
+produced verified `LOOP` receipt `ea02abc5b8e2a012a27f3715abcaeba9`.
+Its packaging finding is an evidence gap, not proof of a missing reference.
+The installed-package check now requires
+`skills/torture/references/environment-and-diagnostics.md` in the tarball
+and compares its installed bytes with the candidate source. Existing skill
+directory comparisons also cover copying and upgrading that reference.
+These checks do not retroactively validate the earlier byte-for-byte claim.
+
+The original evidence for the historical model request is available locally.
+For each review below, `request/codex-launcher.py` injects `--model
+gpt-6.1-sol` and `--config model_reasoning_effort="high"`, and
+`request/reviewer-invocation.json` records those requested flags before
+executing Codex. The adjacent request/run records connect the configuration
+to its candidate and receipt. These are caller-generated records of requested
+configuration, not independently attested served-model identity. They were
+not admitted to the rc.12 acceptance packet; its unsupported-claim finding
+remains an accurate description of that packet.
+
+The local preservation root is
+`~/.torture/review-archives/pr33-20261107-acceptance/`:
+
+| Candidate | Evidence directory relative to the preservation root | Receipt |
+| --- | --- | --- |
+| `eba778d` | `historical/pr33-eba778d-gpt61-high-t5z14xf2/` | `462304b368fdc27d3c469aa877dde9cc` |
+| `4e06ec4` | `historical/pr33-4e06ec4-gpt61-high-vj9b00p9/` | `09506d0b68a656220ae47dec0101005b` |
+
+`latest-acceptance/` retains the rc.12 acceptance report, semantic input,
+source observations and complete TORTURE run directories, including the
+initial packet-budget stop and the final packet, receipt, preparation, scope,
+run, handoff and cleanup records. `copy-manifest.json` maps 119 original files
+to byte-identical copies with SHA-256 hashes. `copy-verification.json` records
+successful zero-model verification of all three copied packet/receipt pairs.
+Original contents, receipt IDs and embedded paths were preserved; embedded
+temporary paths describe the original execution, not the copies' locations.
+The preservation directory and its manifests are external caller records,
+not newly generated TORTURE receipts. This moves retention outside temporary
+storage; it does not establish an off-host backup or public evidence archive.
+No live critic was invoked for this follow-up, and the existing receipts do
+not review these subsequent test/documentation changes.
