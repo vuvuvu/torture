@@ -1,13 +1,13 @@
 # Results and follow-up
 
-`torture review --json` prints one JSON document. Read it even on a nonzero exit: an early stop still reports what happened. Missing or malformed output is an execution problem, never approval. Read `status` first; it is authoritative.
+`torture review --json` prints one JSON document. Read it even on a nonzero exit: an early stop still reports what happened. Missing or malformed output is an execution problem, never approval or proof that no critic was invoked. Inspect available records without replaying the review. Read `status` first; it is authoritative for command completion. Report lifecycle, verification, invocation, persistence and cleanup separately, using the actual fields rather than inferring one from another.
 
 | `status` | Exit | Meaning |
 | --- | --- | --- |
 | `review-completed` | 0, 20, 21, 22 | A verified review whose route is `APPROVED` 0, `LOOP` 20, `BLOCKED` 21 or `ESCALATE` 22. |
 | `needs-input` | 23 | `needsInput` lists each missing `field` with its `detail`: semantics, `reviewer`, `base`, `scope`, or `acceptScope`. Not a review. |
 | `operational-failure` | 24 | `problem`, `detail` and `failedStage` name what could not complete: readiness, preparation, storage, verification, cleanup, or an interruption (`aborted`). Not a review unless `route` is set. |
-| `internal-error` | 1 | An unexpected failure. Not a review. |
+| `internal-error` | 1 | An unexpected failure. Do not claim successful command completion; report any verified top-level route separately. |
 | `usage-error` | 64 | The command was invoked wrongly; fix the arguments. |
 
 Exit 21 from `torture review` is always a verified `BLOCKED`. Never infer a route from an exit code, and never take one from `stages`.
@@ -21,13 +21,14 @@ Exit 21 from `torture review` is always a verified `BLOCKED`. Never infer a rout
 
 ## Fields
 
-- `route`, `routeReason`, `findings`: set only when TORTURE verified the persisted packet and receipt and the handoff matched them; otherwise `null`. A verified `BLOCKED` is still `BLOCKED`. When cleanup was refused or the command was interrupted after verification, `status` is `operational-failure` (exit 24) and `route` still shows the verified route: report both.
+- `route`, `routeReason`, `findings`: set only when TORTURE verified the persisted packet and receipt and the handoff matched them; otherwise `null`. A verified `BLOCKED` is still `BLOCKED`. A later cleanup, record-write or interruption failure can leave the verified route set while the command fails. Report both the terminal failure and verified route; an `APPROVED` receipt does not make failed finalization successful.
 - `lifecycle.state` and `lifecycle.reasons`: `verified`, `unverified` or `incomplete`. Do not describe an `unverified` or `incomplete` lifecycle as verified.
 - `verification.state` and `verification.receiptPath`: only `verified` makes the review result usable.
 - `invocation.state`: whether a critic was called: `not-invoked`, `invoked` or `indeterminate`. Only `not-invoked` may preserve retry authority, under the protocol's same-review conditions; `invoked` and `indeterminate` never do.
 - `checks`: each declared check's `command`, `exitStatus` and `timedOut`, from the verified packet. Empty when no verified packet exists.
 - `scope`: source, base, original candidate, exact candidate, `candidateTree`, `temporaryCommit`, `changedFiles`, `includedUntracked`, `omittedEvidence`, `ignoredFiles` and the `token`.
 - `cleanup`: the guarded cleanup result. `cleanup: "removed"` means the disposable repository was removed. A refusal (`problem` names why) leaves it in place; report it and never delete the subject by name or path.
+- `persistence.terminal` and `persistence.errors`: whether the final record was persisted and which record writes failed. Do not claim a persisted final report when `terminal` is `unpersisted`, even if packet/receipt verification succeeded. An unexpected cleanup exception may leave a default cleanup field despite a prepared subject; inspect `failedStage`, `stages.preparation` and retained records before claiming removal or that nothing was prepared.
 - `artifacts`: paths of the retained records (`directory`, `input`, `doctor`, `preparation`, `scope`, `intent`, `run`, `handoff`, `cleanup`, `final`, `packet`, `receipt`), present only for records actually written.
 - `authority`, `nextAction`: what the result does not authorize, and the next step it supports.
 - `stages`: the raw output of each stage, for diagnosis and for the details below.
@@ -62,7 +63,7 @@ For a diagnostic failure, record the stage/command, observed problem, relevant n
 
 Write the summary from the review result. If you discuss individual criterion or claim verdicts, read the persisted receipt's `judgment.obligationVerdicts` at `artifacts.receipt`; their indices are zero-based positions in the packet's criteria and claims. Never re-derive a route, a lifecycle state or a verification state. If the lifecycle is `incomplete` or `unverified`, say so first.
 
-- **Route or stop:** `route` and `routeReason`, or `status` with `problem` and `detail` when there was no review.
+- **Route or stop:** always report `status`; include `problem`, `detail` and `failedStage` for a failure or stop, plus `route` and `routeReason` when set. Never replace a terminal failure with a route alone.
 - **Claim tested:** the mission and criteria from your input, and the worker claims.
 - **Findings, blocker or refusal:** `findings` or the verified `review.blocker`; for `invalid-judgment`, the refused rules from `review.judgmentValidation`, marked as verified or as recorded only.
 - **Checks:** each declared check and its outcome from `checks`, including failures and timeouts.
@@ -71,6 +72,7 @@ Write the summary from the review result. If you discuss individual criterion or
 - **Invocation:** `invocation.state`.
 - **Verification and receipt:** `verification.state` and the receipt path.
 - **Cleanup:** whether the disposable repository was removed, or why cleanup refused.
+- **Persistence:** any failed record writes and whether the final report was persisted. Report missing records without inventing paths or assuming no critic ran.
 - **Authority:** the route is review information and grants no authority to repair, re-review, merge or deploy.
 - **Source:** "TORTURE reviewed a disposable copy; this report did not re-check the source." If you compared source state, report that observation instead, distinguishing packet evidence from a later caller observation. Disposable preparation does not prevent declared checks from writing elsewhere on the machine; it is not an OS sandbox. Never claim that source writes are impossible, or that receipt verification establishes the current source state.
 

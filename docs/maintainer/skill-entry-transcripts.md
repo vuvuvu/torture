@@ -7,6 +7,12 @@ No live critic was invoked. The clear and two-runtime cases stop before scope
 acceptance; they do not establish live invocation or served-model identity.
 The diagnostic command path uses the real installed candidate CLI.
 
+These runs predate the final PR #33 scope decision. The `two-model` and
+`named-models` cases preserve historical observations, not supported current
+workflows. The current skill stops a multi-review request before preparation
+and asks whether the human wants a single review. No fresh agent run of that
+clarification is claimed here.
+
 Paths are normalized: `<workspace>` is that case's isolated fixture directory,
 `<system-temp>` is the tool-owned OS temporary parent, and `<checkout>` is the
 TORTURE checkout. User responses are quoted as recorded, including their limitations.

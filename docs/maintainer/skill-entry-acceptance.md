@@ -36,6 +36,11 @@ change to those boundaries would require a separate decision.
 
 ## Method and pass criteria
 
+This section records the original fixture runs. The final scope and its
+validation are recorded in [the final acceptance section](#final-pr-33-scope).
+In particular, the original two-reviewer observations are historical and
+do not establish a supported current workflow.
+
 The [controlled transcripts](skill-entry-transcripts.md) preserve the tested
 requests, agent responses, relevant instrumented calls and source fingerprints.
 The diagnostic case also includes structured run, handoff and cleanup results,
@@ -245,3 +250,60 @@ not newly generated TORTURE receipts. This moves retention outside temporary
 storage; it does not establish an off-host backup or public evidence archive.
 No live critic was invoked for this follow-up, and the existing receipts do
 not review these subsequent test/documentation changes.
+
+## Final PR #33 scope
+
+The final scope is one reviewer and one evidence packet per cycle, with no
+multi-critic architecture or new state-machine framework. A clear request
+authorizes one review within its stated reviewer and cost limits. The caller
+inspects and accepts the actual scope under that authority. It asks only for
+missing decisions, never repeated approval of the same review. Bare entry
+and a diagnostic menu selection still grant no live-call authority by
+themselves. Ambiguous intent must be resolved before preparation.
+
+Multi-review coordination is explicitly unsupported. For a request involving
+several reviewers, the skill asks whether the human wants one named review
+and stops before preparing multiple inputs or subjects. The original
+two-model and named-model transcripts above remain historical records.
+
+The results reference now distinguishes terminal command status from verified
+review evidence, including a route retained across later record-write or
+cleanup failures. Missing output does not establish `not-invoked`; a `LOOP`
+route does not authorize automatic replay. No new lifecycle states or
+production behavior are introduced.
+
+| Final criterion | Evidence and verification boundary |
+| --- | --- |
+| Clear request follows normal review | Existing clear-request fixture through scope gate; current entry instructions reuse explicit review authority without another menu or approval prompt. |
+| Bare invocation offers three choices | Existing bounded discovery fixtures; the three-choice entry path is unchanged. |
+| Ambiguous request does not become authority | Existing vague-request fixture; candidate-intent clarification and truthful provenance remain required. |
+| One reviewer and one packet per cycle | Existing one-invocation assertions, extended to count one kernel cycle and one retained packet for each route. |
+| Scope and critic authority are distinct | Current entry and scope instructions explicitly distinguish the caller's token inspection from human authorization, with clarification only for a missing decision. This is an instruction audit, not a fresh agent behavior measurement. |
+| Multi-review coordination is unsupported | Current main skill and intent reference explicitly stop multi-review requests before preparation; old multi-review transcripts are superseded as acceptance evidence. No fresh agent behavior measurement is claimed. |
+| Reports follow actual lifecycle | Existing route, early-stop, tampering, invocation and cancellation tests; extended late-write assertions and a cleanup-exception regression keep terminal failure separate from verified evidence. |
+| Version-drift correction remains intact | Installed-package checks still compare package/skill/CLI versions and reject deliberately hardcoded doctor/review fixtures. Templates still use the loaded `skillVersion`. |
+
+Final local validation passed on Node 26.0.0:
+
+- `npm run check`, including 34 high-level review tests, 27 kernel cycles,
+  26 stub invocations, zero live critics, and the installed-package scenario.
+- The existing installed-package drift fixtures still deliberately replace
+  `<skillVersion>` with the package version in doctor, review and wrapped
+  commands and assert rejection. Package/skill/CLI equality and stale-version
+  mismatch checks remain intact.
+- A retained npm tarball contains all four corrected skill instruction files
+  byte for byte and excludes local validation records and proposal files.
+- `node scripts/installed-package-check.ts --tarball <retained.tgz>` passed
+  against that exact tarball, including offline installation and drift
+  rejection. Its SHA-256 is
+  `40fe759e9c1d42b881bd69a031a12fa17d89933dc9f54940558093941b44d80d`.
+- Relative Markdown links/anchors and `git diff --check` passed.
+
+The generic skill validator could not start because its Python environment
+lacks PyYAML. Its failure is retained locally; no dependency was added to the
+project. The earlier documented incompatibility with the project-specific
+`skillVersion` key also remains. Repository-specific installed-package
+validation passed instead. No fresh agent evaluation or paid reviewer was
+invoked; the fixture observations and historical live receipts do not attest
+this later revision. No kernel, CLI, schema, dependency or version change was
+made.

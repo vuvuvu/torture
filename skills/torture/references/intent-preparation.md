@@ -21,9 +21,11 @@ Use this when the request is short or vague, before writing semantic input or ca
 
 For example, "check the retry fix" plus a diff changing retry counts supports a proposed review of the retry behavior. It does not establish whether the human wanted retries for 503 only or all server errors. Ask which behavior is required if available context does not settle that difference. Do not invent "the worker implemented 503-only retries" from reading the diff.
 
-### Keep review intent separate from coordination
+### One reviewer per request
 
-For "review PR #32 with models A and B", each critic's mission concerns PR #32's implementation and requirements. Checking that both requested invocations happened is the coordinator's responsibility, outside either packet. Do not make one critic prove the surrounding two-model workflow happened from a packet that cannot contain that evidence. Preserve the full request as `callerRequest`, declare the per-review mission as `worker-reformulation` when it reformulates the request, and account for each requested invocation separately. A bare model name does not establish that the installed interface can select it. Report supported selection controls, requested configuration and observed invocation separately; wrappers or configuration alone do not attest the served model. If the required configuration is unavailable, report the gap instead of substituting a model.
+For "review PR #32 with models A and B", explain that multi-review coordination is unsupported by this skill and ask whether the human wants a single review with A or B. Stop before subject preparation, writing semantic input or invoking either reviewer. Do not silently narrow the request or add coordination requirements to a critic's mission. Once the human chooses one review, preserve their request and clarification as caller context and build intent for that candidate's implementation and requirements.
+
+A named model does not establish that the installed interface can select it. Check the installed help for supported controls; report requested configuration and observed invocation separately. Wrappers or configuration alone do not attest the served model. If the required configuration is unavailable, report the gap instead of substituting a model or starting another review.
 
 ## Select the subject
 

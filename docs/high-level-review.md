@@ -25,6 +25,13 @@ the immediate environment and offers three choices before any preparation,
 declared check or critic call. This adds no CLI menu or automatic reviewer
 selection; the two command paths below remain unchanged.
 
+A clear request authorizes one review within its reviewer and cost limits.
+The agent inspects and accepts the actual scope under that request, asking
+only for unresolved decisions rather than repeated approval. The skill
+supports one reviewer and one packet per cycle. Multi-review coordination,
+including model comparisons and result reconciliation, is unsupported; a
+request for several reviewers needs a decision to run one review instead.
+
 **A human at a terminal** answers prompts and accepts the scope in one
 invocation:
 
@@ -148,6 +155,10 @@ commit appears in the result and receipt either way.
 
 The token detects change. It is not an identity, a signature or a grant of
 authority.
+
+For an agent, accepting this token records its inspection of the scope.
+It does not replace critic authorization or require another human prompt
+when the actual scope still satisfies the existing authorized request.
 
 TORTURE never narrows a scope for you. To review less, change your
 selection or the source state, and revise your own input truthfully:
