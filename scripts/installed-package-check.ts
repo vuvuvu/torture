@@ -43,6 +43,23 @@ function runCommand(command: string, args: string[], options: { cwd: string; env
   return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
 }
 
+// Only literal doctor/review command templates in shipped Markdown. Versioned
+// prose, schema examples and compatibility tests elsewhere are not instructions.
+function assertSkillVersionCommands(text: string, label: string): number {
+  let count = 0;
+  const commands = text.replace(/\\\r?\n[ \t]*/g, " ").matchAll(/\btorture[ \t]+(?:doctor|review)\b[^`\r\n]*/g);
+  for (const [command] of commands) {
+    if (!command.includes("--expect-version")) continue;
+    const values = [...command.matchAll(/--expect-version(?:[ \t]+|=)(\S+)/g)];
+    assert.ok(values.length > 0, `${label}: --expect-version needs <skillVersion>`);
+    for (const value of values) {
+      assert.equal(value[1], "<skillVersion>", `${label}: operational --expect-version must use <skillVersion>, not a version literal or another source`);
+      count += 1;
+    }
+  }
+  return count;
+}
+
 function suppliedTarball(args: string[]): string | undefined {
   if (args.length === 0) return undefined;
   assert.equal(args.length, 2, "usage: installed-package-check.ts [--tarball /absolute/or/relative/package.tgz]");
@@ -138,7 +155,8 @@ try {
   // ../schemas), and the public metadata files. package/package.json is
   // always included by npm; README.md and LICENSE are asserted so a future
   // files-array regression cannot silently drop them.
-  for (const required of ["dist/cli.js", "prompts/critic.md", "schemas/judgment.schema.json", "skills/torture/SKILL.md", "skills/torture/scripts/prepare-review.mjs", "skills/torture/references/intent-preparation.md", "skills/torture/references/results-and-follow-up.md", "package.json", "README.md", "LICENSE"]) {
+  const environmentReference = "skills/torture/references/environment-and-diagnostics.md";
+  for (const required of ["dist/cli.js", "prompts/critic.md", "schemas/judgment.schema.json", "skills/torture/SKILL.md", "skills/torture/scripts/prepare-review.mjs", "skills/torture/references/intent-preparation.md", "skills/torture/references/results-and-follow-up.md", environmentReference, "package.json", "README.md", "LICENSE"]) {
     assert.ok(entries.includes(required), `tarball must include ${required}`);
   }
 
@@ -170,6 +188,11 @@ try {
   const installedBin = path.join(consumerDir, "node_modules", ".bin", "torture");
   const installedPackage = path.join(consumerDir, "node_modules", "torture");
   assert.ok(existsSync(installedBin), "installed consumer must expose the torture bin");
+  assert.deepEqual(
+    readFileSync(path.join(installedPackage, environmentReference)),
+    readFileSync(path.join(root, environmentReference)),
+    "installed environment and diagnostics reference must preserve the candidate bytes"
+  );
 
   // 4. The installed bin executes outside the checkout. This proves the
   // emitted JavaScript loads (rewritten imports) and the shebang wiring
@@ -184,6 +207,30 @@ try {
   const skillText = readFileSync(path.join(installedPackage, "skills", "torture", "SKILL.md"), "utf8");
   const skillVersion = /^skillVersion:\s*["']?([^"'\s]+)["']?\s*$/m.exec(skillText)?.[1];
   assert.equal(skillVersion, expectedVersion, "installed skillVersion must match package version");
+  assert.ok(skillVersion, "installed skill must declare its expected version");
+
+  const installedSkillDir = path.join(installedPackage, "skills", "torture");
+  for (const relative of readdirSync(installedSkillDir, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".md"))) {
+    const text = readFileSync(path.join(installedSkillDir, relative), "utf8");
+    assertSkillVersionCommands(text, relative);
+  }
+  assert.ok(assertSkillVersionCommands(readFileSync(path.join(installedPackage, environmentReference), "utf8"), environmentReference) > 0,
+    "the diagnostics reference must include its skill-version readiness command");
+
+  // Exercise the same assertion on temporary instructions, including the
+  // inline reference form that previously escaped the main-skill checks.
+  const versionFixture = path.join(work, "version-command-fixture.md");
+  for (const command of [
+    "torture doctor --expect-version <skillVersion>",
+    "torture review --current --reviewer <name> --input <file> --expect-version <skillVersion> --json",
+    "torture doctor \\\n      --expect-version <skillVersion>"
+  ]) {
+    const text = `Historical release: 0.1.3. Compatibility schema: {"intentVersion":"2"}.\nRun \`${command}\` after substitution.\n`;
+    writeFileSync(versionFixture, text);
+    assert.equal(assertSkillVersionCommands(readFileSync(versionFixture, "utf8"), "valid fixture"), 1);
+    writeFileSync(versionFixture, text.replace("<skillVersion>", expectedVersion));
+    assert.throws(() => assertSkillVersionCommands(readFileSync(versionFixture, "utf8"), "drift fixture"), /operational --expect-version must use <skillVersion>/);
+  }
   const version = runCommand(installedBin, ["--version"], { cwd: consumerDir });
   assert.equal(version.status, 0, `installed --version failed: ${version.stderr}`);
   assert.equal(version.stdout.trim(), expectedVersion, "installed --version must print the package version");
@@ -551,14 +598,14 @@ try {
   // 17. No reviewer ran anywhere in the installed lifecycle.
   assert.equal(existsSync(criticMarker), false, "the installed lifecycle invoked no reviewer");
 
-  // 18. The normal high-level skill forwards its own expected version to
-  // readiness. The existing low-level doctor remains independently usable.
+  // 18. Resolve templates from the loaded skill metadata, never from the CLI
+  // being checked. The low-level doctor remains independently usable.
   const skillReviewVersion = /^\s*torture review --current\b[^\n]*--expect-version\s+(\S+)/m.exec(skillText)?.[1];
-  assert.equal(skillReviewVersion, expectedVersion, "the skill's review --expect-version literal must match the package version");
+  assert.equal(skillReviewVersion, "<skillVersion>", "the skill's review command must reference its loaded metadata");
   const skillDoctorVersion = /^\s*torture doctor --expect-version\s+(\S+)/m.exec(skillText)?.[1];
-  assert.equal(skillDoctorVersion, expectedVersion, "the skill's reviewer-discovery doctor literal must also match the package version");
+  assert.equal(skillDoctorVersion, "<skillVersion>", "the skill's reviewer-discovery command must reference its loaded metadata");
   const doctorEnv = { ...process.env, TORTURE_HOME: lifecycleHome, PATH: reviewerFree };
-  const readiness = runCommand(installedBin, ["doctor", "--expect-version", skillDoctorVersion], { cwd: consumerDir, env: doctorEnv });
+  const readiness = runCommand(installedBin, ["doctor", "--expect-version", skillVersion], { cwd: consumerDir, env: doctorEnv });
   assert.equal(readiness.status, 21, `installed doctor on a reviewer-free PATH is not ready: ${readiness.stdout}${readiness.stderr}`);
   const readinessResult = json(readiness, "installed doctor");
   assert.equal(readinessResult.tortureVersion, expectedVersion);
@@ -673,4 +720,4 @@ try {
   rmSync(work, { recursive: true, force: true });
 }
 
-console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, prepare-only asset resolution, default artifact root, prepare-subject via bin, packaged and copied-out skill script, handoff via bin, cleanup-subject via bin, critic-free installed lifecycle: prepare-only, pre-critic BLOCKED, verify, handoff, cleanup; installed doctor and the skill's Step 0 version literal; --prefix install under a parent package.json; repeated skill copy upgrades an old copy in place)");
+console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, prepare-only asset resolution, default artifact root, prepare-subject via bin, packaged and copied-out skill script, handoff via bin, cleanup-subject via bin, critic-free installed lifecycle: prepare-only, pre-critic BLOCKED, verify, handoff, cleanup; installed doctor and metadata-based skill version templates with drift rejection; --prefix install under a parent package.json; repeated skill copy upgrades an old copy in place)");
