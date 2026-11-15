@@ -27,10 +27,13 @@ selection; the two command paths below remain unchanged.
 
 A clear request authorizes one review within its reviewer and cost limits.
 The agent inspects and accepts the actual scope under that request, asking
-only for unresolved decisions rather than repeated approval. The skill
-supports one reviewer and one packet per cycle. Multi-review coordination,
-including model comparisons and result reconciliation, is unsupported; a
-request for several reviewers needs a decision to run one review instead.
+only for unresolved decisions rather than repeated approval. A cycle has
+one reviewer, one packet and at most one critic invocation. A request for
+several reviews is valid but needs separate cycles; the skill asks which to
+run first and does not orchestrate the rest, run critics in parallel or
+reconcile results. After a bare invocation, choosing a review and answering
+its questions authorizes preparation and scope inspection; the critic call
+still needs the human to ask for that review to run.
 
 **A human at a terminal** answers prompts and accepts the scope in one
 invocation:

@@ -21,9 +21,11 @@ Use this when the request is short or vague, before writing semantic input or ca
 
 For example, "check the retry fix" plus a diff changing retry counts supports a proposed review of the retry behavior. It does not establish whether the human wanted retries for 503 only or all server errors. Ask which behavior is required if available context does not settle that difference. Do not invent "the worker implemented 503-only retries" from reading the diff.
 
-### One reviewer per request
+### Several reviews in one request
 
-For "review PR #32 with models A and B", explain that multi-review coordination is unsupported by this skill and ask whether the human wants a single review with A or B. Stop before subject preparation, writing semantic input or invoking either reviewer. Do not silently narrow the request or add coordination requirements to a critic's mission. Once the human chooses one review, preserve their request and clarification as caller context and build intent for that candidate's implementation and requirements.
+For "review PR #32 with models A and B", the request is valid, but it needs two separate cycles, each with its own input, scope acceptance and single critic invocation. This skill does not coordinate them: no parallel critics, no automatic second run, and no reconciliation of results. Explain that, and ask which review to run first. Stop before subject preparation, writing semantic input or invoking either reviewer until the human answers. Do not silently pick a reviewer, narrow the request or add coordination requirements to a critic's mission.
+
+Once the human names the first review, that is a clear request for it; preserve their request and clarification as caller context and build intent for that candidate's implementation and requirements. After reporting it, do not start the next review on your own: ask whether to run it. Comparing the results is the human's task or a separate request, not part of either cycle.
 
 A named model does not establish that the installed interface can select it. Check the installed help for supported controls; report requested configuration and observed invocation separately. Wrappers or configuration alone do not attest the served model. If the required configuration is unavailable, report the gap instead of substituting a model or starting another review.
 

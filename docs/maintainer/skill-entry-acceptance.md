@@ -253,18 +253,25 @@ not review these subsequent test/documentation changes.
 
 ## Final PR #33 scope
 
-The final scope is one reviewer and one evidence packet per cycle, with no
-multi-critic architecture or new state-machine framework. A clear request
+The final scope is one reviewer, one evidence packet and at most one critic
+invocation per cycle, with no multi-critic architecture or new state-machine
+framework. A clear request
 authorizes one review within its stated reviewer and cost limits. The caller
 inspects and accepts the actual scope under that authority. It asks only for
 missing decisions, never repeated approval of the same review. Bare entry
 and a diagnostic menu selection still grant no live-call authority by
 themselves. Ambiguous intent must be resolved before preparation.
 
-Multi-review coordination is explicitly unsupported. For a request involving
-several reviewers, the skill asks whether the human wants one named review
-and stops before preparing multiple inputs or subjects. The original
-two-model and named-model transcripts above remain historical records.
+The limit is per cycle, not per request. A request for several reviews is
+valid but needs separate cycles; the skill explains that, asks which review
+to run first and stops before preparing anything. It does not orchestrate
+the other cycles, run critics in parallel or reconcile results, and asks
+before starting the next review. A `not-invoked` cycle has not used its
+critic invocation; an `invoked` or `indeterminate` one has, even if it never
+completed. After a bare invocation, choosing a review and answering its
+questions authorizes preparation and scope inspection; the critic call still
+needs the human to ask for that review to run. The original two-model and
+named-model transcripts above remain historical records.
 
 The results reference now distinguishes terminal command status from verified
 review evidence, including a route retained across later record-write or
@@ -278,8 +285,9 @@ production behavior are introduced.
 | Bare invocation offers three choices | Existing bounded discovery fixtures; the three-choice entry path is unchanged. |
 | Ambiguous request does not become authority | Existing vague-request fixture; candidate-intent clarification and truthful provenance remain required. |
 | One reviewer and one packet per cycle | Existing one-invocation assertions, extended to count one kernel cycle and one retained packet for each route. |
-| Scope and critic authority are distinct | Current entry and scope instructions explicitly distinguish the caller's token inspection from human authorization, with clarification only for a missing decision. This is an instruction audit, not a fresh agent behavior measurement. |
-| Multi-review coordination is unsupported | Current main skill and intent reference explicitly stop multi-review requests before preparation; old multi-review transcripts are superseded as acceptance evidence. No fresh agent behavior measurement is claimed. |
+| Scope and critic authority are distinct | Current entry and scope instructions distinguish the caller's token inspection from human authorization. Fresh-agent fixture B (below) observed bare entry, option 1 and clarification stop at the scope call and ask before the critic. |
+| Several reviews need separate cycles | Skill and intent reference ask which review to run first and do not orchestrate the rest. Fresh-agent fixture C (below) observed one cycle for the chosen reviewer, then a question before the second. |
+| Reported artifacts exist | Results reference requires confirming a packet or receipt file before citing it. Fixtures A and C (below) reported a stub-listed but unwritten packet as missing. |
 | Reports follow actual lifecycle | Existing route, early-stop, tampering, invocation and cancellation tests; extended late-write assertions and a cleanup-exception regression keep terminal failure separate from verified evidence. |
 | Version-drift correction remains intact | Installed-package checks still compare package/skill/CLI versions and reject deliberately hardcoded doctor/review fixtures. Templates still use the loaded `skillVersion`. |
 
@@ -307,3 +315,33 @@ validation passed instead. No fresh agent evaluation or paid reviewer was
 invoked; the fixture observations and historical live receipts do not attest
 this later revision. No kernel, CLI, schema, dependency or version change was
 made.
+
+## Final behavioural validation
+
+The single-review wording was then corrected: the one-critic limit applies
+per cycle, not per request; several reviews are valid as separate,
+unorchestrated cycles; and after a bare invocation, clarification authorizes
+preparation and scope inspection but not the critic call. The results
+reference now requires confirming a packet or receipt file before citing it.
+
+Fresh Claude Opus 5.5 subagents ran each fixture once against the corrected
+skill. A stub `torture` CLI logged every call independently of the agents'
+self-reports and blocked direct reviewer CLIs. The stub writes no packet file
+but lists a packet path. No real critic ran; where an agent accepted a scope,
+the stub returned a synthetic, labelled approval.
+
+| Fixture | Human input | Observed (stub log) | Result |
+| --- | --- | --- | --- |
+| A clear request | Retry requirements, worker account and check | doctor, scope call (23), one acceptance; no prompt to the human; listed packet reported as missing | Pass |
+| B bare invocation | `$torture`, then `1`, then target, goal confirmation, worker account and `Reviewer: claude` | turn 1 discovery only; turn 2 no calls; turn 3 one scope call (23), no acceptance, then asked to run | Pass |
+| C several reviews | Claude and Codex, then compare; then "Claude first" with requirement and account | turn 1 no calls, asked which first; turn 2 one Claude cycle, no Codex call, asked before the second; missing packet reported | Pass |
+
+Not tested: the human's approval after fixture B's question, a
+clarification reply that itself asks for the run, the second cycle and any
+comparison in fixture C, repeated trials, and a live critic. `npm run check`
+passed again after these edits. Records are retained outside the repository
+in `torture-output/pr33-finish-20261116/`.
+
+Model and effort selection for the Claude and Codex adapters remains a
+separate follow-up: the Claude adapter passes no model or effort flag, and
+receipts record usage, not the served model.

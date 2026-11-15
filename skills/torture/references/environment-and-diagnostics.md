@@ -24,6 +24,10 @@ Summarize location/repository, observed work, CLI/skill alignment, reviewer capa
 
 There is no fourth choice or additional reviewer menu before the user responds. Do not prepare a repository, write semantic input, run declared checks, mutate the source or invoke a critic before that response. Choosing 1 resumes candidate-intent preparation and the normal review gates; choosing 3 collects the request. Choosing 2 follows the bounded diagnostic below. A clear subsequent request follows the normal path without repeating the menu.
 
+### After choice 1
+
+Choosing 1, and then answering clarification questions about target, goal, worker account or reviewer, authorizes preparing that review: writing semantic input and running the scope call (exit 23), which runs no check and no critic. It does not authorize the critic call, because the human has not yet asked for a review to run; they picked your guess. After inspecting the scope, show the target, scope, reviewer and the single live call, and ask the human to run it. That is the review's first authorization, not a repeated approval. If the human's own reply already asks for the review to run, for example "yes, review the whole feature with claude", treat it as a clear request and accept the scope without another prompt.
+
 ## After the diagnostic choice
 
 Selecting option 2 authorizes local synthetic diagnostics, not a live review, installation, credential changes, production checks, artifact export or a different cleanup policy. Explain the stages that can run with the interfaces actually available. Reuse an already observed doctor result if nothing relevant changed. A readiness failure may prevent the high-level review while reviewer-free preparation remains testable. A CLI/skill mismatch blocks version-dependent lifecycle commands until alignment is resolved; report it rather than silently using another build.
