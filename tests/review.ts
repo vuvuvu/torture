@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createFsArtifactStore } from "../src/adapters/fs-artifact-store.ts";
+import { createGitSnapshotReader } from "../src/adapters/git-snapshot-reader.ts";
 import { ROUTE_EXIT_CODES } from "../src/core/derive-route.ts";
 import type { CriticJudgment, JudgmentStatus, ReviewPacket, ReviewReceipt } from "../src/core/types.ts";
 import { validateIntent } from "../src/core/validate-intent.ts";
@@ -412,6 +413,9 @@ try {
       { label: "reviewer not admitted", derived: false, cause: "no-admitted-reviewer", cycle: (options) => { cycles += 1; return runCycle({ ...options, resolveRuntime: () => ({ ok: false, problem: "no-admitted-reviewer", probes: [] }) }); } },
       { label: "supporting file missing", derived: false, cause: "supporting-content", overrides: { input: { ...input, supportingFiles: [{ path: "missing-evidence.txt" }] } }, cycle: cycle() },
       { label: "packet over budget", derived: false, cause: "packet-over-budget", overrides: { maxPacketBytes: 10 }, cycle: cycle() },
+      // A stop after the packet was persisted and before the critic: the
+      // packet exists, no route does (INV-3).
+      { label: "review repository changed during evidence capture", derived: false, cause: "evidence-time-source-mutation", cycle: (options) => { const real = createGitSnapshotReader(); return stubbed(options, runtime(), { snapshotReader: { ...real, readEvidence: (request) => { const evidence = real.readEvidence(request); writeFileSync(path.join(repoOf(options), "stray.txt"), "dirty\n"); return evidence; } } }); } },
       { label: "reviewer exits nonzero", derived: true, route: "BLOCKED", cause: "reviewer-nonzero-exit", cycle: cycle("APPROVED", "failed") },
       { label: "judgment breaks an admission rule", derived: true, route: "BLOCKED", cause: "invalid-judgment", overrides: { input: { ...input, checks: [{ command: "exit 7" }] } }, cycle: cycle() },
       { label: "repository changed during the critic call", derived: true, route: "BLOCKED", cause: "critic-time-source-mutation", cycle: (options) => stubbed(options, runtime("APPROVED", undefined, () => writeFileSync(path.join(repoOf(options), "stray.txt"), "dirty\n"))) },

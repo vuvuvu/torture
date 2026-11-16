@@ -163,11 +163,22 @@ completion.
 ### GOV-06: caller-prepared workspace, bounded Git observation
 
 The caller supplies a Git-backed review workspace that is clean and checked
-out at the declared candidate. TORTURE observes it before evidence collection
-and after the critic boundary. It never cleans, checks out, repairs, commits,
-or deletes the workspace. Packets and receipts stay outside the reviewed
-repository. The observation covers Git-visible cleanliness and candidate
-identity at two points only.
+out at the declared candidate. TORTURE observes it before evidence collection,
+again after evidence capture on a live review, and after the critic boundary.
+A change found at the second observation happened while declared checks ran
+or the packet was persisted: the run stops before the critic as the
+operational failure `evidence-time-source-mutation`, with no route and no
+receipt. A change found at the third is recorded as the route reason
+`critic-time-source-mutation`. Both names bound a time window and attribute
+no actor. It never cleans, checks out, repairs, commits, or deletes the
+workspace. Packets and receipts stay outside the reviewed repository. The
+observation covers Git-visible cleanliness and candidate identity at those
+points only.
+
+Receipts written by kernels up to 0.2.0-rc.12 used two observations, so a
+`critic-time-source-mutation` they record covers the wider window from entry
+to exit, declared checks included. They verify unchanged; `kernelVersion` in
+the receipt tells the two apart.
 
 Normal skill use prepares that review workspace as a temporary repository.
 The user's source workspace may be dirty; the skill may commit its reproduced
@@ -180,7 +191,7 @@ lifecycle into kernel responsibilities.
 Enforced by:
 
 - `src/run.ts` checks the range, entry state, artifact location, and persisted
-  packet, and performs the exit observation; and
+  packet, and performs the pre-critic and exit observations; and
 - `docs/trust-model.md` states the exact observation limit.
 
 Boundary: the checks are not continuous monitoring and do not cover ignored

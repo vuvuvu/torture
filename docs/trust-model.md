@@ -98,9 +98,9 @@ For the current review contract, the workspace must be:
 
 Run artifacts must be written outside the reviewed repository. Without `--out`, they go to the durable default root (`$TORTURE_HOME/runs`, else `~/.torture/runs`), which does not depend on the working directory.
 
-After the critic boundary, TORTURE observes the workspace again. A relevant source mutation or an unavailable required observation prevents an approval route.
+On a live review TORTURE observes the workspace again after evidence capture, before the critic is invoked, and once more after the critic boundary. A change found before the critic stops the run with no route (`evidence-time-source-mutation`); a change found after it, or an unavailable exit observation, prevents an approval route.
 
-These are entry/exit observations. They are not continuous filesystem monitoring.
+These are point observations. They are not continuous filesystem monitoring, and the names of the two windows say when a change was seen, not who made it: a process a declared check left running can still write during the critic window.
 
 ## Reviewer boundary
 

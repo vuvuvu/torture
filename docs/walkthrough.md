@@ -56,7 +56,9 @@ flowchart TD
     PA -- "ok" --> WP["Create-only packet.json,<br/>re-read and re-validated from disk"]
     WP --> PO2{"--prepare-only?"}
     PO2 -- "yes" --> EXIT0["exit 0 — no kernel critic call"]
-    PO2 -- "no" --> FC["One fresh critic from a<br/>scratch directory,<br/>using the preflight reviewer,<br/>prompt and schema"]
+    PO2 -- "no" --> PC{"Workspace changed or<br/>unobservable after<br/>evidence capture?"}
+    PC -- "yes" --> B1
+    PC -- "no" --> FC["One fresh critic from a<br/>scratch directory,<br/>using the preflight reviewer,<br/>prompt and schema"]
     FC --> DV["Deterministic validation:<br/>shape, hash binding,<br/>logical contradictions"]
     DV --> MC{"Workspace changed or<br/>unobservable during<br/>the critic call?"}
     MC -- "changed" --> BR3["BLOCKED receipt<br/>critic-time-source-mutation"]
@@ -584,9 +586,13 @@ candidate. A dirty workspace (`workspace-not-clean`), a mismatched `HEAD`
 (`workspace-candidate-mismatch`), or an observation that cannot complete
 (`workspace-observation-unavailable`) refuses the run before any packet
 exists, as an operational failure: `route: null`, exit 21, live and
-`--prepare-only` alike. After the
-critic returns, the same observation is taken again: a dirty tree or a
-changed `HEAD` is a Git-visible change and forces `BLOCKED` with
+`--prepare-only` alike. On a live review the same observation is taken
+again once the packet is persisted, before the critic is invoked: a dirty
+tree or a changed `HEAD` there happened during evidence capture (a declared
+check wrote into the review repository, for example) and stops the run as
+the operational failure `evidence-time-source-mutation`, with no critic
+call and no receipt. After the critic returns, the observation is taken a
+third time: a change since the pre-critic observation forces `BLOCKED` with
 `critic-time-source-mutation`; an unavailable exit observation forces
 `BLOCKED` with `workspace-observation-unavailable` and cannot be masked by
 a reviewer failure or a valid approval (receipt schema 1.3).
@@ -601,7 +607,9 @@ contract the harness asked for; this check is a measurement the harness
 took — and refusing to guess when the measurement is unavailable (rather
 than treating it as "no mutation") keeps the receipt honest about what was
 actually observed. The claim is deliberately bounded to Git-visible
-cleanliness at two points: no continuous monitoring, no actor attribution,
+cleanliness at three points: no continuous monitoring, no actor attribution
+(the reason names the window in which a change was seen, and receipts from
+kernels up to 0.2.0-rc.12 record it for the wider entry-to-exit window),
 no ignored-file coverage, and no detection of transient changes restored
 between the observations. The kernel never creates, resets, cleans,
 commits, repairs, deletes, or transfers the workspace — an unprepared or
@@ -703,6 +711,8 @@ boundary, each named in `problem`:
 | `workspace-not-clean` | entry gate in `src/run.ts` | the review workspace carries Git-visible changes — refused before evidence, packet, or spend |
 | `workspace-candidate-mismatch` | entry gate in `src/run.ts` | workspace `HEAD` is not the declared candidate |
 | `workspace-observation-unavailable` | entry observation in `src/run.ts` | the workspace could not be observed |
+| `evidence-time-source-mutation` | pre-critic observation in `src/run.ts` | the review workspace changed while declared checks ran or the packet was persisted; the packet exists, no critic was invoked |
+| `workspace-observation-unavailable` | pre-critic observation in `src/run.ts` | the workspace could not be observed after evidence capture |
 | `artifact-dir-inside-review-workspace` | preflight artifact-base check and run-dir containment check in `src/run.ts` | the artifact directory lies inside the review repository (Git-ignored ones included) |
 | `no-admitted-reviewer` | preflight reviewer resolution | the selected runtime did not pass its probe; no kernel critic was invoked |
 | `schema-unavailable` | preflight contract guards | judgment schema missing, empty, or unparseable |
@@ -714,7 +724,7 @@ The `BLOCKED` family proper, each a `routeReason` recorded in a receipt:
 | --- | --- | --- |
 | `workspace-observation-unavailable` | exit observation in `src/run.ts` | the workspace could not be observed after the critic boundary; this blocks approval and outranks reviewer failure |
 | `invalid-judgment` | deterministic validation | the critic answered, but the answer failed validation |
-| `critic-time-source-mutation` | exit observation | the workspace changed during the review window (dirty tree or changed `HEAD`) |
+| `critic-time-source-mutation` | exit observation | the workspace changed across the critic boundary, since the pre-critic observation (dirty tree or changed `HEAD`) |
 | `reviewer-nonzero-exit` | reviewer execution | the process returned a nonzero status |
 | `reviewer-signalled` | reviewer execution | a signal ended the process |
 | `reviewer-timed-out` | reviewer execution | the bounded invocation timed out |

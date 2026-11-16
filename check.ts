@@ -1103,13 +1103,13 @@ function wrapReader(reader: SnapshotReaderPort, observeWorkspace: SnapshotReader
   };
 }
 
-// A reader whose second observation (the exit observation, after the entry
-// gate has consumed the first) cannot complete.
+// A reader whose third observation (the exit observation, after the entry
+// gate and the pre-critic observation) cannot complete.
 function createUnavailableExitReader(reader: SnapshotReaderPort): SnapshotReaderPort {
   let observations = 0;
   return wrapReader(reader, (repo) => {
     observations += 1;
-    return observations >= 2
+    return observations >= 3
       ? { kind: "unavailable", reason: "repo-unavailable", detail: "simulated exit-observation failure" }
       : reader.observeWorkspace(repo);
   });
@@ -1496,6 +1496,76 @@ function runReviewCycleScenario(): void {
     assert.equal(mutated.routeReason, "critic-time-source-mutation");
     assert.equal(mutated.receipt?.mutationCheck.changed, true);
     rmSync(path.join(repo.dir, "critic-dirt.txt"), { force: true });
+
+    // INV-3: a reason that names a stage rests on observations around that
+    // stage only. A declared check that writes into the review repository
+    // changes it during evidence capture, before any critic exists, so the
+    // outcome must not name the critic, must not spend the critic call, and
+    // must not leave a receipt recording a critic-time change. The case above
+    // is the other half: a change across the critic boundary keeps its reason.
+    // Reference: docs/governance.md GOV-06; audit finding C-02.
+    {
+      const strayPath = path.join(repo.dir, "stray-from-check.txt");
+      let checkTimeInvocations = 0;
+      const checkDirtied = runCycle({
+        reviewerName: "stub",
+        intent: { ...intent, checks: [{ command: `touch "${strayPath}"` }] },
+        snapshotReader: reader,
+        artifactStore: store,
+        resolveRuntime: resolveStub(createStubRuntime(() => { checkTimeInvocations += 1; })),
+        now: () => "2026-08-31T00:04:30.000Z"
+      });
+      assert.equal(existsSync(strayPath), true, "INV-3: the declared check did write into the review repository");
+      assert.equal(checkDirtied.route, null, "INV-3: a check-time change derives no route");
+      assert.equal(checkDirtied.problem, "evidence-time-source-mutation");
+      assert.equal(checkDirtied.reviewerInvocation, "not-invoked", "INV-3: the critic call is not spent");
+      assert.equal(checkTimeInvocations, 0, "INV-3: the critic was never invoked");
+      assert.equal(checkDirtied.receipt, undefined, "INV-3: no receipt records a check-time change");
+      assert.equal(checkDirtied.receiptPath, undefined);
+      assert.equal(checkDirtied.exitCode, 21);
+      assert.ok(checkDirtied.packetPath !== undefined && checkDirtied.prepared === true, "INV-3: the packet was persisted before the stop and is reported");
+      assert.equal(JSON.stringify(checkDirtied).includes("critic-time"), false, "INV-3: nothing in the outcome attributes the change to the critic window");
+      assert.match(String(checkDirtied.detail), /during evidence capture/);
+      assert.match(String(checkDirtied.detail), /stray-from-check\.txt/, "INV-3: the detail carries the observed status");
+      rmSync(strayPath, { force: true });
+
+      // The pre-critic observation failing closed: unobservable after
+      // evidence capture stops before the critic, again with no receipt.
+      let observations = 0;
+      let unobservableInvocations = 0;
+      const unobservable = runCycle({
+        reviewerName: "stub",
+        intent,
+        snapshotReader: wrapReader(reader, (dir) => {
+          observations += 1;
+          return observations === 2 ? { kind: "unavailable", reason: "repo-unavailable", detail: "simulated pre-critic observation failure" } : reader.observeWorkspace(dir);
+        }),
+        artifactStore: store,
+        resolveRuntime: resolveStub(createStubRuntime(() => { unobservableInvocations += 1; })),
+        now: () => "2026-08-31T00:04:40.000Z"
+      });
+      assert.equal(unobservable.route, null);
+      assert.equal(unobservable.problem, "workspace-observation-unavailable");
+      assert.match(String(unobservable.detail), /before the critic/);
+      assert.equal(unobservable.reviewerInvocation, "not-invoked");
+      assert.equal(unobservableInvocations, 0);
+      assert.equal(unobservable.receipt, undefined);
+      assert.equal(observations, 2, "INV-3: the run stopped at the pre-critic observation");
+
+      // A clean run makes exactly three observations: entry, pre-critic, exit.
+      let cleanObservations = 0;
+      const clean = runCycle({
+        reviewerName: "stub",
+        intent,
+        snapshotReader: wrapReader(reader, (dir) => { cleanObservations += 1; return reader.observeWorkspace(dir); }),
+        artifactStore: store,
+        resolveRuntime: resolveStub(createStubRuntime(approveWriter)),
+        now: () => "2026-08-31T00:04:50.000Z"
+      });
+      assert.equal(clean.route, "APPROVED", clean.problem);
+      assert.equal(cleanObservations, 3);
+      assert.deepEqual(clean.receipt?.mutationCheck, { checked: true, changed: false });
+    }
 
     // Exit observation: an observation that cannot complete after
     // the critic boundary blocks approval and cannot be masked by a valid

@@ -73,9 +73,9 @@ The causes a current kernel records, each as the receipt's `routeReason`:
 - an invalid or contradictory judgment (`invalid-judgment`), which includes an approval recorded against a failed or timed-out declared check;
 - the critic's own valid `BLOCKED` judgment (`valid-judgment`), for example for evidence it needed and did not have;
 - the exit workspace observation unavailable (`workspace-observation-unavailable`);
-- a source change observed between the entry and exit observations (`critic-time-source-mutation`).
+- a source change observed across the critic boundary, between the observation taken after evidence capture and the exit observation (`critic-time-source-mutation`). The name bounds a time window and attributes no actor. Receipts from kernels up to 0.2.0-rc.12 record it for the wider window from entry to exit, declared checks included.
 
-A stop before the critic boundary is not `BLOCKED` and not a route. An unadmitted reviewer, an unavailable prompt or schema, an invalid range, an unacceptable or unobservable review workspace at entry, and evidence or packet failures are operational failures: `route: null`, the stop named in `problem`, no receipt. See [calling-torture.md](calling-torture.md). Receipts from earlier kernels can record some of these as `BLOCKED`; they still verify.
+A stop before the critic boundary is not `BLOCKED` and not a route. An unadmitted reviewer, an unavailable prompt or schema, an invalid range, an unacceptable or unobservable review workspace at entry, a review workspace found changed or unobservable after evidence capture (`evidence-time-source-mutation`, for example a declared check that wrote into it), and evidence or packet failures are operational failures: `route: null`, the stop named in `problem`, no receipt. See [calling-torture.md](calling-torture.md). Receipts from earlier kernels can record some of these as `BLOCKED`; they still verify.
 
 A blocked result should be read through its `routeReason`, validation violations, reviewer execution record, and critic findings where present.
 

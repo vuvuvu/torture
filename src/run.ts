@@ -166,8 +166,8 @@ function persistReceipt(store: ArtifactStorePort, runDir: string, receipt: Revie
 // every stop before the critic boundary: unreadable or invalid intent, invalid
 // budget, timeout or artifact-root configuration, an unavailable kernel
 // version, an unselected or unadmitted reviewer, an unavailable prompt or
-// schema, and range, workspace, evidence, packet and packet-persistence
-// failures. It is not a review route, builds and writes no receipt, reports
+// schema, range, workspace, evidence, packet and packet-persistence
+// failures, and a review workspace found changed after evidence capture. It is not a review route, builds and writes no receipt, reports
 // `route: null` with its `problem`, and keeps the existing exit code. A route
 // is derived only by deriveRoute, after the critic boundary and the exit
 // observation, and a receipt is built from it.
@@ -591,10 +591,44 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
     };
   }
 
+  // Pre-critic observation. Declared checks are caller-chosen commands that
+  // can write anywhere their user can, the review repository included, so the
+  // entry observation is not a baseline for the critic boundary. Observing
+  // again here bounds two windows: entry to here covers evidence capture
+  // (declared checks and packet persistence), and here to the exit
+  // observation covers the critic boundary. A change found here stops the
+  // run before any reviewer spend, as an operational failure that names
+  // evidence capture. It is not a route, so no receipt records it. The
+  // windows bound time, not actors: a process a check left running can still
+  // write during the critic window.
+  // Reference: docs/governance.md GOV-06; pinned by check plan "review cycle
+  // scenario" (INV-3) and tests/review.ts INV-2.
+  const preCritic = reader.observeWorkspace(intent.repo);
+  if (preCritic.kind === "unavailable") {
+    return operationalFailure({
+      prepared: true,
+      problem: "workspace-observation-unavailable",
+      detail: `the review workspace could not be observed after evidence capture, before the critic (${preCritic.reason}${preCritic.detail === undefined || preCritic.detail.length === 0 ? "" : `: ${preCritic.detail}`})`,
+      packetSha256: packet.packetSha256,
+      packetPath
+    });
+  }
+  if (!preCritic.clean || preCritic.head !== entry.head) {
+    return operationalFailure({
+      prepared: true,
+      problem: "evidence-time-source-mutation",
+      detail: preCritic.head !== entry.head
+        ? `the review workspace HEAD changed from ${entry.head} to ${preCritic.head} during evidence capture, before the critic was invoked`
+        : `the review workspace changed during evidence capture (declared checks or packet persistence), before the critic was invoked; git status --porcelain reports: ${preCritic.status.trim().length > 0 ? preCritic.status.trim() : "(bounded away)"}`,
+      packetSha256: packet.packetSha256,
+      packetPath
+    });
+  }
+
   // K3: one fresh critic from a scratch directory holding only the packet
-  // and the output contract. The entry observation above is the pre-review
-  // baseline: the kernel itself writes nothing inside the review repository
-  // (enforced above), so the baseline holds until the critic is launched.
+  // and the output contract. The pre-critic observation above is the
+  // baseline for the critic boundary: the kernel itself writes nothing
+  // inside the review repository (enforced above).
   const { runtime, probe, schemaContent, criticPrompt } = liveReview;
   const scratchDir = mkdtempSync(path.join(tmpdir(), "torture-review-"));
   let attempt: ReturnType<typeof executeReviewer>;
@@ -626,14 +660,15 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
 
   // Exit observation: the same closed observation must hold after
   // the critic boundary. A Git-visible change (dirty tree or changed HEAD)
-  // is a mutation; an observation that cannot complete blocks approval and
-  // cannot be masked by a reviewer failure or a valid judgment. The claim
-  // is bounded to these two points — no continuous monitoring, actor
-  // attribution, or ignored-file coverage.
+  // since the pre-critic observation is a mutation; an observation that
+  // cannot complete blocks approval and cannot be masked by a reviewer
+  // failure or a valid judgment. The claim is bounded to the observation
+  // points — no continuous monitoring, actor attribution, or ignored-file
+  // coverage. "critic-time" names the window, not who wrote.
   const exit = reader.observeWorkspace(intent.repo);
   const mutationCheck = exit.kind === "unavailable"
     ? { checked: false, changed: false, reason: "workspace-observation-unavailable" }
-    : { checked: true, changed: !exit.clean || exit.head !== entry.head };
+    : { checked: true, changed: !exit.clean || exit.head !== preCritic.head };
   const derived = deriveRoute({
     validation,
     judgment: attempt.judgment,

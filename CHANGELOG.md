@@ -74,6 +74,13 @@ These change what callers of earlier release candidates see.
   intent schema. Earlier candidates admitted it, ran the declared checks,
   and then failed packet validation. Packet validation and `verify` are
   unchanged.
+- A live `run` observes the review workspace a third time, after evidence
+  capture and before the critic. A change made while declared checks ran
+  now stops the run as `evidence-time-source-mutation` with no critic call
+  and no receipt. Earlier candidates recorded it in a `BLOCKED` receipt as
+  `critic-time-source-mutation`, which named the critic window for a change
+  a check had made. That reason keeps its name and now covers the critic
+  boundary only; receipts from earlier kernels verify unchanged.
 - `torture run --max-packet-bytes` accepts digits only; `12abc` and `2e5`
   are usage errors.
 

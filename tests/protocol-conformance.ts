@@ -3393,14 +3393,14 @@ function mode(target: string): number {
 
 const posixModes = process.platform !== "win32";
 
-// The entry observation succeeds; the exit observation (after the critic
-// boundary) throws.
+// The entry and pre-critic observations succeed; the exit observation (after
+// the critic boundary) throws.
 function observeThenThrow(): SnapshotReaderPort["observeWorkspace"] {
   const real = createGitSnapshotReader();
   let calls = 0;
   return (dir: string) => {
     calls += 1;
-    if (calls > 1) throw new Error("exit observation exploded");
+    if (calls > 2) throw new Error("exit observation exploded");
     return real.observeWorkspace(dir);
   };
 }

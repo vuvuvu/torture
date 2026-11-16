@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | `review-completed` | 0, 20, 21, 22 | A verified review whose route is `APPROVED` 0, `LOOP` 20, `BLOCKED` 21 or `ESCALATE` 22. |
 | `needs-input` | 23 | `needsInput` lists each missing `field` with its `detail`: semantics, `reviewer`, `base`, `scope`, or `acceptScope`. Not a review. |
-| `operational-failure` | 24 | `problem`, `detail` and `failedStage` name what could not complete: readiness, preparation, storage, verification, cleanup, or an interruption (`aborted`). Not a review unless `route` is set. |
+| `operational-failure` | 24 | `problem`, `detail` and `failedStage` name what could not complete: readiness, preparation, a stop before the critic (for example `evidence-time-source-mutation`: a declared check wrote into the review repository), storage, verification, cleanup, or an interruption (`aborted`). Not a review unless `route` is set. |
 | `internal-error` | 1 | An unexpected failure. Not a review. |
 | `usage-error` | 64 | The command was invoked wrongly; fix the arguments. |
 
@@ -36,7 +36,7 @@ Exit 21 from `torture review` is always a verified `BLOCKED`. Never infer a rout
 
 When `lifecycle.state` and `verification.state` are both `verified` and `route` is set, `stages.handoff.result` is the verified handoff. Read these from it:
 
-- The cause of a `BLOCKED` route is the top-level `routeReason`: `valid-judgment` (the critic's own judgment was `BLOCKED`; report its findings), `invalid-judgment` (the judgment was refused; see `review.judgmentValidation` below), `reviewer-` followed by the failure (the reviewer failed or timed out), `critic-time-source-mutation` (the review repository changed between the observations taken before the checks and after the critic), or `workspace-observation-unavailable`. `review.blocker` is `null` on a verified route: it names a stop that derived no route, which is reported at the top level as `problem`.
+- The cause of a `BLOCKED` route is the top-level `routeReason`: `valid-judgment` (the critic's own judgment was `BLOCKED`; report its findings), `invalid-judgment` (the judgment was refused; see `review.judgmentValidation` below), `reviewer-` followed by the failure (the reviewer failed or timed out), `critic-time-source-mutation` (the review repository changed across the critic call, between the observation taken after the checks and the one after the critic; it names the time window, not who wrote), or `workspace-observation-unavailable`. `review.blocker` is `null` on a verified route: it names a stop that derived no route, which is reported at the top level as `problem`.
 - `provenance.reviewer`: the reviewer runtime and version.
 - `review.judgmentValidation`: what the persisted receipt records about the critic's judgment against the admission rules, namely whether it is consistent with them (`valid`) and which rules it broke (`violations`, each a `rule` and a `detail`). `valid: true` does not mean the judgment decided the route: a source change during review, an unobservable review workspace, or an unadmitted or failed reviewer routes `BLOCKED` first, so read `routeReason`. Keep what is recorded apart from what is verified:
   - With a receipt that records a critic judgment, the recorded `valid` flag and ordered rule ids match a deterministic re-validation of that judgment against the packet.

@@ -165,8 +165,11 @@ a readiness result.
   be persisted and re-read intact) stops the cycle before any critic
   invocation.
 - **Workspace observation.** The prepared subject is observed before
-  evidence capture and again after the critic boundary. An unacceptable or
-  unavailable observation prevents approval.
+  evidence capture, after evidence capture on a live review, and again after
+  the critic boundary. An unacceptable or unavailable observation prevents
+  approval. A change found before the critic stops the cycle with no route;
+  a change found after it is recorded as a route reason. Each names the
+  window in which the change was seen, never an actor.
 
 ## Routes and operational failure
 
