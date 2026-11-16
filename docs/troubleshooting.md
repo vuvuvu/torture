@@ -120,6 +120,16 @@ holds only an old TORTURE copy, you can remove it yourself.
 the packet without a review. The two cannot be combined, and `--reviewer`
 needs a runtime name, not a missing, empty or option value.
 
+### A declared check changed the review repository
+
+Checks run in their own extraction of the candidate, so a check normally
+cannot touch the review repository. One that writes there by absolute path
+is found when TORTURE observes the repository again before the critic. The
+review stops as an operational failure, `evidence-time-source-mutation`,
+with the Git status in `detail`. No critic was invoked and no receipt was
+written. Make the check write only inside its working directory, then start
+a new review.
+
 ### The reviewer CLI fails when the review starts
 
 Reviewer invocation features are not checked in advance, so a reviewer CLI
