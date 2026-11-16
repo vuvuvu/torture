@@ -11,6 +11,7 @@ import { assembleHandoff } from "../src/handoff.ts";
 import { cleanupSubject } from "../src/cleanup-subject.ts";
 import { prepareSubject, runGit } from "../src/prepare-subject.ts";
 import { review, reviewInputViolations } from "../src/review.ts";
+import { renderHuman } from "../src/review-cli.ts";
 import type { ReviewDependencies, ReviewOutcome, ReviewRequest, ReviewScope } from "../src/review-types.ts";
 import type { CriticRequest, ReviewerRuntimePort } from "../src/ports/reviewer-runtime.ts";
 import { runCycle, type CycleOutcome } from "../src/run.ts";
@@ -65,7 +66,7 @@ function judgment(req: CriticRequest, status: JudgmentStatus): CriticJudgment {
   };
 }
 
-function runtime(status: JudgmentStatus = "APPROVED", failure?: "throw" | "failed"): ReviewerRuntimePort {
+function runtime(status: JudgmentStatus = "APPROVED", failure?: "throw" | "failed", onInvoke: () => void = () => {}): ReviewerRuntimePort {
   return {
     name: "stub",
     probe: () => ({ runtime: "stub", binaryPath: "stub", version: "0.0.0", authenticated: true, admitted: true, warnings: [], errors: [] }),
@@ -73,6 +74,7 @@ function runtime(status: JudgmentStatus = "APPROVED", failure?: "throw" | "faile
     buildInvocation: (req) => ({ command: "stub", args: [req.promptText], cwd: req.scratchDir, promptArgIndex: 0, effectiveSchema: req.schemaContent }),
     invoke: () => {
       invocations += 1;
+      onInvoke();
       if (failure === "throw") throw new Error("fixture invoke throw");
       return failure === "failed"
         ? { status: "failed", failureReason: "nonzero-exit", exitStatus: 7, signal: null, errorCode: null, stdout: "", stderr: "fixture failed" }
@@ -167,6 +169,75 @@ try {
     assert.deepEqual(fingerprint(), original);
     assert.equal(statSync(artifacts(outcome).directory).mode & 0o777, 0o700);
     assert.equal(statSync(artifacts(outcome).input).mode & 0o777, 0o600);
+  });
+  // INV-1, acceptance covers what is reviewed. The caller fields are read
+  // from the published intent schema, not from review.ts's own field list, so
+  // a field the implementation forgot is caught here: it would either fail to
+  // reach the bound intent or fail to change the token. A field added to the
+  // schema fails the two key-set assertions until this test supplies it.
+  // A matching token shows consistency only: scope and input are what was
+  // shown. Acceptance is the caller's act, recorded as the scope disposition,
+  // and a token that does not match is not a rejection.
+  // Reference: docs/high-level-review.md "Scope acceptance".
+  await test("INV-1: an accepted token covers every caller field the intent schema defines", async () => {
+    const schema = JSON.parse(readFileSync(new URL("../schemas/intent.schema.json", import.meta.url), "utf8")) as { properties: Record<string, unknown>; required: string[] };
+    // Bound by the tool from preparation, never taken from caller input.
+    const toolOwned = ["intentVersion", "repo", "base", "candidate"];
+    const callerFields = Object.keys(schema.properties).filter((key) => !toolOwned.includes(key)).sort();
+    const full: Record<string, unknown> = {
+      ...input, callerRequest: "Please update a.txt to the candidate content.",
+      supportingFiles: [{ path: "a.txt" }], knownRisks: ["A fixture risk."]
+    };
+    const alternative: Record<string, unknown> = {
+      mission: "A different mission.", acceptanceCriteria: [...input.acceptanceCriteria, "a second criterion"],
+      intentSource: "verbatim-request", callerRequest: "A different request.", workerClaims: ["A different claim"],
+      checks: [{ command: "test -f a.txt" }], supportingFiles: [], knownRisks: ["Another risk."], omittedEvidence: ["Another omission."]
+    };
+    assert.deepEqual(Object.keys(full).sort(), callerFields, "the fixture supplies every caller field the schema defines");
+    assert.deepEqual(Object.keys(alternative).sort(), callerFields, "and one different valid value for each");
+    const disposition = (outcome: ReviewOutcome) => stages(outcome).handoff.result.scope.disposition;
+
+    const first = await run({ input: full });
+    assert.equal(first.result.problem, "scope-acceptance-required"); assert.equal(disposition(first), "not-reached");
+    const token = scope(first).token;
+    // Consistency: unchanged input gives the same token whatever the key order.
+    const reordered = Object.fromEntries(Object.entries(full).reverse());
+    const accepted = await run({ input: reordered, acceptScope: token });
+    assert.equal(scope(accepted).token, token); assert.equal(scope(accepted).inputSha256, scope(first).inputSha256);
+    assert.equal(accepted.exitCode, 0); assert.equal(disposition(accepted), "accepted");
+    // Every caller field reaches the reviewed intent verbatim.
+    const bound = json(artifacts(accepted).intent);
+    for (const field of callerFields) assert.deepEqual(bound[field], full[field], `INV-1 ${field}: reaches the bound intent`);
+    // And the verified packet, which is what the critic saw and the receipt binds.
+    const packet = json(artifacts(accepted).packet);
+    const inPacket: Record<string, () => unknown> = {
+      ...Object.fromEntries(["mission", "acceptanceCriteria", "intentSource", "callerRequest", "workerClaims", "knownRisks", "omittedEvidence"].map((field) => [field, () => packet[field]])),
+      checks: () => packet.checkEvidence.map((entry: { command: string }) => ({ command: entry.command })),
+      supportingFiles: () => packet.supportingContents.map((entry: { path: string }) => ({ path: entry.path }))
+    };
+    assert.deepEqual(Object.keys(inPacket).sort(), callerFields, "every caller field has a packet projection");
+    for (const field of callerFields) assert.deepEqual(inPacket[field]!(), full[field], `INV-1 ${field}: reaches the verified packet`);
+    assert.equal(accepted.result.route, "APPROVED"); assert.equal(stages(accepted).handoff.result.verification.packetSha256, packet.packetSha256);
+    removed(first); removed(accepted);
+
+    // Changing or dropping any one caller field invalidates the token before any check or critic.
+    const before = cycles;
+    for (const field of callerFields) {
+      const variants: Record<string, unknown>[] = [{ ...full, [field]: alternative[field] }];
+      if (!schema.required.includes(field)) { const dropped = { ...full }; delete dropped[field]; variants.push(dropped); }
+      for (const changed of variants) {
+        assert.deepEqual(reviewInputViolations(changed), [], `INV-1 ${field}: the variant is valid input`);
+        const outcome = await run({ input: changed, acceptScope: token });
+        assert.equal(outcome.exitCode, 23, `INV-1 ${field}`); assert.equal(outcome.result.problem, "scope-token-mismatch", `INV-1 ${field}`);
+        assert.notEqual(scope(outcome).token, token, `INV-1 ${field}`); assert.notEqual(scope(outcome).inputSha256, scope(first).inputSha256, `INV-1 ${field}`);
+        assert.equal(disposition(outcome), "not-reached", `INV-1 ${field}: a stale token is not the caller rejecting this scope`);
+        assert.equal(stages(outcome).run, undefined, `INV-1 ${field}`); removed(outcome);
+      }
+    }
+    assert.equal(cycles, before, "INV-1: no check or critic ran under a stale token");
+    // Rejection is recorded only for a caller's own decision.
+    const declined = await run({ input: full }, { acceptScope: () => false });
+    assert.equal(declined.exitCode, 23); assert.equal(disposition(declined), "rejected"); removed(declined);
   });
   await test("accepted token re-prepares once and binds exact identities despite hostile input fields", async () => {
     const first = await run();
@@ -280,6 +351,94 @@ try {
       assert.deepEqual(outcome.result.findings, receipt.judgment?.findings ?? null);
       assert.deepEqual(outcome.result.checks, packet.checkEvidence);
       assert.equal(invocations, before + 1); assert.equal(stages(outcome).handoff.result.lifecycle.state, "verified"); removed(outcome);
+    }
+  });
+  // INV-2, one outcome model. Each row injects one fault into the real
+  // pipeline and states which facts must hold. The facts are separate and
+  // none implies another: a route was derived (`route` in the run result), a
+  // receipt was built (`receipt`), it was persisted (`receiptPersistence`),
+  // the durable pair verified (`verification.state`), and the route was
+  // promoted to the review result (`route` at the top level). A stop before
+  // the critic boundary derives no route and names its cause in `problem`; a
+  // derived route names its cause in `routeReason`. run, handoff and review
+  // must agree on every row.
+  // Reference: docs/integration-protocol.md "Routes and operational failure".
+  await test("INV-2: run, handoff and review agree on one outcome model for every stop and route", async () => {
+    type Row = {
+      label: string; overrides?: Partial<ReviewRequest>; cycle: NonNullable<ReviewDependencies["cycle"]>;
+      derived: false; cause: string;
+    } | {
+      label: string; overrides?: Partial<ReviewRequest>; cycle: NonNullable<ReviewDependencies["cycle"]>;
+      derived: true; cause: string; route: string; built?: false; persisted?: false; exit?: number;
+    };
+    const stubbed = (options: Parameters<typeof runCycle>[0], stub: ReviewerRuntimePort, extra: Partial<Parameters<typeof runCycle>[0]> = {}) => {
+      cycles += 1;
+      return runCycle({ ...options, resolveRuntime: () => ({ ok: true, runtime: stub, probes: [stub.probe()] }), ...extra });
+    };
+    const repoOf = (options: Parameters<typeof runCycle>[0]) => String((options.intent as { repo: string }).repo);
+    const rows: Row[] = [
+      { label: "invalid intent", derived: false, cause: "invalid-intent", cycle: (options) => cycle()({ ...options, intent: { ...(options.intent as object), mission: 5 } }) },
+      { label: "dirty review workspace", derived: false, cause: "workspace-not-clean", cycle: (options) => { writeFileSync(path.join(repoOf(options), "stray.txt"), "dirty\n"); return cycle()(options); } },
+      { label: "reviewer not admitted", derived: false, cause: "no-admitted-reviewer", cycle: (options) => { cycles += 1; return runCycle({ ...options, resolveRuntime: () => ({ ok: false, problem: "no-admitted-reviewer", probes: [] }) }); } },
+      { label: "supporting file missing", derived: false, cause: "supporting-content", overrides: { input: { ...input, supportingFiles: [{ path: "missing-evidence.txt" }] } }, cycle: cycle() },
+      { label: "packet over budget", derived: false, cause: "packet-over-budget", overrides: { maxPacketBytes: 10 }, cycle: cycle() },
+      { label: "reviewer exits nonzero", derived: true, route: "BLOCKED", cause: "reviewer-nonzero-exit", cycle: cycle("APPROVED", "failed") },
+      { label: "judgment breaks an admission rule", derived: true, route: "BLOCKED", cause: "invalid-judgment", overrides: { input: { ...input, checks: [{ command: "exit 7" }] } }, cycle: cycle() },
+      { label: "repository changed during the critic call", derived: true, route: "BLOCKED", cause: "critic-time-source-mutation", cycle: (options) => stubbed(options, runtime("APPROVED", undefined, () => writeFileSync(path.join(repoOf(options), "stray.txt"), "dirty\n"))) },
+      ...(["APPROVED", "LOOP", "BLOCKED", "ESCALATE"] as const).map((status): Row => ({ label: `critic returns ${status}`, derived: true, route: status, cause: "valid-judgment", cycle: cycle(status) })),
+      { label: "receipt cannot be written", derived: true, route: "APPROVED", cause: "valid-judgment", persisted: false, cycle: (options) => stubbed(options, runtime(), { artifactStore: { ...createFsArtifactStore(), writeReceipt: () => ({ ok: false, problem: "fixture-storage-refusal" }) } }) },
+      // The one case of a route without a receipt: an unexpected failure after
+      // derivation keeps the derived route and reports internal-error, exit 1.
+      { label: "internal failure after the route is derived", derived: true, route: "APPROVED", cause: "valid-judgment", built: false, exit: 1, cycle: (options) => { let calls = 0; return stubbed(options, runtime(), { now: () => { calls += 1; if (calls > 1) throw new Error("fixture clock failure"); return "2026-01-01T00:00:00.000Z"; } }); } }
+    ];
+    for (const row of rows) {
+      const outcome = await accepted(row.overrides ?? {}, { cycle: row.cycle });
+      const run = stages(outcome).run; const handed = stages(outcome).handoff.result;
+      const tag = `INV-2 ${row.label}: ${JSON.stringify({ run: { route: run.route, routeReason: run.routeReason, problem: run.problem }, review: handed.review.occurred, top: outcome.result.route })}`;
+      const built = row.derived && row.built !== false;
+      const persisted = built && row.persisted !== false;
+      // Route derivation, in the run result.
+      assert.equal(run.route, row.derived ? row.route : null, tag);
+      assert.equal(run.routeReason, row.derived ? row.cause : undefined, tag);
+      // Receipt construction and persistence are their own facts.
+      assert.equal(run.receipt !== undefined, built, tag);
+      assert.equal(run.receiptPersistence?.state, built ? (persisted ? "persisted" : "unpersisted") : undefined, tag);
+      if (built) { assert.equal(run.receipt.route, row.route, tag); assert.equal(run.receipt.routeReason, row.cause, tag); }
+      // A route without a receipt exists only beside internal-error.
+      if (row.derived && !built) { assert.equal(run.problem, "internal-error", tag); assert.equal(run.exitCode, 1, tag); }
+      // Handoff: a review occurred exactly when a route was derived.
+      assert.equal(handed.review.occurred, row.derived, tag);
+      assert.equal(handed.verification.state, persisted ? "verified" : row.derived || run.packetPath !== undefined ? "packet-only" : "none", tag);
+      if (!row.derived) {
+        // A stop: no route at any layer, the cause in `problem` at every layer.
+        assert.equal(run.problem, row.cause, tag);
+        assert.equal(run.reviewerInvocation, "not-invoked", tag);
+        assert.equal(handed.review.route, null, tag); assert.equal(handed.review.routeReason, null, tag);
+        assert.equal(handed.review.blocker?.problem, row.cause, tag);
+        assert.equal(outcome.result.route, null, tag); assert.equal(outcome.result.status, "operational-failure", tag);
+        assert.equal(outcome.result.problem, row.cause, tag); assert.equal(outcome.exitCode, 24, tag);
+        assert.equal(JSON.stringify(outcome.result.stages).includes('"route":"'), false, `${tag}: no stage reports a route`);
+        assert.match(renderHuman(outcome.result), new RegExp(`Route: none[^\n]*\nProblem: ${row.cause}`), tag);
+      } else {
+        // A route: its cause is routeReason, a non-empty string, at every layer that reports the route.
+        assert.equal(handed.review.route, row.route, tag); assert.equal(handed.review.routeReason, row.cause, tag);
+        assert.equal(handed.review.routeSource, persisted ? "receipt" : "run-result", tag);
+        if (persisted) {
+          // Verified, so promoted: the review result carries the receipt's route and reason.
+          assert.equal(handed.review.blocker, null, `${tag}: a verified route has no blocker; routeReason is its cause`);
+          assert.equal(outcome.result.status, "review-completed", tag);
+          assert.equal(outcome.result.route, row.route, tag); assert.equal(outcome.result.routeReason, row.cause, tag);
+          assert.equal(outcome.exitCode, ROUTE_EXIT_CODES[row.route as JudgmentStatus], tag);
+          assert.match(renderHuman(outcome.result), new RegExp(`Route: ${row.route} \\(${row.cause}\\)`), tag);
+          if (row.cause === "invalid-judgment") assert.equal(handed.review.judgmentValidation.valid, false, tag);
+        } else {
+          // Derived but not verified: never promoted, whatever the raw route reads.
+          assert.equal(outcome.result.route, null, tag); assert.notEqual(outcome.result.status, "review-completed", tag);
+          assert.equal(outcome.exitCode, row.exit ?? 24, tag);
+          assert.match(renderHuman(outcome.result), /Route: none/, tag);
+        }
+      }
+      removed(outcome);
     }
   });
   await test("failed declared check cannot be summarized as approval", async () => {
@@ -473,7 +632,11 @@ try {
     const drift = await run({ ...overrides, acceptScope: scope(first).token });
     assert.equal(drift.exitCode, 23); assert.equal(drift.result.problem, "scope-token-mismatch"); assert.equal(cycles, before);
     file("module/module.txt", "material dirty state\n");
-    const outcome = await run({ ...overrides, acceptScope: scope(first).token, input: { ...input, checks: [{ command: "test -f a.txt" }] } });
+    // Different checks are different input, so they need their own token.
+    const checked = { ...input, checks: [{ command: "test -f a.txt" }] };
+    const stale = await run({ ...overrides, acceptScope: scope(first).token, input: checked });
+    assert.equal(stale.exitCode, 23); assert.equal(stale.result.problem, "scope-token-mismatch"); assert.equal(cycles, before);
+    const outcome = await run({ ...overrides, acceptScope: scope(stale).token, input: checked });
     assert.equal(outcome.exitCode, 0);
     assert.deepEqual(json(artifacts(outcome).intent).omittedEvidence, [...input.omittedEvidence, omission]);
     assert.deepEqual(json(artifacts(outcome).packet).omittedEvidence, [...input.omittedEvidence, omission]); removed(outcome);

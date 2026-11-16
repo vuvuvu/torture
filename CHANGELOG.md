@@ -45,6 +45,27 @@ selection, and the documented artifact and lifecycle semantics. See
 [getting started](docs/getting-started.md) for the agent workflow and the
 [CLI contract](docs/calling-torture.md) for programmatic integration.
 
+### Contract consistency corrections
+
+These change what callers of earlier release candidates see.
+
+- `run` reports every stop before the critic as `route: null` with the stop
+  in `problem`. Candidates up to rc.12 reported an unadmitted reviewer, an
+  unavailable prompt or schema, and workspace, range, evidence and packet
+  stops as `route: "BLOCKED"` with the stop in `routeReason` and no receipt.
+  A harness that matched `route: "BLOCKED"` for those stops must match
+  `problem`. Exit code 21 is unchanged. A route now comes only from route
+  derivation after the critic boundary, and `handoff` reports such a stop as
+  `occurred: false` with the stop as `blocker`.
+- The `torture review` scope token covers the review input as well as the
+  prepared scope, and `scope` gains `inputSha256`. Changing the mission,
+  criteria, claims, checks or disclosures after the scope was shown stops
+  with `scope-token-mismatch` before any check. Tokens from earlier
+  candidates are stale. A matching token shows that scope and input are
+  unchanged; accepting them remains the caller's act.
+- A stale token is recorded as scope `not-reached`, not `rejected`.
+  `rejected` is recorded only when the interactive prompt was declined.
+
 ### Release preparation fixes
 
 - Corrected the locale-sensitive invalid-UTF-8 test fixture to write exact bytes

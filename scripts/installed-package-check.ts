@@ -436,12 +436,12 @@ try {
   assert.equal(prepareOnlyHandoff.result.preparation.continuity, "verified");
   assert.equal(prepareOnlyHandoff.result.lifecycle.state, "incomplete");
 
-  // 13. Installed run, BLOCKED before the critic: on a PATH holding only node
+  // 13. Installed run, stopped before the critic: on a PATH holding only node
   // and git, the selected reviewer cannot be admitted, and TORTURE does not
   // fall back to another. A live run without --reviewer is a usage error:
   // TORTURE never chooses a reviewer. No packet, no receipt, no run
-  // directory; the handoff carries the run result's route and is
-  // incomplete.
+  // directory; the handoff reports no review, with the stop as its
+  // blocker, and is incomplete.
   const reviewerFree = path.join(work, "reviewer-free-bin");
   mkdirSync(reviewerFree);
   symlinkSync(process.execPath, path.join(reviewerFree, "node"));
@@ -457,8 +457,8 @@ try {
   for (const reviewer of ["claude", "codex"]) {
     const blocked = installed(["run", "--intent", lifecycleIntentPath, "--reviewer", reviewer], `installed lifecycle run --reviewer ${reviewer}`, { ...process.env, TORTURE_HOME: lifecycleHome, PATH: reviewerFree });
     assert.equal(blocked.status, 21, JSON.stringify(blocked.result));
-    assert.equal(blocked.result.route, "BLOCKED");
-    assert.equal(blocked.result.routeReason, "no-admitted-reviewer");
+    assert.equal(blocked.result.route, null, "a stop before the critic derives no route");
+    assert.equal(blocked.result.problem, "no-admitted-reviewer");
     assert.equal(blocked.result.reviewerInvocation, "not-invoked");
     assert.equal(blocked.result.packetPath, undefined, "a pre-critic stop writes no packet");
     assert.equal(blocked.result.receiptPath, undefined, "a pre-critic stop writes no receipt");
@@ -469,8 +469,9 @@ try {
   const blockedHandoff = installed(["handoff", "--scope", "accepted", "--preparation", lifecyclePreparationPath, "--run-result", blockedRunPath], "installed lifecycle BLOCKED handoff");
   assert.equal(blockedHandoff.status, 21);
   assert.equal(blockedHandoff.result.lifecycle.state, "incomplete");
-  assert.equal(blockedHandoff.result.review.route, "BLOCKED");
-  assert.equal(blockedHandoff.result.review.routeSource, "run-result");
+  assert.equal(blockedHandoff.result.review.route, null);
+  assert.equal(blockedHandoff.result.review.occurred, false);
+  assert.equal(blockedHandoff.result.review.blocker.problem, "no-admitted-reviewer");
   assert.equal(blockedHandoff.result.invocation.state, "not-invoked");
 
   // 14. Installed verify: every frozen receipt re-derives through the
@@ -673,4 +674,4 @@ try {
   rmSync(work, { recursive: true, force: true });
 }
 
-console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, prepare-only asset resolution, default artifact root, prepare-subject via bin, packaged and copied-out skill script, handoff via bin, cleanup-subject via bin, critic-free installed lifecycle: prepare-only, pre-critic BLOCKED, verify, handoff, cleanup; installed doctor and the skill's Step 0 version literal; --prefix install under a parent package.json; repeated skill copy upgrades an old copy in place)");
+console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, prepare-only asset resolution, default artifact root, prepare-subject via bin, packaged and copied-out skill script, handoff via bin, cleanup-subject via bin, critic-free installed lifecycle: prepare-only, pre-critic stop, verify, handoff, cleanup; installed doctor and the skill's Step 0 version literal; --prefix install under a parent package.json; repeated skill copy upgrades an old copy in place)");

@@ -362,6 +362,12 @@ function runSourceInvariants(): void {
   const runSource = readFileSync(path.join(root, "src", "run.ts"), "utf8");
   assert.ok(!runSource.includes("readJsonFile"), "src/run.ts must not import or call readJsonFile");
   assert.ok(runSource.includes("store.readPacket"), "src/run.ts must read persisted packets through the store port");
+  // INV-2: the controller never writes a route literal. A route comes only
+  // from deriveRoute, after the critic boundary, and the skill reads a
+  // route's cause from routeReason. tests/review.ts INV-2 checks the behaviour.
+  assert.ok(!/route:\s*"(APPROVED|LOOP|BLOCKED|ESCALATE)"/.test(runSource), "src/run.ts must not assign a route literal; routes come from deriveRoute");
+  const resultsReference = readFileSync(path.join(root, "skills", "torture", "references", "results-and-follow-up.md"), "utf8");
+  assert.ok(resultsReference.includes("The cause of a `BLOCKED` route is the top-level `routeReason`"), "the skill must name routeReason as the cause of a BLOCKED route");
   const judgmentSchema = JSON.parse(readFileSync(path.join(root, "schemas", "judgment.schema.json"), "utf8"));
   assert.equal(judgmentSchema.properties.packetSha256.pattern, "^[0-9a-f]{64}$");
   // Fail-closed schema enforcement: even an empty schema contract must keep
@@ -991,8 +997,8 @@ function runReviewCycleScenario(): void {
       }),
       now: () => "2026-08-31T00:00:30.000Z"
     });
-    assert.equal(unprobed.route, "BLOCKED", "a runtime without an admitting probe must not produce a routed judgment");
-    assert.equal(unprobed.routeReason, "no-admitted-reviewer");
+    assert.equal(unprobed.route, null, "a runtime without an admitting probe must not produce a routed judgment");
+    assert.equal(unprobed.problem, "no-admitted-reviewer");
     assert.equal(unprobed.reviewerInvocation, "not-invoked", "no critic is invoked without admission");
     // Admission is preflight: it fails before checks, so no packet or skip
     // receipt exists.
@@ -1178,8 +1184,8 @@ function runReviewCycleScenario(): void {
       })),
       now: () => "2026-08-31T00:40:00.000Z"
     });
-    assert.equal(insideArtifacts.route, "BLOCKED");
-    assert.equal(insideArtifacts.routeReason, "artifact-dir-inside-review-workspace");
+    assert.equal(insideArtifacts.route, null);
+    assert.equal(insideArtifacts.problem, "artifact-dir-inside-review-workspace");
     assert.equal(insideArtifacts.prepared, false);
     assert.equal(insideArtifacts.packetPath, undefined, "no packet may be written inside the review repository");
     assert.equal(insideInvocations, 0, "the artifact-location refusal happens before reviewer spend");
@@ -1198,8 +1204,8 @@ function runReviewCycleScenario(): void {
       })),
       now: () => "2026-08-31T00:41:00.000Z"
     });
-    assert.equal(ignoredArtifacts.route, "BLOCKED");
-    assert.equal(ignoredArtifacts.routeReason, "artifact-dir-inside-review-workspace", "a Git-ignored run directory inside the review repository is still refused");
+    assert.equal(ignoredArtifacts.route, null);
+    assert.equal(ignoredArtifacts.problem, "artifact-dir-inside-review-workspace", "a Git-ignored run directory inside the review repository is still refused");
     assert.equal(ignoredInvocations, 0);
     assert.equal(existsSync(ignoredRunsDir), false);
 
@@ -1217,8 +1223,8 @@ function runReviewCycleScenario(): void {
       })),
       now: () => "2026-08-31T00:42:00.000Z"
     });
-    assert.equal(dirtyEntry.route, "BLOCKED");
-    assert.equal(dirtyEntry.routeReason, "workspace-not-clean");
+    assert.equal(dirtyEntry.route, null);
+    assert.equal(dirtyEntry.problem, "workspace-not-clean");
     assert.equal(dirtyEntry.prepared, false);
     assert.equal(dirtyEntry.packetPath, undefined);
     assert.equal(dirtyEntry.receipt, undefined);
@@ -1236,8 +1242,8 @@ function runReviewCycleScenario(): void {
       })),
       now: () => "2026-08-31T00:43:00.000Z"
     });
-    assert.equal(mismatchedEntry.route, "BLOCKED");
-    assert.equal(mismatchedEntry.routeReason, "workspace-candidate-mismatch");
+    assert.equal(mismatchedEntry.route, null);
+    assert.equal(mismatchedEntry.problem, "workspace-candidate-mismatch");
     assert.equal(mismatchedEntry.prepared, false);
     assert.equal(mismatchedEntry.packetPath, undefined);
     assert.equal(mismatchInvocations, 0, "a HEAD that is not the declared candidate must block before reviewer spend");
@@ -1257,8 +1263,8 @@ function runReviewCycleScenario(): void {
       })),
       now: () => "2026-08-31T00:44:00.000Z"
     });
-    assert.equal(unavailableEntry.route, "BLOCKED");
-    assert.equal(unavailableEntry.routeReason, "workspace-observation-unavailable");
+    assert.equal(unavailableEntry.route, null);
+    assert.equal(unavailableEntry.problem, "workspace-observation-unavailable");
     assert.equal(unavailableEntry.prepared, false);
     assert.equal(unavailableEntry.packetPath, undefined);
     assert.equal(unavailableEntryInvocations, 0, "an unobservable entry workspace must block before reviewer spend");
@@ -1516,8 +1522,8 @@ function runReviewCycleScenario(): void {
       }),
       now: () => "2026-08-31T00:06:00.000Z"
     });
-    assert.equal(noRuntime.route, "BLOCKED");
-    assert.equal(noRuntime.routeReason, "no-admitted-reviewer");
+    assert.equal(noRuntime.route, null);
+    assert.equal(noRuntime.problem, "no-admitted-reviewer");
     assert.equal(noRuntime.receipt, undefined, "an admission stop in preflight writes no skip receipt");
     assert.equal(noRuntime.packetPath, undefined, "an admission stop in preflight precedes the packet");
     assert.ok(noRuntime.violations?.some((entry) => entry.rule === "runtime.admission" && entry.detail.includes("codex binary not found on PATH")));
@@ -1542,8 +1548,8 @@ function runReviewCycleScenario(): void {
       judgmentSchemaPathOverride: path.join(tmpdir(), "no-such-judgment-schema.json"),
       now: () => "2026-08-31T00:07:00.000Z"
     });
-    assert.equal(schemaMissing.route, "BLOCKED");
-    assert.equal(schemaMissing.routeReason, "schema-unavailable");
+    assert.equal(schemaMissing.route, null);
+    assert.equal(schemaMissing.problem, "schema-unavailable");
     assert.ok(schemaMissing.violations?.some((entry) => entry.rule === "run.schema.unavailable"));
     assert.equal(schemaMissing.receipt, undefined);
     assert.equal(schemaMissing.packetPath, undefined);
@@ -1561,8 +1567,8 @@ function runReviewCycleScenario(): void {
         judgmentSchemaPathOverride: emptySchemaPath,
         now: () => "2026-08-31T00:08:00.000Z"
       });
-      assert.equal(schemaEmpty.route, "BLOCKED");
-      assert.equal(schemaEmpty.routeReason, "schema-unavailable");
+      assert.equal(schemaEmpty.route, null);
+      assert.equal(schemaEmpty.problem, "schema-unavailable");
       assert.ok(schemaEmpty.violations?.some((entry) => entry.rule === "run.schema.unavailable" && entry.detail.includes("empty")));
 
       // not-parseable-JSON schema content must also fail closed, and the
@@ -1583,8 +1589,8 @@ function runReviewCycleScenario(): void {
         })(),
         now: () => "2026-08-31T00:10:00.000Z"
       });
-      assert.equal(schemaUnparseable.route, "BLOCKED");
-      assert.equal(schemaUnparseable.routeReason, "schema-unavailable");
+      assert.equal(schemaUnparseable.route, null);
+      assert.equal(schemaUnparseable.problem, "schema-unavailable");
       assert.ok(schemaUnparseable.violations?.some((entry) => entry.rule === "run.schema.unavailable" && entry.detail.includes("parseable")));
       assert.equal(criticInvoked, false, "critic must not be invoked when the schema contract is not parseable JSON");
     } finally {
@@ -1602,8 +1608,8 @@ function runReviewCycleScenario(): void {
       criticPromptPathOverride: path.join(tmpdir(), "no-such-critic-prompt.md"),
       now: () => "2026-08-31T00:09:00.000Z"
     });
-    assert.equal(promptMissing.route, "BLOCKED");
-    assert.equal(promptMissing.routeReason, "prompt-unavailable");
+    assert.equal(promptMissing.route, null);
+    assert.equal(promptMissing.problem, "prompt-unavailable");
     assert.ok(promptMissing.violations?.some((entry) => entry.rule === "run.prompt.unavailable"));
     assert.equal(promptMissing.receipt, undefined, "a run blocked before the prompt was read has no receipt and so no policy identity");
     assert.equal(promptMissing.packetPath, undefined);
@@ -1789,8 +1795,8 @@ function runMemoryStoreCycleScenario(): void {
       resolveRuntime: () => ({ ok: false, problem: "no-admitted-reviewer", probes: [] }),
       now: () => "2026-08-31T00:36:00.000Z"
     });
-    assert.equal(earlyBlocked.route, "BLOCKED");
-    assert.equal(earlyBlocked.routeReason, "no-admitted-reviewer");
+    assert.equal(earlyBlocked.route, null);
+    assert.equal(earlyBlocked.problem, "no-admitted-reviewer");
     assert.equal(earlyBlocked.exitCode, 21);
     assert.equal(earlyBlocked.receipt, undefined);
     assert.equal(earlyBlocked.receiptPersistence, undefined);
@@ -1853,7 +1859,7 @@ function runMemoryStoreCycleScenario(): void {
         })),
         now: () => `2026-08-31T00:3${index + 1}:00.000Z`
       });
-      assert.equal(blocked.route, "BLOCKED", entry.label);
+      assert.equal(blocked.route, null, entry.label);
       assert.equal(blocked.problem, "packet-write-verification-failed", entry.label);
       assert.equal(blocked.prepared, false, entry.label);
       assert.equal(blocked.receipt, undefined, entry.label);
@@ -2021,8 +2027,8 @@ function runReviewerSelectionScenario(): void {
     assert.equal(resolutions, 0, "prepare-only needs no selection");
 
     const substituted = runCycle({ intent, reviewerName: "claude", snapshotReader: reader, artifactStore: store, resolveRuntime: counting });
-    assert.equal(substituted.route, "BLOCKED");
-    assert.equal(substituted.routeReason, "no-admitted-reviewer");
+    assert.equal(substituted.route, null);
+    assert.equal(substituted.problem, "no-admitted-reviewer");
     assert.equal(substituted.reviewerInvocation, "not-invoked");
     assert.equal(substituted.packetPath, undefined, "the mismatch is refused in preflight");
     assert.ok(substituted.violations?.some((entry) => entry.rule === "runtime.admission" && entry.detail.includes("claude") && entry.detail.includes("stub")), JSON.stringify(substituted.violations));

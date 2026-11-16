@@ -129,7 +129,7 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
     result.nextAction = exitCode === 23
       ? result.scope === null
         ? "Supply the missing caller semantics or an explicit reviewable selection, then invoke review again."
-        : "Inspect the actual scope and omissions. If they satisfy the original obligation, repeat the same command with --accept-scope and the displayed token. Otherwise revise the selection and disclose any revised claims honestly."
+        : "Inspect the actual scope and omissions. If they satisfy the original obligation, repeat the same command with the same input, --accept-scope and the displayed token. Otherwise revise the selection or the input, disclose any revised claims honestly, and inspect the new scope."
       : "Inspect the retained stage records and resolve the reported problem. TORTURE grants no retry or continuation authority.";
   };
 
@@ -190,10 +190,18 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
     const changedFiles = runGit(String(preparation.repo), ["diff", ...EVIDENCE_DIFF_OPTIONS, "--ignore-submodules=none", "--name-only", "-z", String(preparation.base), String(preparation.candidate)]).toString().split("\0").filter(Boolean).sort();
     const input = semantics(request.input);
     const omittedEvidence = [...(input.omittedEvidence as string[] | undefined ?? []), ...(preparation.omittedEvidence as string[])];
+    // The token covers the prepared scope and the caller's semantic input:
+    // everything that reaches the intent below. A matching token establishes
+    // only that both are what was shown when it was issued. Whether the caller
+    // inspected and accepts them is the caller's declaration, made by
+    // presenting the token or answering the callback; it is never inferred.
+    // Reference: docs/high-level-review.md "Scope acceptance"; pinned by
+    // tests/review.ts INV-1.
     const identities = {
       source, base: String(preparation.base), originalCandidate: String(preparation.originalCandidate),
       candidateTree: String(preparation.candidateTree), temporaryCommit: preparation.temporaryCommit === true,
-      changedFiles, includedUntracked: [...preparation.includedUntracked as string[]].sort(), omittedEvidence
+      changedFiles, includedUntracked: [...preparation.includedUntracked as string[]].sort(), omittedEvidence,
+      inputSha256: sha256Hex(canonicalize(input))
     };
     const scope: ReviewScope = {
       ...identities, candidate: String(preparation.candidate),
@@ -209,8 +217,11 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
       (request.acceptScope === undefined && deps.acceptScope !== undefined && await scopeAccepted(deps.acceptScope, scope, signal));
     await safePoint();
     if (!accepted) {
-      disposition = request.acceptScope !== undefined || deps.acceptScope !== undefined ? "rejected" : "not-reached";
-      result.needsInput = [{ field: "acceptScope", detail: request.acceptScope === undefined ? "Inspect the actual scope and omissions, then resubmit with this scope token." : "Scope token does not match this preparation. Inspect the new scope and omissions before accepting its token." }];
+      // Rejected only when the caller's own callback declined. A token that
+      // does not match is not a decision about this scope: the gate was not
+      // reached for it.
+      disposition = request.acceptScope === undefined && deps.acceptScope !== undefined ? "rejected" : "not-reached";
+      result.needsInput = [{ field: "acceptScope", detail: request.acceptScope === undefined ? "Inspect the actual scope and omissions, then resubmit with this scope token and unchanged input." : "Scope token does not match this scope and input: the prepared scope or the review input changed since the token was issued. Inspect the new scope and omissions before accepting its token." }];
       throw new ReviewStop(23, request.acceptScope === undefined ? "scope-acceptance-required" : "scope-token-mismatch", "No checks or critic were invoked.");
     }
     disposition = "accepted";

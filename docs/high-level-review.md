@@ -121,6 +121,7 @@ The first call prepares the candidate and returns its actual scope:
   that preparation reported;
 - the ignored-file limitation: ignored files are never enumerated or
   included, so TORTURE cannot tell you whether one matters;
+- `inputSha256`, the SHA-256 of your review input in canonical form;
 - a scope token.
 
 Then it cleans up the disposable candidate and exits 23. Before accepting,
@@ -131,22 +132,37 @@ honestly. The token accepts the listed omissions together with the scope.
 
 The second call prepares the candidate again and recomputes the token. It
 covers the source, base, original candidate, candidate tree, whether a
-temporary commit was made, changed paths, included untracked files, and the
-omissions: those you declared in `omittedEvidence` plus those preparation
-reported. It does not cover temporary paths, preparation ids or
+temporary commit was made, changed paths, included untracked files, the
+omissions (those you declared in `omittedEvidence` plus those preparation
+reported), and your review input: the mission, acceptance criteria, intent
+source, caller request, worker claims, checks, supporting files and known
+risks. It does not cover temporary paths, preparation ids or
 temporary-commit timestamps, so re-preparing unchanged work with unchanged
 input gives the same token. If anything it covers
-changed, for example a new untracked file, the call stops with needs-input
-before any check runs, and you inspect the new scope. The exact candidate
+changed, for example a new untracked file or an edited check, the call
+stops with needs-input (`scope-token-mismatch`) before any check runs, and
+you inspect the new scope. Comparing `inputSha256` between the two results
+tells you whether the input was what changed. The exact candidate
 commit appears in the result and receipt either way.
 
 The token detects change. It is not an identity, a signature or a grant of
-authority.
+authority. A matching token shows that the scope and input are the ones
+shown when it was issued. It does not show that anyone inspected them:
+accepting is your act, made by passing the token, or by answering yes under
+`--interactive`.
+
+`torture review` records the scope gate in its handoff as `accepted` when
+the token matched or the prompt was answered yes, `rejected` when the
+prompt was declined, and `not-reached` otherwise. `not-reached` includes a
+scope that was shown and not yet decided, and a token that no longer
+matches. It never records `claims-narrowed`: that disposition is a
+caller's own declaration to `torture handoff`.
 
 TORTURE never narrows a scope for you. To review less, change your
 selection or the source state, and revise your own input truthfully:
 resupply the original obligation, keep the worker claims honest, and
-disclose the gap in `knownRisks` or `omittedEvidence`.
+disclose the gap in `knownRisks` or `omittedEvidence`. Revised input needs
+a new token: a call with the old one stops and shows the scope again.
 
 ## Results
 

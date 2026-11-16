@@ -268,8 +268,9 @@ first call prepares the candidate, shows the actual scope (changed paths,
 included untracked files, omissions) and exits 23 without running any check
 or critic. The agent inspects the scope, tells you if it is not the review
 you asked for, and otherwise repeats the same call with
-`--accept-scope <token>`. The token only detects change: if the scope
-changed in between, the second call stops again before any check runs.
+`--accept-scope <token>`. The token only detects change: if the scope or
+the review input changed in between, the second call stops again before any
+check runs.
 
 ### At your own terminal
 

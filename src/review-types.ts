@@ -31,6 +31,8 @@ export interface ReviewScope {
   changedFiles: string[];
   includedUntracked: string[];
   omittedEvidence: string[];
+  /** SHA-256 of the canonical caller semantics this token was issued for. */
+  inputSha256: string;
   ignoredFiles: string;
 }
 

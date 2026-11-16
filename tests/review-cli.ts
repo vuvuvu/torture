@@ -46,6 +46,7 @@ const SCOPE: ReviewScope = {
   changedFiles: ["src/retry.ts"],
   includedUntracked: ["notes/todo.txt"],
   omittedEvidence: ["submodule vendor/lib has uncommitted changes"],
+  inputSha256: "4".repeat(64),
   ignoredFiles: "Ignored files are not enumerated or included."
 };
 
@@ -647,16 +648,18 @@ const asyncCases: Record<string, () => Promise<void> | void> = {
   "renderHuman shows a verified refusal's recorded rules and no-judgment state"() {
     const refused = verifiedResult("BLOCKED");
     refused.routeReason = "invalid-judgment";
-    refused.stages = { handoff: { result: { review: { blocker: null, judgmentValidation: { valid: false, violations: [{ rule: "judgment.obligation.missing", detail: "criterion 0 has no verdict" }] } } } } };
-    assert.match(renderHuman(refused), /Refused judgment \(rules as the receipt records them\):\n  - judgment\.obligation\.missing: criterion 0 has no verdict/);
+    refused.stages = { handoff: { result: { review: { blocker: null, judgmentValidation: { valid: false, violations: [{ rule: "judgment.coverage.missingObligation", detail: "no verdict for criterion 0" }] } } } } };
+    assert.match(renderHuman(refused), /Refused judgment \(rules as the receipt records them\):\n  - judgment\.coverage\.missingObligation: no verdict for criterion 0/);
     const noJudgment: Record<string, unknown> = { ...verifiedResult("BLOCKED"), routeReason: "reviewer-nonzero-exit", findings: null };
-    noJudgment.stages = { handoff: { result: { review: { blocker: { problem: "reviewer-failed", detail: "exit 3" } } } } };
+    // As the pipeline reports a verified route: the cause is routeReason and
+    // review.blocker is null (tests/review.ts INV-2 renders real results).
+    noJudgment.stages = { handoff: { result: { review: { blocker: null } } } };
     const text = renderHuman(noJudgment);
+    assert.match(text, /Route: BLOCKED \(reviewer-nonzero-exit\)/);
     assert.match(text, /Findings: none \(the verified receipt records no critic judgment\)/);
-    assert.match(text, /Blocker: reviewer-failed: exit 3/);
     // The same raw stage data without a verified lifecycle is not shown.
     const unverified = { ...noJudgment, lifecycle: { state: "incomplete" } };
-    assert.doesNotMatch(renderHuman(unverified), /Blocker:|Findings: none \(the verified/);
+    assert.doesNotMatch(renderHuman(unverified), /Findings: none \(the verified/);
   },
 
   "renderHuman reads no route from the exit code"() {

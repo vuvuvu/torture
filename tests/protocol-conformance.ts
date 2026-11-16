@@ -274,11 +274,10 @@ function assertBeforeChecks(outcome: CycleOutcome | Record<string, unknown>, sub
   assert.equal(outcome.receiptPath, undefined, `${label}: no receipt path`);
 }
 
-// A preflight review stop keeps its existing BLOCKED classification.
-function assertBlockedBeforeChecks(outcome: CycleOutcome | Record<string, unknown>, subject: Marked, routeReason: string, label: string): void {
-  assert.equal(outcome.route, "BLOCKED", `${label}: ${JSON.stringify(outcome)}`);
-  assert.equal(outcome.routeReason, routeReason, `${label}: routeReason`);
-  assert.equal(outcome.exitCode, 21, `${label}: exit code`);
+// A live preflight stop is an operational failure: no route, its cause in
+// `problem`, the existing exit code.
+function assertStoppedBeforeChecks(outcome: CycleOutcome | Record<string, unknown>, subject: Marked, problem: string, label: string): void {
+  assertOperational(outcome, problem, label);
   assertBeforeChecks(outcome, subject, label);
 }
 
@@ -815,15 +814,13 @@ const cases: Record<string, () => void> = {
     assertOperational(outcome, "kernel-version-unavailable", "K1");
   },
 
-  // Bounded classification: these stay review routes in slice 1.
-  "Admission, workspace and evidence stops keep their BLOCKED route": () => {
+  // I8: a stop before the critic boundary derives no route. Admission,
+  // range, workspace and evidence stops are operational failures.
+  "Admission, workspace and evidence stops are operational failures, never routes": () => {
     const noReviewer = cycle({ resolveRuntime: () => ({ ok: false, problem: "no-admitted-reviewer", probes: [] }) });
-    assert.equal(noReviewer.route, "BLOCKED");
-    assert.equal(noReviewer.routeReason, "no-admitted-reviewer");
-    assert.equal(noReviewer.reviewerInvocation, "not-invoked");
+    assertOperational(noReviewer, "no-admitted-reviewer", "admission");
     const badRange = cycle({ intent: { ...intent, base: "0".repeat(40) } });
-    assert.equal(badRange.route, "BLOCKED");
-    assert.equal(badRange.reviewerInvocation, "not-invoked");
+    assertOperational(badRange, "invalid-range", "range");
   },
 
   // R5, I7: a throw before runtime.invoke is entered means the critic was
@@ -929,7 +926,7 @@ const cases: Record<string, () => void> = {
   // prepareOnly. So every structured result of a prepare-only run says it
   // was one and carries no route, whether it stops or succeeds; success is
   // prepared with exit 0. A live run with the same stop says it was not,
-  // and keeps its route.
+  // and derives no route either: the stop precedes the critic boundary.
   "R9 every prepare-only run result says it was prepare-only and derives no route, stops included": () => {
     const dirty = buildRepo();
     writeFileSync(path.join(dirty.dir, "stray.txt"), "dirty\n");
@@ -955,12 +952,8 @@ const cases: Record<string, () => void> = {
         assert.equal(outcome.prepared, false, `${tag}: a stop is not a successful preparation`);
         assert.notEqual(outcome.exitCode, 0, `${tag}: a stop never exits 0`);
         assert.equal(outcome.reviewerInvocation, "not-invoked", tag);
-        if (prepareOnly) {
-          assert.equal(outcome.route, null, `${tag}: prepare-only derives no route, failed attempts included`);
-          assert.equal(outcome.routeReason, undefined, `${tag}: no routeReason without a route`);
-        } else if (["invalid-range", "workspace-not-clean", "packet-over-budget"].includes(problem)) {
-          assert.equal(outcome.route, "BLOCKED", `${tag}: the live stop keeps its BLOCKED route`);
-        }
+        assert.equal(outcome.route, null, `${tag}: a stop before the critic boundary derives no route in either mode`);
+        assert.equal(outcome.routeReason, undefined, `${tag}: no routeReason without a route`);
         assert.equal(JSON.parse(JSON.stringify(buildRunCommandOutput(outcome))).prepareOnly, prepareOnly, `${tag}: the printed result carries it`);
       }
     }
@@ -1248,7 +1241,8 @@ const cases: Record<string, () => void> = {
     assertBeforeChecks(prepared, prepareOnly, "P1 prepare-only");
     const oversized = marked("p1-size");
     const over = cycle({ intent: oversized.intent, maxPacketBytes: 1 });
-    assert.equal(over.routeReason, "packet-over-budget", JSON.stringify(over));
+    assert.equal(over.route, null, JSON.stringify(over));
+    assert.equal(over.problem, "packet-over-budget", JSON.stringify(over));
     assert.equal(existsSync(oversized.marker), true, "P1: the size limit itself is applied after evidence");
   },
 
@@ -1272,18 +1266,18 @@ const cases: Record<string, () => void> = {
   // established before checks. The stop keeps its BLOCKED route.
   "P3 unavailable or unadmitted reviewer fails before checks": () => {
     const none = marked("p3-none");
-    assertBlockedBeforeChecks(cycle({ intent: none.intent, resolveRuntime: () => ({ ok: false, problem: "no-admitted-reviewer", probes: [] }) }), none, "no-admitted-reviewer", "P3 none");
+    assertStoppedBeforeChecks(cycle({ intent: none.intent, resolveRuntime: () => ({ ok: false, problem: "no-admitted-reviewer", probes: [] }) }), none, "no-admitted-reviewer", "P3 none");
     const runtime = stubRuntime({});
     const unprobed = marked("p3-unprobed");
-    assertBlockedBeforeChecks(cycle({ intent: unprobed.intent, resolveRuntime: () => ({ ok: true, runtime, probes: [] }) }), unprobed, "no-admitted-reviewer", "P3 unprobed");
+    assertStoppedBeforeChecks(cycle({ intent: unprobed.intent, resolveRuntime: () => ({ ok: true, runtime, probes: [] }) }), unprobed, "no-admitted-reviewer", "P3 unprobed");
     const refused = marked("p3-refused");
     const notAdmitted = { ...runtime.probe(), admitted: false, errors: ["not logged in"] };
     const outcome = cycle({ intent: refused.intent, resolveRuntime: () => ({ ok: true, runtime, probes: [notAdmitted] }) });
-    assertBlockedBeforeChecks(outcome, refused, "no-admitted-reviewer", "P3 refused");
+    assertStoppedBeforeChecks(outcome, refused, "no-admitted-reviewer", "P3 refused");
     assert.ok(outcome.violations?.some((entry) => entry.rule === "runtime.admission"), "P3: the probe summary is reported");
     const viaCli = marked("p3-cli");
     const { status, json } = runCli(["run", "--intent", writeIntentFile(viaCli.intent), "--reviewer", "no-such-reviewer", "--out", path.join(work, "runs-p3-cli")]);
-    assertBlockedBeforeChecks(json, viaCli, "no-admitted-reviewer", "P3 via CLI");
+    assertStoppedBeforeChecks(json, viaCli, "no-admitted-reviewer", "P3 via CLI");
     assert.equal(status, 21);
   },
 
@@ -1305,7 +1299,7 @@ const cases: Record<string, () => void> = {
       const subject = marked(`p4-${label.replace(/ /g, "-")}`);
       let invoked = 0;
       const outcome = cycle({ intent: subject.intent, resolveRuntime: admitted(stubRuntime({ invoke: () => { invoked += 1; return completed(); } })), ...overrides });
-      assertBlockedBeforeChecks(outcome, subject, routeReason, `P4 ${label}`);
+      assertStoppedBeforeChecks(outcome, subject, routeReason, `P4 ${label}`);
       assert.ok(outcome.violations?.some((entry) => entry.rule === rule), `P4 ${label}: ${rule} is reported`);
       assert.equal(invoked, 0, `P4 ${label}: the critic is never invoked`);
     }
@@ -1318,16 +1312,16 @@ const cases: Record<string, () => void> = {
     const subject = buildRepo();
     const inside = marked("p5-inside", subject);
     const insideOut = path.join(subject.dir, "runs-inside");
-    assertBlockedBeforeChecks(cycle({ intent: inside.intent, artifactStore: undefined, outDir: insideOut }), inside, "artifact-dir-inside-review-workspace", "P5 inside");
+    assertStoppedBeforeChecks(cycle({ intent: inside.intent, artifactStore: undefined, outDir: insideOut }), inside, "artifact-dir-inside-review-workspace", "P5 inside");
     assert.equal(existsSync(insideOut), false, "P5: nothing is created inside the review repository");
     writeFileSync(path.join(subject.dir, ".git", "info", "exclude"), "ignored-runs/\n");
     const ignored = marked("p5-ignored", subject);
-    assertBlockedBeforeChecks(cycle({ intent: ignored.intent, artifactStore: undefined, outDir: path.join(subject.dir, "ignored-runs") }), ignored, "artifact-dir-inside-review-workspace", "P5 ignored");
+    assertStoppedBeforeChecks(cycle({ intent: ignored.intent, artifactStore: undefined, outDir: path.join(subject.dir, "ignored-runs") }), ignored, "artifact-dir-inside-review-workspace", "P5 ignored");
     const atRoot = marked("p5-root", subject);
-    assertBlockedBeforeChecks(cycle({ intent: atRoot.intent, artifactStore: undefined, outDir: subject.dir }), atRoot, "artifact-dir-inside-review-workspace", "P5 repository root");
+    assertStoppedBeforeChecks(cycle({ intent: atRoot.intent, artifactStore: undefined, outDir: subject.dir }), atRoot, "artifact-dir-inside-review-workspace", "P5 repository root");
     const relative = marked("p5-relative", subject);
     const { status, json } = runCli(["run", "--intent", writeIntentFile(relative.intent), "--reviewer", "no-such-reviewer", "--out", "rel-runs"], process.env, subject.dir);
-    assertBlockedBeforeChecks(json, relative, "artifact-dir-inside-review-workspace", "P5 relative via CLI");
+    assertStoppedBeforeChecks(json, relative, "artifact-dir-inside-review-workspace", "P5 relative via CLI");
     assert.equal(status, 21);
     assert.equal(git(subject.dir, ["status", "--porcelain", "--untracked-files=all", "--ignored"]), "", "P5: the review repository is untouched");
   },
@@ -1340,10 +1334,10 @@ const cases: Record<string, () => void> = {
     const link = path.join(work, "link-to-repo-p6");
     symlinkSync(subject.dir, link, "dir");
     const viaOut = marked("p6-out", subject);
-    assertBlockedBeforeChecks(cycle({ intent: viaOut.intent, artifactStore: undefined, outDir: path.join(link, "runs") }), viaOut, "artifact-dir-inside-review-workspace", "P6 --out");
+    assertStoppedBeforeChecks(cycle({ intent: viaOut.intent, artifactStore: undefined, outDir: path.join(link, "runs") }), viaOut, "artifact-dir-inside-review-workspace", "P6 --out");
     const viaHome = marked("p6-home", subject);
     const outcome = withEnv("TORTURE_HOME", link, () => cycle({ intent: viaHome.intent, artifactStore: undefined }));
-    assertBlockedBeforeChecks(outcome, viaHome, "artifact-dir-inside-review-workspace", "P6 TORTURE_HOME");
+    assertStoppedBeforeChecks(outcome, viaHome, "artifact-dir-inside-review-workspace", "P6 TORTURE_HOME");
     assert.equal(git(subject.dir, ["status", "--porcelain", "--untracked-files=all", "--ignored"]), "", "P6: the review repository is untouched");
   },
 
@@ -1353,11 +1347,11 @@ const cases: Record<string, () => void> = {
     const subject = buildRepo();
     const configured = marked("p7-configured", subject);
     const first = runCli(["run", "--intent", writeIntentFile(configured.intent), "--reviewer", "no-such-reviewer"], envWith({ TORTURE_HOME: path.join(subject.dir, "torture-home") }));
-    assertBlockedBeforeChecks(first.json, configured, "artifact-dir-inside-review-workspace", "P7 TORTURE_HOME");
+    assertStoppedBeforeChecks(first.json, configured, "artifact-dir-inside-review-workspace", "P7 TORTURE_HOME");
     assert.equal(first.status, 21);
     const builtIn = marked("p7-default", subject);
     const second = runCli(["run", "--intent", writeIntentFile(builtIn.intent), "--reviewer", "no-such-reviewer"], envWith({ HOME: subject.dir, USERPROFILE: subject.dir }));
-    assertBlockedBeforeChecks(second.json, builtIn, "artifact-dir-inside-review-workspace", "P7 ~/.torture/runs");
+    assertStoppedBeforeChecks(second.json, builtIn, "artifact-dir-inside-review-workspace", "P7 ~/.torture/runs");
     assert.equal(second.status, 21);
     const prepareOnly = marked("p7-prepare", subject);
     const third = runCli(["run", "--intent", writeIntentFile(prepareOnly.intent), "--prepare-only"], envWith({ TORTURE_HOME: path.join(subject.dir, "torture-home") }));
@@ -1471,7 +1465,7 @@ const cases: Record<string, () => void> = {
           resolveRuntime: admitted(stubRuntime({ invoke: () => { invoked += 1; return completed(); } }))
         });
         if (prepareOnly) assertPrepareOnlyStopBeforeChecks(outcome, subject, "supporting-content", tag);
-        else assertBlockedBeforeChecks(outcome, subject, "supporting-content", tag);
+        else assertStoppedBeforeChecks(outcome, subject, "supporting-content", tag);
         assert.ok(typeof outcome.detail === "string" && outcome.detail.startsWith(`${selection.path}:`), `${tag}: the selection is named`);
         assert.equal(invoked, 0, `${tag}: the critic is never invoked`);
       }
@@ -2027,21 +2021,24 @@ const cases: Record<string, () => void> = {
     assertReason(result, "verification-none", "H5");
   },
 
-  // H6: a pre-packet BLOCKED stop produced a review route that exists only
-  // in the run result. A review occurred; no critic was invoked.
-  "H6 pre-packet BLOCKED stop hands off with the run result's route": () => {
+  // H6: a stop before the packet derives no route. It hands off as no
+  // review, with the stop as the blocker; no critic was invoked.
+  "H6 a pre-packet stop hands off as no review with the stop as its blocker": () => {
     const preparation = preparedSubject();
     writeFileSync(path.join(preparation.repo as string, "stray.txt"), "dirty\n");
     const { outcome, run } = reviewed(preparation, "APPROVED");
-    assert.equal(outcome.routeReason, "workspace-not-clean");
+    assert.equal(outcome.route, null);
+    assert.equal(outcome.problem, "workspace-not-clean");
     const { result } = handoff({ scope: "accepted", preparation: supplied(preparation), runResult: supplied(run) });
     assert.equal(result.verification.state, "none");
-    assert.equal(result.review.route, "BLOCKED");
-    assert.equal(result.review.routeReason, "workspace-not-clean");
-    assert.equal(result.review.routeSource, "run-result");
-    assert.equal(result.review.occurred, true, "H6: a review route was produced");
-    assert.equal(result.invocation.state, "not-invoked", "H6: occurred does not mean a critic was invoked");
+    assert.equal(result.review.route, null);
+    assert.equal(result.review.routeReason, null);
+    assert.equal(result.review.routeSource, null);
+    assert.equal(result.review.occurred, false, "H6: no review route was derived");
+    assert.equal(result.review.blocker?.problem, "workspace-not-clean", "H6: the stop is the blocker");
+    assert.equal(result.invocation.state, "not-invoked");
     assert.equal(result.lifecycle.state, "incomplete");
+    assertReason(result, "no-review-occurred", "H6");
   },
 
   // H7, I7: an indeterminate invocation state is carried through, never
@@ -2247,13 +2244,13 @@ const cases: Record<string, () => void> = {
     assert.equal(stitchedFailure.invocation.state, "unavailable");
 
     // Without a receipt, an inconsistent run result does not supply the
-    // route either: a pre-packet BLOCKED from another attempt stitched to a
+    // blocker either: a pre-packet stop from another attempt stitched to a
     // prepare-only packet reports no route and no blocker.
     const dirty = preparedSubject();
     const stray = path.join(dirty.repo as string, "stray.txt");
     writeFileSync(stray, "dirty\n");
     const blockedRun = reviewed(dirty, "APPROVED");
-    assert.equal(blockedRun.run.routeReason, "workspace-not-clean");
+    assert.equal(blockedRun.run.problem, "workspace-not-clean");
     const prepareOnly = reviewed(preparation, "prepare-only");
     const stitchedBlocked = handoff({
       scope: "accepted",
@@ -2547,8 +2544,8 @@ const cases: Record<string, () => void> = {
     const dirty = preparedSubject();
     writeFileSync(path.join(dirty.repo as string, "stray.txt"), "dirty\n");
     const prePacket = handoff({ scope: "accepted", preparation: supplied(dirty), runResult: supplied(reviewed(dirty, "APPROVED").run) }).result;
-    assert.equal(prePacket.review.routeReason, "workspace-not-clean");
-    assert.equal(prePacket.review.judgmentValidation, null, "H24 pre-packet BLOCKED");
+    assert.equal(prePacket.review.blocker?.problem, "workspace-not-clean");
+    assert.equal(prePacket.review.judgmentValidation, null, "H24 pre-packet stop");
 
     const unstored = preparedSubject();
     const store = { ...createFsArtifactStore({ baseDir: path.join(work, "h24-runs") }), writeReceipt: () => ({ ok: false, problem: "disk-full" }) };
@@ -2873,7 +2870,8 @@ const cases: Record<string, () => void> = {
   "C12 cleanup after an early lifecycle failure": () => {
     const preparation = preparedSubject();
     const outcome = cycle({ intent: intentFor(preparation, { supportingFiles: [{ path: "missing.txt" }] }), resolveRuntime: judging("APPROVED") });
-    assert.equal(outcome.route, "BLOCKED", JSON.stringify(buildRunCommandOutput(outcome)));
+    assert.equal(outcome.route, null, JSON.stringify(buildRunCommandOutput(outcome)));
+    assert.equal(outcome.problem, "supporting-content");
     assert.equal(outcome.packetPath, undefined, "C12: the run stopped before the packet");
     assertRemoved(cleanup(preparation), preparation, "C12");
   },
@@ -2993,10 +2991,10 @@ const cases: Record<string, () => void> = {
     }
   },
 
-  // L2, terminal diagnostic progression (I7, I8): a review stopped before
-  // the critic still hands off, incomplete, with the run result's route,
-  // and the subject is still disposed of.
-  "L2 BLOCKED before the critic is handed off and cleaned up": () => {
+  // L2, terminal diagnostic progression (I7, I8): a run stopped before the
+  // critic still hands off, incomplete, as no review with the stop as its
+  // blocker, and the subject is still disposed of.
+  "L2 a stop before the critic is handed off as no review and cleaned up": () => {
     const variants: Array<[string, (lifecycle: Lifecycle) => Partial<CycleOptions>, Counts]> = [
       ["workspace-not-clean", (lifecycle) => {
         writeFileSync(path.join(lifecycle.preparation.repo as string, "stray.txt"), "dirty\n");
@@ -3009,9 +3007,7 @@ const cases: Record<string, () => void> = {
     for (const [reason, options, counts] of variants) {
       const lifecycle = startLifecycle(`L2 ${reason}`);
       const { outcome, runFile } = runLifecycle(lifecycle, options(lifecycle));
-      assert.equal(outcome.route, "BLOCKED", `L2 ${reason}: ${JSON.stringify(outcome)}`);
-      assert.equal(outcome.routeReason, reason);
-      assert.equal(outcome.reviewerInvocation, "not-invoked");
+      assertOperational(outcome, reason, `L2 ${reason}`);
       assert.equal(outcome.packetPath, undefined, `L2 ${reason}: no packet`);
       assert.equal(outcome.receipt, undefined, `L2 ${reason}: no receipt`);
       assert.equal(existsSync(path.join(lifecycle.home, "runs")) && readdirSync(path.join(lifecycle.home, "runs")).length > 0, false, `L2 ${reason}: no run directory`);
@@ -3019,11 +3015,12 @@ const cases: Record<string, () => void> = {
       const { status, json } = handOffLifecycle(lifecycle, runFile);
       assert.equal(status, 21);
       assert.equal(json.lifecycle.state, "incomplete");
-      assert.deepEqual(json.lifecycle.reasons, ["preparation-continuity-not-checked", "verification-none"], `L2 ${reason}: ${JSON.stringify(json.lifecycle)}`);
-      assert.equal(json.review.route, "BLOCKED");
-      assert.equal(json.review.routeReason, reason);
-      assert.equal(json.review.routeSource, "run-result");
-      assert.equal(json.review.occurred, true);
+      assert.deepEqual(json.lifecycle.reasons, ["preparation-continuity-not-checked", "no-review-occurred", "verification-none"], `L2 ${reason}: ${JSON.stringify(json.lifecycle)}`);
+      assert.equal(json.review.route, null);
+      assert.equal(json.review.routeReason, null);
+      assert.equal(json.review.routeSource, null);
+      assert.equal(json.review.occurred, false);
+      assert.equal(json.review.blocker?.problem, reason);
       assert.equal(json.verification.state, "none");
       assert.equal(json.invocation.state, "not-invoked");
       cleanUpLifecycle(lifecycle);

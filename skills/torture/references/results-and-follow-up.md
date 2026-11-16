@@ -16,7 +16,7 @@ Exit 21 from `torture review` is always a verified `BLOCKED`. Never infer a rout
 | --- | --- |
 | `APPROVED` | No material issue was found for this mission against this packet. |
 | `LOOP` | Report concrete findings. |
-| `BLOCKED` | Report the evidence, workspace, reviewer, or persistence blocker. |
+| `BLOCKED` | The review could not reach an admissible decision. Report the cause named by `routeReason`. |
 | `ESCALATE` | Return the identified decision to its owner. |
 
 ## Fields
@@ -26,7 +26,7 @@ Exit 21 from `torture review` is always a verified `BLOCKED`. Never infer a rout
 - `verification.state` and `verification.receiptPath`: only `verified` makes the review result usable.
 - `invocation.state`: whether a critic was called: `not-invoked`, `invoked` or `indeterminate`. Only `not-invoked` may preserve retry authority, under the protocol's same-review conditions; `invoked` and `indeterminate` never do.
 - `checks`: each declared check's `command`, `exitStatus` and `timedOut`, from the verified packet. Empty when no verified packet exists.
-- `scope`: source, base, original candidate, exact candidate, `candidateTree`, `temporaryCommit`, `changedFiles`, `includedUntracked`, `omittedEvidence`, `ignoredFiles` and the `token`.
+- `scope`: source, base, original candidate, exact candidate, `candidateTree`, `temporaryCommit`, `changedFiles`, `includedUntracked`, `omittedEvidence`, `inputSha256` (the hash of your review input the token was issued for), `ignoredFiles` and the `token`. The token covers all of these except the exact candidate id and the fixed `ignoredFiles` text.
 - `cleanup`: the guarded cleanup result. `cleanup: "removed"` means the disposable repository was removed. A refusal (`problem` names why) leaves it in place; report it and never delete the subject by name or path.
 - `artifacts`: paths of the retained records (`directory`, `input`, `doctor`, `preparation`, `scope`, `intent`, `run`, `handoff`, `cleanup`, `final`, `packet`, `receipt`), present only for records actually written.
 - `authority`, `nextAction`: what the result does not authorize, and the next step it supports.
@@ -36,14 +36,14 @@ Exit 21 from `torture review` is always a verified `BLOCKED`. Never infer a rout
 
 When `lifecycle.state` and `verification.state` are both `verified` and `route` is set, `stages.handoff.result` is the verified handoff. Read these from it:
 
-- `review.blocker`: the cause on a `BLOCKED` route.
+- The cause of a `BLOCKED` route is the top-level `routeReason`: `valid-judgment` (the critic's own judgment was `BLOCKED`; report its findings), `invalid-judgment` (the judgment was refused; see `review.judgmentValidation` below), `reviewer-` followed by the failure (the reviewer failed or timed out), `critic-time-source-mutation` (the review repository changed between the observations taken before the checks and after the critic), or `workspace-observation-unavailable`. `review.blocker` is `null` on a verified route: it names a stop that derived no route, which is reported at the top level as `problem`.
 - `provenance.reviewer`: the reviewer runtime and version.
 - `review.judgmentValidation`: what the persisted receipt records about the critic's judgment against the admission rules, namely whether it is consistent with them (`valid`) and which rules it broke (`violations`, each a `rule` and a `detail`). `valid: true` does not mean the judgment decided the route: a source change during review, an unobservable review workspace, or an unadmitted or failed reviewer routes `BLOCKED` first, so read `routeReason`. Keep what is recorded apart from what is verified:
   - With a receipt that records a critic judgment, the recorded `valid` flag and ordered rule ids match a deterministic re-validation of that judgment against the packet.
   - With a receipt that records no judgment (the critic was skipped, or its output could not be read as a judgment; a reviewer that fails may or may not leave a readable one), verification confirmed only that `valid` is `false` and that the route is consistent; the rule ids are recorded, not re-derived. `findings` is `null` when the receipt records no judgment, so when it is `null`, do not report the rule ids as confirmed.
   - In every case the `detail` text is the receipt's recorded wording, relayed and not re-checked.
   - When `routeReason` is `invalid-judgment`, the judgment was refused: report the violations as the reason, as confirmed or as recorded only per the above. `findings` are what the critic recorded in that refused judgment; report them as the critic's, not as the review outcome, and never read an empty list as "nothing was wrong".
-  - For any other route reason, the route reason and `review.blocker` give the cause; do not present a recorded `valid: false` as what caused that route. On any `BLOCKED` route, never read a recorded `valid: true` or empty `findings` as a clean review.
+  - For any other route reason, the route reason gives the cause; do not present a recorded `valid: false` as what caused that route. On any `BLOCKED` route, never read a recorded `valid: true` or empty `findings` as a clean review.
   - `valid: true` means only that the judgment is consistent with the admission rules, not that the critic investigated well or that the candidate is correct.
 
 Anything in `stages` without a verified lifecycle and verification is unverified: report it, if at all, as what a stage recorded, next to the verification state, never as the review outcome.
@@ -56,7 +56,7 @@ Write the summary from the review result. If you discuss individual criterion or
 
 - **Route or stop:** `route` and `routeReason`, or `status` with `problem` and `detail` when there was no review.
 - **Claim tested:** the mission and criteria from your input, and the worker claims.
-- **Findings, blocker or refusal:** `findings` or the verified `review.blocker`; for `invalid-judgment`, the refused rules from `review.judgmentValidation`, marked as verified or as recorded only.
+- **Findings, cause or refusal:** `findings`; for a `BLOCKED` route, the cause from `routeReason`; for `invalid-judgment`, the refused rules from `review.judgmentValidation`, marked as verified or as recorded only.
 - **Checks:** each declared check and its outcome from `checks`, including failures and timeouts.
 - **Evidence scope:** which source state was requested, the base, the exact candidate, whether it is a temporary review commit created only in the review repository, the included untracked files, every omission, and how you judged the scope before accepting it. For a committed candidate, make clear that current dirty source files were outside the review.
 - **Reviewer runtime:** the verified `provenance.reviewer` runtime and version, and who chose it: the human, or you because it was the only installed reviewer runtime.
