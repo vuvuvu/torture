@@ -25,8 +25,9 @@ function hasContent(value: unknown): value is string {
 // The intent-provenance decision D1 remains open.
 // schemas/intent.schema.json must accept and refuse exactly what this
 // function does; change both together. Unknown keys are deliberately
-// ignored by both. Mission, criteria, worker claims, callerRequest and check
-// commands must contain a non-whitespace character (see hasContent).
+// ignored by both. Mission, criteria, worker claims, callerRequest, check
+// commands and every knownRisks or omittedEvidence entry must contain a
+// non-whitespace character (see hasContent).
 // Reference: docs/trust-model.md, "Intent boundary"; docs/calling-torture.md,
 // "Intent"; check plan "intent schema mirrors validateIntent on every probe
 // case" (fixtures/intent/intent-parity-cases.json).
@@ -101,8 +102,16 @@ export function validateIntent(intent: unknown): Violation[] {
   }
   for (const key of ["knownRisks", "omittedEvidence"] as const) {
     const value = intent[key] ?? [];
-    if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) {
+    // Disclosures are optional, but an entry that is present must say
+    // something: packet validation refuses an empty entry, and that refusal
+    // would otherwise arrive only after the declared checks had run.
+    // Admission may be stricter than packet validation, never looser.
+    // Reference: check plan "an admitted intent always yields a packet"
+    // (INV-4); parity cases in fixtures/intent/intent-parity-cases.json.
+    if (!Array.isArray(value)) {
       violations.push(violation(`intent.schema.${key}`, "must be an array of strings"));
+    } else if (value.some((entry) => !hasContent(entry))) {
+      violations.push(violation(`intent.schema.${key}`, "every entry must be a string with non-whitespace content"));
     }
   }
   return violations;

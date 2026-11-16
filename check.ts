@@ -43,6 +43,8 @@ const KNOWN_KINDS = new Set([
   "packet-validation",
   "budget",
   "intent-schema-parity",
+  "intent-packet-admission",
+  "judgment-schema-parity",
   "reviewer-invocation",
   "reviewer-usage",
   "source-invariant",
@@ -133,20 +135,24 @@ const SUPPORTED_SCHEMA_KEYWORDS = new Set([
   "type", "const", "enum", "pattern", "minLength", "minItems", "items", "required", "properties", "if", "then"
 ]);
 
-function assertOnlySupportedSchemaKeywords(schema: any, at: string): void {
+// The judgment schema additionally closes its objects and bounds an index.
+// Kept apart so the intent schema cannot start using either unnoticed.
+const JUDGMENT_SCHEMA_KEYWORDS = new Set([...SUPPORTED_SCHEMA_KEYWORDS, "additionalProperties", "minimum"]);
+
+function assertOnlySupportedSchemaKeywords(schema: any, at: string, supported: Set<string> = SUPPORTED_SCHEMA_KEYWORDS): void {
   assert.ok(schema !== null && typeof schema === "object" && !Array.isArray(schema), `${at}: schema node must be a non-null object`);
   for (const keyword of Object.keys(schema)) {
-    assert.ok(SUPPORTED_SCHEMA_KEYWORDS.has(keyword), `${at}: unsupported schema keyword "${keyword}" — teach the parity evaluator before using it`);
+    assert.ok(supported.has(keyword), `${at}: unsupported schema keyword "${keyword}" — teach the parity evaluator before using it`);
   }
   for (const [key, subschema] of Object.entries(schema.properties ?? {})) {
-    assertOnlySupportedSchemaKeywords(subschema, `${at}.properties.${key}`);
+    assertOnlySupportedSchemaKeywords(subschema, `${at}.properties.${key}`, supported);
   }
   if (schema.items !== undefined) {
-    assertOnlySupportedSchemaKeywords(schema.items, `${at}.items`);
+    assertOnlySupportedSchemaKeywords(schema.items, `${at}.items`, supported);
   }
   for (const branch of ["if", "then"] as const) {
     if (schema[branch] !== undefined) {
-      assertOnlySupportedSchemaKeywords(schema[branch], `${at}.${branch}`);
+      assertOnlySupportedSchemaKeywords(schema[branch], `${at}.${branch}`, supported);
     }
   }
 }
@@ -172,9 +178,11 @@ function schemaValidate(schema: any, value: unknown): boolean {
   }
   if (schema.type !== undefined) {
     const allowed = Array.isArray(schema.type) ? schema.type : [schema.type];
-    if (!allowed.includes(schemaTypeOf(value))) return false;
+    const actual = schemaTypeOf(value);
+    if (!allowed.includes(actual) && !(allowed.includes("integer") && Number.isInteger(value))) return false;
     if (value === null) return true;
   }
+  if (typeof value === "number" && schema.minimum !== undefined && value < schema.minimum) return false;
   if (typeof value === "string") {
     if (schema.minLength !== undefined && value.length < schema.minLength) return false;
     if (schema.pattern !== undefined && new RegExp(schema.pattern).test(value) === false) return false;
@@ -195,6 +203,11 @@ function schemaValidate(schema: any, value: unknown): boolean {
     for (const [key, subschema] of Object.entries(schema.properties ?? {})) {
       if (Object.prototype.hasOwnProperty.call(record, key) && !schemaValidate(subschema, record[key])) return false;
     }
+    if (schema.additionalProperties === false) {
+      for (const key of Object.keys(record)) {
+        if (!Object.prototype.hasOwnProperty.call(schema.properties ?? {}, key)) return false;
+      }
+    }
   }
   return true;
 }
@@ -210,6 +223,176 @@ function runIntentSchemaParityFixture(fixture: any): void {
     assert.equal(schemaValid, entry.expectedValid, `${entry.name}: schema verdict`);
     assert.equal(schemaValid, kernelValid, `${entry.name}: schema and validator must agree`);
   }
+}
+
+// INV-4: admission implies a packet. Any intent validateIntent admits must
+// reach a persisted packet; a refusal that packet validation would make has
+// to be made at admission, before a declared check can run. Admission may be
+// stricter than packet validation, never looser. The edge values are placed
+// by this test in every caller string position, so the property does not
+// depend on which positions the validator happens to examine.
+// Reference: docs/integration-protocol.md "Preflight"; audit finding C-06.
+function runIntentPacketAdmissionFixture(fixture: any): void {
+  const repo = buildScenarioRepo();
+  const runsDir = mkdtempSync(path.join(tmpdir(), "torture-admission-"));
+  try {
+    const subject = { repo: repo.dir, base: repo.base, candidate: repo.candidate };
+    const valid: Record<string, unknown> = {
+      intentVersion: "2", ...subject, mission: "m", acceptanceCriteria: ["c"], intentSource: "harness", callerRequest: "r",
+      workerClaims: ["w"], checks: [{ command: "true" }], supportingFiles: [{ path: "b.txt" }], knownRisks: ["k"], omittedEvidence: ["o"]
+    };
+    const positions: Record<string, (edge: string) => unknown> = {
+      mission: (edge) => edge, callerRequest: (edge) => edge, acceptanceCriteria: (edge) => ["c", edge], workerClaims: (edge) => [edge],
+      knownRisks: (edge) => ["k", edge], omittedEvidence: (edge) => [edge], checks: (edge) => [{ command: edge }]
+    };
+    const candidates: { name: string; intent: Record<string, unknown> }[] = [];
+    for (const [field, make] of Object.entries(positions)) {
+      // Empty, whitespace-only, and two values that are not ECMAScript
+      // whitespace and so must be admitted and survive to the packet.
+      for (const edge of ["", " ", "\t\n", " ", "​", " x "]) {
+        if (field === "checks" && edge === "​") continue; // not a runnable command
+        candidates.push({ name: `${field}=${JSON.stringify(edge)}`, intent: { ...valid, [field]: make(edge) } });
+      }
+    }
+    // Every admitted parity case, rebound to a real subject with a harmless check.
+    for (const entry of fixture.cases) {
+      if (entry.expectedValid !== true) continue;
+      const intent: Record<string, unknown> = { ...entry.intent, ...subject, checks: [{ command: "true" }] };
+      if (Array.isArray(intent.supportingFiles)) intent.supportingFiles = [{ path: "b.txt" }];
+      candidates.push({ name: `parity case "${entry.name}"`, intent });
+    }
+    let admitted = 0;
+    let refused = 0;
+    for (const [index, entry] of candidates.entries()) {
+      if (validateIntent(entry.intent).length > 0) {
+        refused += 1;
+        continue;
+      }
+      admitted += 1;
+      const outcome = runCycle({ intent: entry.intent, prepareOnly: true, outDir: path.join(runsDir, String(index)) });
+      assert.equal(outcome.prepared, true, `INV-4 ${entry.name}: admitted at intent validation but no packet (${outcome.problem})`);
+      const packet = readJsonFile(outcome.packetPath as string);
+      assert.ok(packet.ok && validatePacket(packet.value).length === 0, `INV-4 ${entry.name}: the persisted packet validates`);
+    }
+    // Not vacuous in either direction.
+    assert.ok(admitted >= 15, `INV-4: expected the admitted set to be exercised, got ${admitted}`);
+    assert.ok(refused >= 20, `INV-4: expected blank edge values to be refused at admission, got ${refused}`);
+    // The two positions audit finding C-06 named: refused at admission.
+    for (const field of ["knownRisks", "omittedEvidence"]) {
+      for (const edge of ["", " ", "\t\n"]) {
+        assert.ok(validateIntent({ ...valid, [field]: [edge] }).some((entry) => entry.rule === `intent.schema.${field}`), `INV-4 ${field}=${JSON.stringify(edge)} is refused at admission`);
+      }
+    }
+  } finally {
+    rmSync(repo.dir, { recursive: true, force: true });
+    rmSync(runsDir, { recursive: true, force: true });
+  }
+}
+
+// INV-5: the published judgment schema and the kernel validator, compared
+// for a judgment bound to a current-version packet. Kernel "shape" here is
+// every violation that is not a contradiction, a binding, or a per-index
+// coverage rule, because the schema cannot express those.
+// What must hold: whatever the schema accepts, the kernel's shape rules
+// accept; and every schema-derived defect (a missing required key, a wrong
+// type, a value outside an enum, an empty required string) is refused by both.
+// The recorded gap: the schema closes every object (additionalProperties:
+// false) and the kernel ignores unknown keys. The bundled reviewer CLIs
+// enforce the schema, so this matters only for an adapter that does not.
+// Rejecting unknown keys is a stricter judgment rule, and frozen receipts
+// must keep verifying, so it waits for the next packet version. This test
+// pins the gap to exactly the unknown-key cases: it fails if the gap widens,
+// and also if it closes, so that closing it is a deliberate versioned change.
+// Reference: docs/governance.md GOV-10; fixtures/receipt-compat/README.md;
+// audit finding C-07.
+function runJudgmentSchemaParityFixture(fixture: any): void {
+  const schema = JSON.parse(readFileSync(JUDGMENT_SCHEMA_PATH, "utf8"));
+  assertOnlySupportedSchemaKeywords(schema, "judgment.schema.json", JUDGMENT_SCHEMA_KEYWORDS);
+  const packet = fixture.packet as ReviewPacket;
+  assert.equal(packet.version, "1.1", "INV-5 compares against a current-version packet");
+  const SCHEMA_INEXPRESSIBLE = /^judgment\.(contradiction\.|binding\.|coverage\.(missingObligation|unknownObligation|duplicateObligation)$)/;
+  const kernelShapeValid = (judgment: unknown): boolean =>
+    validateJudgment({ judgment, packet }).violations.every((entry) => SCHEMA_INEXPRESSIBLE.test(entry.rule));
+  // A judgment with one entry in every array, so each object level is exercised.
+  const base: Record<string, any> = {
+    ...structuredClone(fixture.judgment), status: "LOOP",
+    findings: [{ severity: "major", faultDomain: "EVIDENCE_GAP", confidence: "HIGH", issue: "i", evidence: "e", requiredAction: "a", requiredEvidence: "r", suggestedResolution: "s" }],
+    unsupportedOrAmbiguousClaims: [{ claim: "c", status: "UNSUPPORTED", requiredResolution: "r" }],
+    criticRouting: { returnTo: "Worker", reason: "r" }
+  };
+  assert.equal(schemaValidate(schema, base), true, "INV-5: the base judgment satisfies the schema");
+  assert.equal(kernelShapeValid(base), true, "INV-5: and the kernel's shape rules");
+
+  // Walk the schema: every object node, addressed by a path into `base`.
+  const nodes: { at: string; node: any; path: (string | number)[] }[] = [];
+  const walk = (node: any, at: string, where: (string | number)[]): void => {
+    if (node.type === "object") {
+      nodes.push({ at, node, path: where });
+      for (const [key, sub] of Object.entries(node.properties ?? {})) walk(sub, `${at}.${key}`, [...where, key]);
+    } else if (node.type === "array" && node.items !== undefined) {
+      walk(node.items, `${at}[0]`, [...where, 0]);
+    }
+  };
+  walk(schema, "judgment", []);
+  assert.equal(nodes.length, 6, "INV-5: top level, finding, evidence entry, claim, verdict and routing");
+  const mutate = (where: (string | number)[], change: (target: Record<string, any>) => void): Record<string, any> => {
+    const copy = structuredClone(base);
+    let target: any = copy;
+    for (const step of where) target = target[step];
+    assert.ok(target !== undefined && typeof target === "object", `INV-5: base has no object at ${where.join(".")}`);
+    change(target);
+    return copy;
+  };
+  let defects = 0;
+  const gap: string[] = [];
+  for (const { at, node, path: where } of nodes) {
+    assert.equal(node.additionalProperties, false, `INV-5 ${at}: the schema closes this object`);
+    for (const key of node.required as string[]) {
+      const sub = node.properties[key];
+      const wrongType = sub.type === "string" ? 7 : "not the declared type";
+      const variants: [string, (target: Record<string, any>) => void][] = [
+        ["missing", (target) => { delete target[key]; }],
+        ["wrong type", (target) => { target[key] = wrongType; }],
+        ["null", (target) => { target[key] = null; }]
+      ];
+      if (sub.enum !== undefined || sub.const !== undefined) variants.push(["outside the allowed values", (target) => { target[key] = "NOT_A_DECLARED_VALUE"; }]);
+      if (sub.minLength !== undefined) variants.push(["empty string", (target) => { target[key] = ""; }]);
+      if (sub.minimum !== undefined) variants.push(["below minimum", (target) => { target[key] = sub.minimum - 1; }], ["fractional", (target) => { target[key] = 0.5; }]);
+      for (const [label, change] of variants) {
+        const judgment = mutate(where, change);
+        defects += 1;
+        assert.equal(schemaValidate(schema, judgment), false, `INV-5 ${at}.${key} ${label}: the schema refuses it`);
+        assert.equal(kernelShapeValid(judgment), false, `INV-5 ${at}.${key} ${label}: the kernel refuses it`);
+      }
+    }
+    // The recorded gap, one case per object level.
+    const extra = mutate(where, (target) => { target.nonBlockingNotes = ["a concern outside every field the admission rules read"]; });
+    assert.equal(schemaValidate(schema, extra), false, `INV-5 ${at}: the schema refuses an unknown key`);
+    if (kernelShapeValid(extra)) gap.push(at);
+  }
+  assert.ok(defects >= 80, `INV-5: expected the schema walk to generate the defect set, got ${defects}`);
+  assert.deepEqual(gap, nodes.map((entry) => entry.at), "INV-5: the kernel admits an unknown key at every object level; this is the recorded gap (C-07). If it closed, version the rule and update this list");
+
+  // One direction over every judgment the repository holds: a judgment the
+  // schema accepts never fails the kernel's shape rules.
+  const held: { name: string; judgment: unknown }[] = [];
+  for (const file of readdirSync(path.join(root, "fixtures", "judgment")).filter((entry) => entry.endsWith(".json"))) {
+    held.push({ name: file, judgment: loadFixture(`judgment/${file}`).judgment });
+  }
+  const compat = path.join(root, "fixtures", "receipt-compat");
+  for (const version of readdirSync(compat).filter((entry) => entry.startsWith("v"))) {
+    for (const dir of readdirSync(path.join(compat, version))) {
+      const receipt = loadJson(path.join(compat, version, dir, "receipt.json"));
+      if (receipt.judgment !== null) held.push({ name: `frozen ${version}/${dir}`, judgment: receipt.judgment });
+    }
+  }
+  let schemaAccepted = 0;
+  for (const entry of held) {
+    if (!schemaValidate(schema, entry.judgment)) continue;
+    schemaAccepted += 1;
+    assert.equal(kernelShapeValid(entry.judgment), true, `INV-5 ${entry.name}: the schema accepts it, so the kernel's shape rules must`);
+  }
+  assert.ok(held.length >= 30 && schemaAccepted >= 5, `INV-5: ${schemaAccepted} of ${held.length} held judgments satisfy the schema`);
 }
 
 function runReviewerInvocationFixture(fixture: any): void {
@@ -2092,7 +2275,19 @@ function runReviewerTimeoutInputScenario(): void {
       encoding: "utf8"
     });
     assert.equal(cli.status, 64, `CLI timeout ${raw}: ${cli.stderr}`);
+    // --max-packet-bytes is parsed as strictly: digits only (audit finding C-09).
+    const budget = spawnSync(process.execPath, [path.join(root, "src", "cli.ts"), "run", "--intent", "unused.json", "--prepare-only", "--max-packet-bytes", raw], {
+      cwd: root,
+      encoding: "utf8"
+    });
+    assert.equal(budget.status, 64, `CLI packet budget ${raw}: ${budget.stderr}`);
   }
+  for (const raw of ["12abc", "2e5", "0x10", "180000x"]) {
+    const budget = spawnSync(process.execPath, [path.join(root, "src", "cli.ts"), "run", "--intent", "unused.json", "--prepare-only", "--max-packet-bytes", raw], { cwd: root, encoding: "utf8" });
+    assert.equal(budget.status, 64, `CLI packet budget ${raw}: ${budget.stderr}`);
+  }
+  const strict = spawnSync(process.execPath, [path.join(root, "src", "cli.ts"), "run", "--intent", "unused.json", "--prepare-only", "--max-packet-bytes", "180000"], { cwd: root, encoding: "utf8" });
+  assert.notEqual(strict.status, 64, "a plain positive integer packet budget passes argument parsing");
 }
 
 // Verify is the consumer-side re-derivation of a receipt from its
@@ -2403,6 +2598,8 @@ const handlers: Record<string, (fixture?: any) => void> = {
   "packet-validation": runPacketValidationFixture,
   "budget": runBudgetFixture,
   "intent-schema-parity": runIntentSchemaParityFixture,
+  "intent-packet-admission": runIntentPacketAdmissionFixture,
+  "judgment-schema-parity": runJudgmentSchemaParityFixture,
   "reviewer-invocation": runReviewerInvocationFixture,
   "reviewer-usage": runReviewerUsageFixture,
   "source-invariant": () => runSourceInvariants(),

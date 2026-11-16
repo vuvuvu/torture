@@ -6,6 +6,7 @@ import path from "node:path";
 import { createFsArtifactStore } from "../src/adapters/fs-artifact-store.ts";
 import { ROUTE_EXIT_CODES } from "../src/core/derive-route.ts";
 import type { CriticJudgment, JudgmentStatus, ReviewPacket, ReviewReceipt } from "../src/core/types.ts";
+import { validateIntent } from "../src/core/validate-intent.ts";
 import { runDoctor } from "../src/doctor.ts";
 import { assembleHandoff } from "../src/handoff.ts";
 import { cleanupSubject } from "../src/cleanup-subject.ts";
@@ -238,6 +239,35 @@ try {
     // Rejection is recorded only for a caller's own decision.
     const declined = await run({ input: full }, { acceptScope: () => false });
     assert.equal(declined.exitCode, 23); assert.equal(disposition(declined), "rejected"); removed(declined);
+  });
+  // D8: an input key the intent schema does not define is refused, never
+  // dropped. The key set is read from the published schema, not from
+  // review.ts, so a schema field the implementation forgot would be refused
+  // here as unknown and fail this test. The kernel's own intent validator
+  // keeps ignoring unknown keys (historical compatibility).
+  await test("unknown input keys are refused as needs-input before preparation, never dropped", async () => {
+    const schema = JSON.parse(readFileSync(new URL("../schemas/intent.schema.json", import.meta.url), "utf8")) as { properties: Record<string, unknown> };
+    const refuse = { doctor: () => { throw new Error("doctor must not run"); }, prepare: () => { throw new Error("prepare must not run"); } };
+    const before = cycles;
+    for (const key of ["knownRisk", "omittedEvidences", "acceptanceCriterias", "claims", "notes", "Mission"]) {
+      assert.equal(Object.hasOwn(schema.properties, key), false, `${key} is not a schema property`);
+      const outcome = await run({ input: { ...input, [key]: ["A disclosure the caller believes they made."] } }, refuse);
+      assert.equal(outcome.exitCode, 23, key); assert.equal(outcome.result.status, "needs-input", key);
+      assert.equal(outcome.result.problem, "missing-or-invalid-input", key);
+      const entry = (outcome.result.needsInput as { field: string; detail: string }[]).find((item) => item.field === key);
+      assert.ok(entry !== undefined, `${key}: named in needsInput`);
+      assert.match(entry.detail, /not a review input field/, key); assert.match(entry.detail, /knownRisks/, `${key}: the detail lists the fields that exist`);
+      assert.equal(outcome.result.scope, null, key); assert.equal(outcome.result.route, null, key);
+      assert.equal(stages(outcome).preparation, undefined, key); assert.equal(stages(outcome).run, undefined, key);
+      // The same input with a token is refused the same way: no path reviews it.
+      assert.equal((await run({ input: { ...input, [key]: "x" }, acceptScope: "0".repeat(64) }, refuse)).exitCode, 23, key);
+    }
+    assert.equal(cycles, before, "no check or critic ran for an input with an unknown key");
+    // Every property the schema defines is a key the boundary knows.
+    const everyKey = Object.fromEntries(Object.keys(schema.properties).map((key) => [key, (input as Record<string, unknown>)[key] ?? "x"]));
+    assert.deepEqual(reviewInputViolations(everyKey).filter((entry) => /not a review input field/.test(entry.detail)), [], "no schema property is refused as unknown");
+    // The kernel validator is unchanged: it still ignores unknown keys.
+    assert.deepEqual(validateIntent({ ...input, intentVersion: "2", repo: source, base, candidate, knownRisk: ["x"] }), []);
   });
   await test("accepted token re-prepares once and binds exact identities despite hostile input fields", async () => {
     const first = await run();

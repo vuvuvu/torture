@@ -75,7 +75,10 @@ without `--input -`.
 
 Leave out `intentVersion`, `repo`, `base` and `candidate`. TORTURE binds
 them to the subject it prepared, and values you supply cannot override
-them. `supportingFiles`, `knownRisks`, `omittedEvidence` and
+them. Any other key is refused as needs-input (exit 23) before anything is
+prepared, so a misspelled field such as `knownRisk` cannot drop a
+disclosure without notice. The low-level `torture run` intent keeps
+ignoring unknown keys. `supportingFiles`, `knownRisks`, `omittedEvidence` and
 `callerRequest` are optional; `callerRequest` is required with
 `intentSource: "verbatim-request"`. How to choose each field honestly,
 including checks that could defeat a claim, is in the bundled skill's

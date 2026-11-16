@@ -79,13 +79,13 @@
     },
     "knownRisks": {
       "type": ["array", "null"],
-      "items": { "type": "string" },
-      "description": "Optional honest disclosures of known risks, visible to the critic. Null is accepted and treated as absent."
+      "items": { "type": "string", "minLength": 1, "pattern": "\\S" },
+      "description": "Optional honest disclosures of known risks, visible to the critic. Each entry must contain a non-whitespace character. Null is accepted and treated as absent."
     },
     "omittedEvidence": {
       "type": ["array", "null"],
-      "items": { "type": "string" },
-      "description": "Optional honest disclosures of evidence deliberately left out of the packet. Null is accepted and treated as absent."
+      "items": { "type": "string", "minLength": 1, "pattern": "\\S" },
+      "description": "Optional honest disclosures of evidence deliberately left out of the packet. Each entry must contain a non-whitespace character. Null is accepted and treated as absent."
     }
   },
   "if": { "properties": { "intentSource": { "const": "verbatim-request" } }, "required": ["intentSource"] },

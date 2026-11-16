@@ -65,6 +65,17 @@ These change what callers of earlier release candidates see.
   unchanged; accepting them remains the caller's act.
 - A stale token is recorded as scope `not-reached`, not `rejected`.
   `rejected` is recorded only when the interactive prompt was declined.
+- `torture review` refuses an input key the intent schema does not define,
+  as needs-input (exit 23), before anything is prepared. Earlier candidates
+  dropped such keys, so a misspelled `knownRisk` lost a disclosure without
+  notice. `torture run` still ignores unknown intent keys.
+- An empty or whitespace-only `knownRisks` or `omittedEvidence` entry is
+  refused at intent admission (`invalid-intent`), in the validator and the
+  intent schema. Earlier candidates admitted it, ran the declared checks,
+  and then failed packet validation. Packet validation and `verify` are
+  unchanged.
+- `torture run --max-packet-bytes` accepts digits only; `12abc` and `2e5`
+  are usage errors.
 
 ### Release preparation fixes
 

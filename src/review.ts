@@ -24,11 +24,28 @@ function semantics(input: unknown): Record<string, unknown> {
   return isPlainObject(input) ? Object.fromEntries(SEMANTIC_FIELDS.filter((key) => input[key] !== undefined).map((key) => [key, input[key]])) : {};
 }
 
-/** Validate caller semantics without inventing obligations or persisting a fake subject. */
+// Bound by the tool from the prepared subject. A value the caller supplies
+// for one of these never overrides it (docs/high-level-review.md).
+const TOOL_BOUND_FIELDS = ["intentVersion", "repo", "base", "candidate"];
+
+/**
+ * Validate caller semantics without inventing obligations or persisting a fake subject.
+ * A key that is neither a review input field nor tool-bound is refused, not
+ * dropped: a misspelled `knownRisk` would otherwise leave the review without a
+ * disclosure the caller believes they made. The kernel's intent validator keeps
+ * ignoring unknown keys; this refusal applies to `torture review` input only.
+ * Reference: docs/high-level-review.md "Semantic input"; pinned by tests/review.ts
+ * "unknown input keys are refused".
+ */
 export function reviewInputViolations(input: unknown): Violation[] {
   if (input === undefined) input = {};
   if (!isPlainObject(input)) return validateIntent(input);
-  return validateIntent({ ...semantics(input), intentVersion: "2", repo: "prevalidation-only", base: "0".repeat(40), candidate: "0".repeat(40) });
+  const known: readonly string[] = [...SEMANTIC_FIELDS, ...TOOL_BOUND_FIELDS];
+  const unknown = Object.keys(input).filter((key) => !known.includes(key)).map((key) => ({
+    rule: `intent.schema.${key.slice(0, 80)}`,
+    detail: `is not a review input field, so it would not reach the review. Remove it, or use one of: ${SEMANTIC_FIELDS.join(", ")}.`
+  }));
+  return [...validateIntent({ ...semantics(input), intentVersion: "2", repo: "prevalidation-only", base: "0".repeat(40), candidate: "0".repeat(40) }), ...unknown];
 }
 
 class ReviewStop extends Error {

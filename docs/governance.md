@@ -84,7 +84,12 @@ Enforced by:
 - `src/run.ts` invokes one critic from a scratch directory, then validates and
   derives the route;
 - `src/core/validate-judgment.ts` rejects contradictory route content;
-- `schemas/judgment.schema.json` defines the critic output contract;
+- `schemas/judgment.schema.json` defines the critic output contract. The
+  bundled reviewer CLIs enforce it on the critic's output; the kernel
+  validator checks the fields its admission rules read and does not refuse
+  an unknown key (a recorded gap, pinned by the judgment-schema parity
+  check, deferred to the next packet version so earlier receipts keep
+  verifying);
 - `prompts/critic.md` forbids edits and requires packet-hash binding; and
 - `fixtures/check-plan.json` covers fail-closed judgment rules, reviewer
   invocation, and source invariants.
@@ -134,8 +139,13 @@ filesystem, or network isolation.
 
 Approval requires an admitted reviewer, successful process completion, a
 usable and valid packet-bound judgment, acceptable workspace observations, no
-material findings, no unsupported or ambiguous claims, passing checked
-evidence, and a return to `Landing`. Missing, invalid, contradictory, failed,
+material findings, no unsupported or ambiguous claims, no checked-evidence
+entry or obligation verdict other than `PASS`, no failed or timed-out
+declared check, and a judgment whose `criticRouting.returnTo` is `Landing`.
+That last field is checked for consistency only; a route grants no landing
+authority. The critic's `evidenceChecked` list may be empty: each criterion
+and claim needs a `PASS` verdict citing evidence, but no minimum number of
+`evidenceChecked` entries is enforced. Missing, invalid, contradictory, failed,
 or unobservable required state cannot become approval.
 
 Enforced by:

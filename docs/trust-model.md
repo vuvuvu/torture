@@ -56,7 +56,7 @@ TORTURE validates the shape of the intent, not the motives of its author.
 
 A valid intent must identify a concrete review subject and provide a mission, acceptance criteria, a declared `intentSource`, at least one worker claim, and at least one declared check. An `intentSource` of `verbatim-request` also requires the verbatim `callerRequest`. Intent version `"1"`, which merged caller intent and worker claims into one field, is refused.
 
-The mission, every acceptance criterion, every worker claim, a `callerRequest` when present, and every check command must contain a non-whitespace character; an intent that fails this is refused before any check runs, so a blank command can no longer run as a passing check. Whitespace means ECMAScript `\s`, and accepted values are recorded as written, never trimmed. This refusal is input hygiene, not a test of meaning: an accepted criterion can still be vague, and an accepted check command can still prove nothing (`true` exits 0 and is recorded as passing). Whether the declared checks exercise the claims is the caller's obligation and the critic's judgment; the kernel does not decide it. `torture verify` checks packet and receipt consistency and does not repeat intent admission, so receipts written by earlier kernels for intents with blank values still verify.
+The mission, every acceptance criterion, every worker claim, a `callerRequest` when present, every check command, and every `knownRisks` or `omittedEvidence` entry must contain a non-whitespace character; an intent that fails this is refused before any check runs, so a blank command can no longer run as a passing check. Whitespace means ECMAScript `\s`, and accepted values are recorded as written, never trimmed. This refusal is input hygiene, not a test of meaning: an accepted criterion can still be vague, and an accepted check command can still prove nothing (`true` exits 0 and is recorded as passing). Whether the declared checks exercise the claims is the caller's obligation and the critic's judgment; the kernel does not decide it. `torture verify` checks packet and receipt consistency and does not repeat intent admission, so receipts written by earlier kernels for intents with blank values still verify.
 
 `intentSource` is a declaration: `verbatim-request` (the caller's own words), `harness` (a harness-supplied requirement), or `worker-reformulation` (the worker's restatement of the request). TORTURE records it but cannot prove who wrote the obligation, so a worker's restatement must stay labelled `worker-reformulation`. Whether a reconstructed obligation can support an actionable approval is an open owner decision (D1 in the [integration protocol](integration-protocol.md#d1-intent-provenance)).
 
@@ -140,9 +140,10 @@ At the current contract, that includes:
 - the judgment binds to the packet hash;
 - there are no material findings;
 - there are no unsupported or ambiguous claims recorded by the critic;
-- every `evidenceChecked` entry is `PASS`;
+- every `evidenceChecked` entry is `PASS` (the list is the critic's own log and may be empty; no minimum is enforced);
+- every acceptance criterion and worker claim has exactly one verdict, and each is `PASS`;
 - the packet's declared checks required for approval have passed;
-- the critic route returns to `Landing`;
+- the judgment's `criticRouting.returnTo` is `Landing`, a consistency check on the judgment that grants no landing authority;
 - reviewer execution and required workspace observations permit approval.
 
 If the judgment contradicts those conditions, deterministic validation does not admit it as approval.

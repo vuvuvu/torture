@@ -138,7 +138,8 @@ worker claims and is refused); `intentSource` must be declared and
 commit ids must be full 40–64 character lowercase hex git object ids (short
 SHAs are rejected on purpose — a pinned subject must be unambiguous);
 the mission, every criterion, every claim, a `callerRequest` when present,
-and every check command must contain a non-whitespace character (values are
+every check command, and every `knownRisks` or `omittedEvidence` entry must
+contain a non-whitespace character (values are
 recorded as written, never trimmed). That refuses a blank check command, but
 an accepted command can still prove nothing: `true` exits 0.
 
