@@ -535,6 +535,40 @@ function runSourceInvariants(): void {
   const promptSource = readFileSync(path.join(root, "prompts", "critic.md"), "utf8");
   assert.ok(promptSource.includes("Do not edit files"), "critic prompt must forbid edits");
   assert.ok(promptSource.includes("packetSha256"), "critic prompt must require the packet hash echo");
+  // INV-6: the critic is told every admission rule it can break. Each rule
+  // id the validator can emit about the content of a judgment maps to a
+  // sentence in the prompt; a new rule id fails here until someone decides
+  // what the critic is told. This proves the sentence is present, not that a
+  // critic follows it: whether refused judgments fall is a measurement.
+  // Reference: audit finding C-03; prompts/critic.md "Routes".
+  const validatorSource = readFileSync(path.join(root, "src", "core", "validate-judgment.ts"), "utf8");
+  const contentRules = [...new Set(validatorSource.match(/judgment\.(?:contradiction|coverage|binding)\.[A-Za-z0-9]+/g) ?? [])].sort();
+  const promptStatements: Record<string, string> = {
+    "judgment.binding.packetSha256": "Echo the packet's `packetSha256` exactly",
+    "judgment.contradiction.approvedReturnTo": "It must be `Landing` with `APPROVED`",
+    "judgment.contradiction.approvedWithFailedPacketEvidence": "`APPROVED` is refused when any `checkEvidence` entry in the packet has a nonzero `exitStatus` or `timedOut: true`",
+    "judgment.contradiction.approvedWithFinding": "`APPROVED` must have an empty `findings` array",
+    "judgment.contradiction.approvedWithUnmetObligation": "`APPROVED` requires every `obligationVerdicts` entry to be `PASS`",
+    "judgment.contradiction.approvedWithUnpassedJudgmentEvidence": "`APPROVED` requires every `evidenceChecked` entry to be `PASS`",
+    "judgment.contradiction.approvedWithUnsupportedClaim": "`APPROVED` must have an empty `unsupportedOrAmbiguousClaims` array",
+    "judgment.contradiction.escalateReturnTo": "`ESCALATE` must return to `Human`",
+    "judgment.contradiction.loopWithoutFindings": "`LOOP` must record at least one finding",
+    "judgment.contradiction.nonApprovalWithoutReason": "`BLOCKED` and `ESCALATE` must record their reason",
+    "judgment.contradiction.nonApprovedReturnToLanding": "must not be `Landing` with any other status",
+    "judgment.coverage.duplicateObligation": "none duplicated",
+    "judgment.coverage.missingObligation": "none skipped",
+    "judgment.coverage.missingVerdicts": "exactly one verdict for every declared obligation",
+    "judgment.coverage.unknownObligation": "none for an index the packet does not declare"
+  };
+  assert.deepEqual(Object.keys(promptStatements).sort(), contentRules, "INV-6: every content rule the validator can emit has a prompt statement, and no statement is left for a rule that is gone");
+  assert.ok(contentRules.length >= 15, "INV-6: the rule ids were extracted from the validator source");
+  const promptFlat = promptSource.replace(/\s+/g, " ");
+  for (const [rule, statement] of Object.entries(promptStatements)) {
+    assert.ok(promptFlat.includes(statement), `INV-6 ${rule}: prompts/critic.md must state "${statement}"`);
+  }
+  // Vocabulary the single-pass contract cannot support must not come back.
+  assert.ok(!promptFlat.includes("a prior critic claim is unsupported"), "INV-6: CRITIC_ERROR must not presuppose a prior critic");
+  assert.ok(promptFlat.includes("grants no authority to land"), "INV-6: returnTo is described as a consistency label, not authority");
   // Artifact creation must be exclusive at the syscall level: no
   // existence pre-check (a TOCTOU window) and a real wx open.
   const storeSource = readFileSync(path.join(root, "src", "adapters", "fs-artifact-store.ts"), "utf8");

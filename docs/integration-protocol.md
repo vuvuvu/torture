@@ -273,7 +273,11 @@ test the caller's obligation against the packet's evidence, rather than
 confirm that the work looks plausible. The bundled critic policy
 ([`prompts/critic.md`](../prompts/critic.md)) states the contract in full;
 each receipt records the identity of the effective policy the reviewer was
-handed (`effectiveCriticPromptSha256`).
+handed (`effectiveCriticPromptSha256`). The policy states every admission
+rule the validator applies to a judgment's content, and a source check keeps
+the two lists in step, so a critic is not refused for a rule it was never
+given. That check shows a sentence is present; it does not show that a
+critic follows it.
 
 Packet content falls into three categories with different authority:
 

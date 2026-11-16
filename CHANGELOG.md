@@ -81,6 +81,15 @@ These change what callers of earlier release candidates see.
   `critic-time-source-mutation`, which named the critic window for a change
   a check had made. That reason keeps its name and now covers the critic
   boundary only; receipts from earlier kernels verify unchanged.
+- The critic prompt states every admission rule the validator applies:
+  an approval needs an empty `unsupportedOrAmbiguousClaims`, a failed or
+  timed-out declared check makes approval inadmissible, `LOOP` needs a
+  finding, and `BLOCKED` or `ESCALATE` must record a reason. It describes
+  `returnTo` as a consistency label that grants no authority, and
+  `CRITIC_ERROR` without presupposing a prior critic. No validator rule
+  changed. The effective prompt identity recorded in new receipts
+  (`effectiveCriticPromptSha256`) differs from rc.12, so earlier critic
+  measurements describe the earlier prompt.
 - `torture run --max-packet-bytes` accepts digits only; `12abc` and `2e5`
   are usage errors.
 
