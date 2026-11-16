@@ -99,9 +99,11 @@ cannot prove that the critic reasoned correctly.
 
 ### GOV-04: model-agnostic, honestly bounded reviewer isolation
 
-Reviewer CLIs sit behind `ReviewerRuntimePort`. Adapters use the installed
-runtime's existing configured default and must not pass a model identifier or
-reasoning override. A runtime that explicitly reports it is logged out is not
+Reviewer CLIs sit behind `ReviewerRuntimePort`. Adapters must not pass a
+model identifier or reasoning override, and they skip the reviewer CLI's user
+configuration files (Claude `--restricted`, Codex `--ignore-user-config`), so
+the model is the installed CLI's own default for the signed-in account, not a
+model or effort the user configured. A runtime that explicitly reports it is logged out is not
 admitted; unknown auth status can still be admitted. Adapters request fresh,
 non-editing, structured execution and
 record the boundary they actually used. `strongIsolationEquivalent: false`
@@ -242,10 +244,12 @@ recorded while keeping rule disagreement visible.
 For a recorded judgment, verification binds the validity flag and the ordered
 rule ids of the recorded violations. Violation `detail` text is diagnostic
 wording and is not compared, so rewording a message never makes an older
-receipt look altered. Judgment rules are gated by artifact version: a new or
+receipt look altered. The rule for changing judgment rules is that a new or
 stricter rule applies only to packets or receipts of a version created after
-it, as the obligation-coverage rules apply only to packet 1.1. Current rules
-therefore re-derive older receipts as their own kernel did.
+it. One rule is gated that way in code today: obligation coverage applies
+only to packet 1.1. For the rest this is a convention, guarded by the frozen
+receipt sample and not by a gate on each rule, so it holds for the kernels
+that sample covers and is not proven for every earlier receipt.
 
 Enforced by:
 

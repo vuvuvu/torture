@@ -328,7 +328,11 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
         stages.cleanup = cleanup;
         result.cleanup = cleanup.result;
         save("cleanup", cleanup.result);
-        if (cleanup.exitCode !== 0) throw new ReviewStop(24, "cleanup-refused", "Ownership-guarded cleanup did not complete. Inspect the retained preparation and cleanup records.");
+        // A refusal removed nothing (a guard declined). A failure is an
+        // unexpected error, possibly after removal began. They are different
+        // facts about what is left on disk, so they keep different names.
+        if (cleanup.exitCode === 21) throw new ReviewStop(24, "cleanup-refused", "Ownership-guarded cleanup refused and removed nothing. Inspect the retained preparation and cleanup records.");
+        if (cleanup.exitCode !== 0) throw new ReviewStop(24, "cleanup-failed", "Cleanup failed unexpectedly and the subject may be partly removed. Inspect the retained preparation and cleanup records; running cleanup-subject again can finish an interrupted removal.");
       } catch (error) { fail(error); }
     }
     // Deliver any final queued signal before writing the terminal record and

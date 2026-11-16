@@ -564,6 +564,17 @@ try {
     } });
     assert.equal(outcome.exitCode, 24); assert.equal(outcome.result.route, "APPROVED");
     assert.equal((outcome.result.cleanup as any).cleanup, "refused");
+    assert.equal(outcome.result.problem, "cleanup-refused"); assert.match(String(outcome.result.detail), /removed nothing/);
+    // An unexpected cleanup failure is not a refusal: it may have removed part
+    // of the subject. The verified route is kept either way.
+    const failed = await accepted({}, { cleanup: (cleanupInput) => {
+      cleanupSubject(cleanupInput);
+      return { exitCode: 1, result: { command: "cleanup-subject", cleanup: "failed", exitCode: 1, problem: "internal-error", detail: "fixture removal failure", markerRetained: false } };
+    } });
+    assert.equal(failed.exitCode, 24); assert.equal(failed.result.status, "operational-failure"); assert.equal(failed.result.route, "APPROVED");
+    assert.equal(failed.result.problem, "cleanup-failed"); assert.equal(failed.result.failedStage, "cleanup");
+    assert.equal((failed.result.cleanup as any).cleanup, "failed"); assert.doesNotMatch(String(failed.result.detail), /refused/);
+    assert.match(renderHuman(failed.result), /Problem: cleanup-failed/);
     const prep = stages(outcome).preparation.result;
     assert.equal(existsSync(prep.temp), true);
     const marker = json(prep.ownership.marker); marker.token = prep.ownership.token;

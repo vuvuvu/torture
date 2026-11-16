@@ -390,7 +390,9 @@ absent or explicitly reports it is logged out is refused before a live call;
 an unknown auth state is not treated as proof of authentication and may still
 fail when invoked. The refusal is recorded with the same seriousness as a
 review verdict. The adapters never pass a model identifier or reasoning-effort
-flag — the reviewer runs with its existing configured defaults, and TORTURE
+flag, and they skip the reviewer CLI's user configuration files — the
+reviewer runs with the CLI's own default model, not one the user configured
+(see [reviewer setup](reviewer-setup.md#model-and-effort)), and TORTURE
 requests read-only/non-editing, ephemeral/fresh, and structured-output behavior
 through the selected CLI's supported controls. The gate enforces this at source
 level: the kernel reviews *an agent's* judgment, not a specific model's.

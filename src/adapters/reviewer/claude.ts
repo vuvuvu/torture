@@ -8,14 +8,18 @@ export interface ClaudeRuntimeOptions {
 }
 
 // Configured by CLI flags, not re-measured per run. The canary probe in
-// scripts/isolation-probe.sh measured these flags (Claude Code 2.1.284):
+// scripts/isolation-probe.ts measured these flags (Claude Code 2.1.284):
 // without --restricted the critic read the review repository, an unrelated
 // local file, an inherited environment variable through Bash, and an
 // ancestor CLAUDE.md; with --restricted and --strict-mcp-config it saw
 // none of them. A CLI without --restricted rejects the flag, so the run
 // fails closed as BLOCKED instead of running unconfined. --restricted
 // leaves WebSearch available: a canary under these flags (Claude Code
-// 2.1.291) recorded two web searches, so --disallowedTools removes it.
+// 2.1.291) recorded two web searches, so --disallowedTools is passed to
+// remove it. That removal is configured and has not been measured, and the
+// measurements above were not repeated on the installed CLI version; the
+// gaps below say both, so the receipt claims no more than was observed.
+// Reference: docs/trust-model.md "Reviewer boundary".
 const CLAUDE_ISOLATION: IsolationEvidence = {
   contractVersion: "reviewer-isolation-evidence-v2",
   trustLevel: "permission-policy-contract",
@@ -36,10 +40,12 @@ const CLAUDE_ISOLATION: IsolationEvidence = {
   },
   networkPolicy: {
     mode: "not-controlled-by-harness",
-    expectation: "WebFetch is removed by --restricted and WebSearch by --disallowedTools; other network access is not constrained by the harness"
+    expectation: "WebFetch is removed by --restricted; --disallowedTools is configured to remove WebSearch, and that removal has not been measured; other network access is not constrained by the harness"
   },
   gaps: [
     "boundary properties are configured by CLI flags and were measured once by a canary probe; they are not re-measured on each run",
+    "the canary measurements used Claude Code 2.1.284; they were not repeated on the CLI version this receipt records",
+    "the removal of WebSearch by --disallowedTools is configured but has not been measured",
     "claude plan mode and --restricted are permission policies, not an OS-level sandbox",
     "context the Claude CLI injects from its own environment (for example user identity and harness reminders) was observed reaching the critic and is not removed by these flags",
     "network policy is not controlled by the harness for the direct adapter"

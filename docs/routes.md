@@ -43,9 +43,9 @@ Among the maintained requirements:
 - no findings are recorded (findings are for material problems only, and every recorded finding, `minor` included, blocks approval);
 - no unsupported or ambiguous claims are recorded;
 - every declared obligation (each acceptance criterion and each worker claim) has exactly one verdict, and every verdict is `PASS`;
-- checked evidence required for approval is reported as passing;
-- packet check evidence required for approval passed;
-- routing returns to `Landing`;
+- every `evidenceChecked` entry the critic recorded is `PASS` (the list is the critic's own log and may be empty);
+- every declared check in the packet exited 0 and did not time out;
+- the judgment's `criticRouting.returnTo` is `Landing`, a consistency label that grants no landing authority;
 - reviewer execution and workspace observations permit approval.
 
 An approval applies to the exact reviewed candidate. A changed candidate requires a fresh cycle.

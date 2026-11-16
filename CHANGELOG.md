@@ -90,6 +90,15 @@ These change what callers of earlier release candidates see.
   changed. The effective prompt identity recorded in new receipts
   (`effectiveCriticPromptSha256`) differs from rc.12, so earlier critic
   measurements describe the earlier prompt.
+- `torture review` reports an unexpected cleanup error as `cleanup-failed`.
+  Earlier candidates reported it as `cleanup-refused`, the name for a guard
+  that declined and removed nothing.
+- Each Claude receipt's isolation record lists two more gaps: the canary
+  measurements were made on Claude Code 2.1.284, not the recorded version,
+  and the WebSearch removal is configured but unmeasured.
+- Governance, architecture, trust model and walkthrough no longer say the
+  reviewer runs with the user's configured model: both adapters skip user
+  configuration. Architecture and the CLI contract describe `torture review`.
 - `torture run --max-packet-bytes` accepts digits only; `12abc` and `2e5`
   are usage errors.
 

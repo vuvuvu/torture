@@ -108,7 +108,7 @@ Reviewer runtimes are adapters around installed coding-agent CLIs.
 
 The current adapters support Codex and Claude. The caller selects which one runs a live review; TORTURE never chooses or substitutes a runtime.
 
-TORTURE does not pass a model identifier or reasoning-effort override. Reviewer quality therefore depends partly on the user's configured runtime. An explicitly logged-out runtime is not admitted; an unrecognized authentication state may still be admitted and fail at invocation.
+TORTURE does not pass a model identifier or reasoning-effort override, and both adapters skip the reviewer CLI's user configuration files (Claude `--restricted`, Codex `--ignore-user-config`), so a model or effort set there does not reach the critic. The model that reviews is therefore the selected CLI's own default for the signed-in account, which TORTURE neither chooses nor attests. See [reviewer setup](reviewer-setup.md#model-and-effort). An explicitly logged-out runtime is not admitted; an unrecognized authentication state may still be admitted and fail at invocation.
 
 The adapters request fresh, non-editing execution and record the runtime facts used for the review.
 
@@ -127,9 +127,9 @@ The intended critic world is the packet, the critic policy and schema, and the o
 | Environment variable, via a shell command | read | no shell tool |
 | `CLAUDE.md` in an ancestor of the scratch directory | loaded | not loaded |
 
-Measured with Claude Code 2.1.284. The current flags are configured on every run but not re-measured on each one.
+Measured with Claude Code 2.1.284. The current flags are configured on every run but not re-measured on each one, and not on the CLI version installed. Each Claude receipt says so in its isolation `gaps`.
 
-`--restricted` removes WebFetch but not WebSearch. A canary under `--permission-mode plan --restricted --strict-mcp-config` with Claude Code 2.1.291 recorded two web searches, so earlier live reviews could search the web. The adapter now also passes `--disallowedTools WebSearch`; that removal has not yet been measured. Other network access is not constrained. Context that the Claude CLI injects from its own environment, such as the signed-in user's identity and harness reminders, still reached the critic in both modes. The Codex adapter's read-only sandbox limits writes, not reads, and has not been measured; its receipt says so.
+`--restricted` removes WebFetch but not WebSearch. A canary under `--permission-mode plan --restricted --strict-mcp-config` with Claude Code 2.1.291 recorded two web searches, so earlier live reviews could search the web. The adapter now also passes `--disallowedTools WebSearch`; that removal has not been measured, and each Claude receipt records it as a gap, not as a verified property. Other network access is not constrained. Context that the Claude CLI injects from its own environment, such as the signed-in user's identity and harness reminders, still reached the critic in both modes. The Codex adapter's read-only sandbox limits writes, not reads, and has not been measured; its receipt says so.
 
 ## Approval rules
 

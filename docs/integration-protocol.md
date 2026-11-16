@@ -46,6 +46,11 @@ resolve, not a licence to follow either silently.
 | Critic | Judgment over the authorised evidence boundary | Edit the work, orchestrate another review, or alter intent |
 | Validator and verifier | Deterministic structural and receipt verification | Make model-based judgments |
 
+The judgment contract carries a `criticRouting.returnTo` label (`Worker`,
+`Planner`, `Human`, `Landing`). Those words are not actors of this protocol
+and name no stage of it. The validator checks the label for consistency
+with the status only, and it grants no authority to land, merge or continue.
+
 Caller obligation and worker claims are different authority classes. Worker
 claims are required and recorded, but untrusted, and cannot narrow the caller
 obligation. A worker's restatement of the requirement keeps its provenance

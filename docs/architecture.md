@@ -2,7 +2,7 @@
 
 TORTURE implements one bounded review cycle for one Git change, one mission, and one evidence set.
 
-The public product includes the bundled `skills/torture` directory. In normal use a coding agent follows that skill to prepare an isolated temporary review repository with `torture prepare-subject`, then invokes the CLI to review it. The source workspace may contain uncommitted work. The kernel observes the clean review repository, not the user's active source worktree.
+The public product includes the bundled `skills/torture` directory. In normal use a coding agent follows that skill and runs one command, `torture review`, which prepares an isolated temporary review repository, runs the review cycle on it, verifies the result and removes the repository. The stages it composes (`prepare-subject`, `run`, `verify`, `handoff`, `cleanup-subject`) remain public commands for harness authors. The source workspace may contain uncommitted work. The kernel observes the clean review repository, not the user's active source worktree.
 
 The kernel design separates three different jobs:
 
@@ -99,7 +99,7 @@ Each check from the intent is executed against its own fresh extraction and priv
 
 Reviewer adapters currently support installed Codex and Claude CLIs. The caller names the runtime for each live review (`--reviewer`); TORTURE does not pick one.
 
-TORTURE does not hard-code a model identifier. The selected CLI uses its existing configured environment and TORTURE records runtime provenance in the receipt. An explicitly logged-out runtime is not admitted; an unrecognized auth state may still be admitted and fail at invocation.
+TORTURE does not hard-code a model identifier. The selected CLI runs with its own default model for the signed-in account: both adapters skip the CLI's user configuration files, so a model or effort set there does not reach the critic (see [reviewer setup](reviewer-setup.md#model-and-effort)). TORTURE records runtime provenance in the receipt. An explicitly logged-out runtime is not admitted; an unrecognized auth state may still be admitted and fail at invocation.
 
 Reviewer invocations are fresh and configured as non-editing. The exact trust boundary is documented in [trust-model.md](trust-model.md).
 
@@ -128,9 +128,10 @@ It does not repair a failed candidate and it does not automatically start anothe
 
 ## CLI
 
-`src/cli.ts` exposes six public operations:
+`src/cli.ts` exposes seven public operations:
 
 ```text
+torture review
 torture doctor
 torture prepare-subject
 torture run
@@ -138,6 +139,8 @@ torture verify
 torture handoff
 torture cleanup-subject
 ```
+
+`review` is the high-level command the bundled skill uses. Its logic is `src/review.ts`, with argument handling and rendering in `src/review-cli.ts`. It composes the six commands below into one bounded lifecycle with an explicit scope gate, adds no review rule of its own, and reports a route only when the persisted packet and receipt verified and the handoff matched them (see [high-level review](high-level-review.md)).
 
 `doctor` is an optional, read-only readiness report on the environment it runs in. Its logic is `src/doctor.ts`. It is not a lifecycle stage and has no review semantics: it reads no intent or repository, writes nothing, derives no route and invokes no critic. It probes every bundled reviewer runtime, or only the one named, through the same by-name resolution `run` uses, lists which are installed and which are admitted, and selects none; `run` admits the selected runtime again.
 
@@ -225,6 +228,9 @@ src/verify.ts               zero-model receipt verification
 src/doctor.ts               read-only readiness report
 src/prepare-subject.ts      review-subject preparation
 src/handoff.ts              caller-side lifecycle handoff
+src/cleanup-subject.ts      ownership-guarded subject disposal
+src/review.ts               high-level lifecycle over the stages above
+src/review-cli.ts           review arguments, prompts and rendering
 src/cli.ts                  CLI
 
 schemas/                    machine-readable public contracts

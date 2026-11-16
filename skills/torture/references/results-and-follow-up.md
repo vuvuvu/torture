@@ -21,13 +21,13 @@ Exit 21 from `torture review` is always a verified `BLOCKED`. Never infer a rout
 
 ## Fields
 
-- `route`, `routeReason`, `findings`: set only when TORTURE verified the persisted packet and receipt and the handoff matched them; otherwise `null`. A verified `BLOCKED` is still `BLOCKED`. When cleanup was refused or the command was interrupted after verification, `status` is `operational-failure` (exit 24) and `route` still shows the verified route: report both.
-- `lifecycle.state` and `lifecycle.reasons`: `verified`, `unverified` or `incomplete`. Do not describe an `unverified` or `incomplete` lifecycle as verified.
+- `route`, `routeReason`, `findings`: set only when TORTURE verified the persisted packet and receipt and the handoff matched them; otherwise `null`. A verified `BLOCKED` is still `BLOCKED`. When cleanup was refused or failed, or the command was interrupted after verification, `status` is `operational-failure` (exit 24) and `route` still shows the verified route: report both.
+- `lifecycle.state` and `lifecycle.reasons`: `verified`, `unverified` or `incomplete`. This is about the lifecycle around the receipt, not the receipt: `unverified` means the receipt verified but a lifecycle check could not be made, which `torture review` does not produce in normal use. Do not describe an `unverified` or `incomplete` lifecycle as verified.
 - `verification.state` and `verification.receiptPath`: only `verified` makes the review result usable.
 - `invocation.state`: whether a critic was called: `not-invoked`, `invoked` or `indeterminate`. Only `not-invoked` may preserve retry authority, under the protocol's same-review conditions; `invoked` and `indeterminate` never do.
 - `checks`: each declared check's `command`, `exitStatus` and `timedOut`, from the verified packet. Empty when no verified packet exists.
 - `scope`: source, base, original candidate, exact candidate, `candidateTree`, `temporaryCommit`, `changedFiles`, `includedUntracked`, `omittedEvidence`, `inputSha256` (the hash of your review input the token was issued for), `ignoredFiles` and the `token`. The token covers all of these except the exact candidate id and the fixed `ignoredFiles` text.
-- `cleanup`: the guarded cleanup result. `cleanup: "removed"` means the disposable repository was removed. A refusal (`problem` names why) leaves it in place; report it and never delete the subject by name or path.
+- `cleanup`: the guarded cleanup result. `cleanup: "removed"` means the disposable repository was removed. A refusal (top-level `problem: "cleanup-refused"`; the cleanup result's own `problem` names the guard) leaves it in place. An unexpected failure (`cleanup-failed`) may leave it partly removed. Report either, and never delete the subject by name or path.
 - `artifacts`: paths of the retained records (`directory`, `input`, `doctor`, `preparation`, `scope`, `intent`, `run`, `handoff`, `cleanup`, `final`, `packet`, `receipt`), present only for records actually written.
 - `authority`, `nextAction`: what the result does not authorize, and the next step it supports.
 - `stages`: the raw output of each stage, for diagnosis and for the details below.

@@ -59,8 +59,10 @@ confined to the packet.
 - **Claude:** runs in plan mode with `--restricted`,
   `--disallowedTools WebSearch` and `--strict-mcp-config`. Its file tools
   are confined to the scratch directory holding the packet, it has no
-  shell, and WebFetch and WebSearch are removed. Network access is
-  otherwise not constrained. These are permission flags, not an
+  shell, and WebFetch is removed. `--disallowedTools` is passed to remove
+  WebSearch; that removal has not been measured. Network access is
+  otherwise not constrained. The file-tool and shell properties were
+  measured once, with Claude Code 2.1.284, not on your installed version. These are permission flags, not an
   operating-system sandbox.
 - **Codex:** runs with a read-only sandbox, which limits writes, not reads.
   Its read isolation has not been measured.

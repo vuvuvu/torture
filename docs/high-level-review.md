@@ -197,9 +197,12 @@ Key fields:
   `invoked` or `indeterminate`). Never treat `invoked` or `indeterminate`
   as permission to call a critic again.
 - `scope`: the prepared scope and its token.
-- `cleanup`: the cleanup result. A refused cleanup makes the command an
-  `operational-failure` (exit 24) even when the review itself was verified;
-  the verified route stays in `route`.
+- `cleanup`: the cleanup result. A cleanup that did not complete makes the
+  command an `operational-failure` (exit 24) even when the review itself
+  was verified; the verified route stays in `route`. `problem` is
+  `cleanup-refused` when an ownership guard declined and nothing was
+  removed, and `cleanup-failed` when cleanup hit an unexpected error and
+  the subject may be partly removed.
 - `artifacts`: where each lifecycle record was written.
 - `authority`: what the result does not authorize.
 - `nextAction`: the next step the result supports.

@@ -1,6 +1,6 @@
 # Low-level CLI and kernel integration contract
 
-This page is for harness authors and programmatic callers. The bundled [TORTURE skill](../skills/torture/SKILL.md) is the normal human-facing workflow. The CLI reports readiness (`doctor`), prepares the review subject (`prepare-subject`), runs one bounded review cycle (`run`), verifies its artifacts (`verify`) and assembles the lifecycle handoff (`handoff`); it does not decide what happens afterward.
+This page is for harness authors and programmatic callers. The bundled [TORTURE skill](../skills/torture/SKILL.md) is the normal human-facing workflow. The skill uses the high-level `torture review` command, described in [high-level review](high-level-review.md), which composes the commands on this page. They report readiness (`doctor`), prepare the review subject (`prepare-subject`), run one bounded review cycle (`run`), verify its artifacts (`verify`), assemble the lifecycle handoff (`handoff`) and dispose of the subject (`cleanup-subject`); none decides what happens afterward.
 
 ## Readiness (optional)
 
@@ -34,7 +34,7 @@ torture prepare-subject --source <repo> --base <commit> (--candidate <commit> | 
 
 This is lifecycle stage 2 only: it reads no intent, runs no declared checks, invokes no critic and derives no route. `torture run --prepare-only` is a different operation on an existing subject: it captures evidence, runs the declared checks and builds and persists the packet without a critic.
 
-`--source` must be the source repository root. `--candidate` checks out an existing commit; `--current` reproduces the source's current tracked state and non-ignored untracked files and commits it as a temporary candidate in the review repository only. The subject is created under the OS temporary directory, or under `--temp-parent`, which must exist and lie outside the source. The source branch, index, HEAD and working files are never changed. The bundled skill script `prepare-review.mjs` is a thin wrapper over this command with the same arguments, result and exit codes.
+`--source` must be the source repository root. `--candidate` checks out an existing commit; `--current` reproduces the source's current tracked state and non-ignored untracked files and commits it as a temporary candidate in the review repository only. The subject is created under the OS temporary directory, or under `--temp-parent`, which must exist and lie outside the source. The source branch, index, HEAD and working files are never changed. The script `prepare-review.mjs` shipped in the skill directory is a thin wrapper over this command with the same arguments, result and exit codes. It is kept for callers of earlier versions; the skill itself no longer uses it and runs `torture review`.
 
 Preparation does two different jobs with Git, under different rules.
 
@@ -157,7 +157,7 @@ torture handoff --scope <accepted|claims-narrowed|rejected|not-reached> \
   [--packet packet.json] [--receipt receipt-ID.json]
 ```
 
-- `--scope` is required and is the caller's declaration, recorded as such: `accepted`, `claims-narrowed` (worker claims or claimed coverage narrowed to the evidence), `rejected`, or `not-reached` when the lifecycle stopped before a scope existed, such as a preparation failure.
+- `--scope` is required and is the caller's declaration, recorded as such: `accepted`, `claims-narrowed` (worker claims or claimed coverage narrowed to the evidence), `rejected`, or `not-reached` when the caller made no decision about a scope: the lifecycle stopped before one existed, such as a preparation failure, or one was shown and not yet decided. `torture review` records `not-reached` for its first call, which displays the scope, and for a token that no longer matches.
 - `--preparation` is the JSON `prepare-subject` printed. Omit it when an equivalent preparation mechanism was used.
 - `--run-result` is the JSON `run` printed. Without it, invocation state is unavailable; the handoff never reconstructs it.
 - The packet and receipt default to the run result's `packetPath` and `receiptPath`, and the packet to `packet.json` beside the receipt.
