@@ -2,9 +2,9 @@
 
 ## 0.2.0 (planned)
 
-The current repository candidate is **0.2.0-rc.13**. RC13 carries the
-contract consistency corrections listed below, which change what callers of
-earlier candidates see. RC12 corrected the premature stable version metadata
+The current repository candidate is **0.2.0-rc.14**. RC14 adds the
+evidence integrity changes listed below to RC13's contract consistency
+corrections, which change what callers of earlier candidates see. RC12 corrected the premature stable version metadata
 in the release-preparation branch without changing the implementation. This
 section describes the planned 0.2.0 release changes. Registry installation requires publication; use the [local package instructions](docs/getting-started.md) to
 test an unpublished candidate. Current validation and publication status are
@@ -48,6 +48,42 @@ Existing 0.1.3 integrations must adopt intent version `2`, explicit reviewer
 selection, and the documented artifact and lifecycle semantics. See
 [getting started](docs/getting-started.md) for the agent workflow and the
 [CLI contract](docs/calling-torture.md) for programmatic integration.
+
+### Evidence integrity
+
+New in rc.14. A verified receipt records what the critic claimed. In one
+live rc.13 review the critic found a real floating-point defect but gave a
+false example for it (`1.1s` gives exactly `1100`, not
+`1100.0000000000002`) and asked for a test that passed before any repair;
+the receipt verified and the false value was repeated as fact. No
+validator rule, packet, judgment or receipt format changed.
+
+- The critic prompt asks the critic to treat only recorded packet evidence
+  as observed, to mark values it derived as
+  `(derived, not recorded in the packet)`, to acknowledge recorded evidence
+  that bears against a finding or verdict, to name a repair test only if it
+  fails on the reviewed candidate, and to say when a verdict rests on a
+  criterion labelled `Inferred from the request:`. The effective prompt
+  identity recorded in new receipts (`effectiveCriticPromptSha256`) differs
+  from rc.13. Whether a critic follows these instructions is unmeasured.
+- The `authority` statement in `handoff` and `torture review` results adds:
+  a verified receipt does not show that a finding, its examples or its
+  suggested tests are correct. The `torture review` human output heads
+  findings as the critic's claims.
+- The skill reports findings as the critic's claims, labels each relayed
+  example as observed, critic-derived, corroborated, contradicted or
+  unresolved, and reports evidence against a finding as a dispute with its
+  provenance, apart from the unchanged route and receipt. A reproduction
+  after the review needs the human's or the surrounding task's authority
+  and stays bounded. A suggested test shows a repair only if it fails on
+  the reviewed candidate. Evidence that was not in the packet is reported
+  as new, not as ignored.
+- The skill labels a criterion the caller inferred from the request with
+  `Inferred from the request:` in its text, so it is not presented as one
+  the human asked for. The intent format is unchanged.
+- `tests/evidence-integrity.ts` pins what the kernel does and does not
+  establish about a finding's content, over the rc.13 case in
+  `fixtures/evidence-integrity/`.
 
 ### Contract consistency corrections
 

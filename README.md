@@ -41,7 +41,7 @@ The worker makes or handles the change. The caller invokes the skill; in normal 
 - **Tested:** the deterministic guarantees, covered by the protocol-conformance tests and the installed-package check, on the platforms CI exercises (Linux, Node 24 and 26). The 0.2.0 CI configuration adds macOS jobs; their passing is not claimed here.
 - **Not claimed:** that the critic catches every defect, or that TORTURE outperforms ordinary review.
 - **Pre-1.0:** interfaces may change.
-- **Version:** this README describes the repository development candidate **0.2.0-rc.13**, installed from a local tarball below. Stable **0.2.0** is a future release. Public npm `latest` is **0.1.3**, checked 4 November 2026; it has only `run` and `verify` and cannot run this candidate's skill. Verify the installed version before continuing.
+- **Version:** this README describes the repository development candidate **0.2.0-rc.14**, installed from a local tarball below. Stable **0.2.0** is a future release. Public npm `latest` is **0.1.3**, checked 4 November 2026; it has only `run` and `verify` and cannot run this candidate's skill. Verify the installed version before continuing.
 
 ## Install and use
 
@@ -54,10 +54,10 @@ TOOLING_DIR="$HOME/torture-tools"
 AGENT_SKILLS_DIR="$HOME/.agents/skills"    # Codex; Claude Code: "$HOME/.claude/skills"
 mkdir -p "$TOOLING_DIR"
 
-# In a checkout of the RC13 source; npm pack builds dist.
+# In a checkout of the RC14 source; npm pack builds dist.
 npm ci
 npm pack --pack-destination "$TOOLING_DIR"
-npm install --prefix "$TOOLING_DIR" --no-save "$TOOLING_DIR/torture-0.2.0-rc.13.tgz"
+npm install --prefix "$TOOLING_DIR" --no-save "$TOOLING_DIR/torture-0.2.0-rc.14.tgz"
 
 mkdir -p "$AGENT_SKILLS_DIR/torture"
 cp -R "$TOOLING_DIR/node_modules/torture/skills/torture/." "$AGENT_SKILLS_DIR/torture/"
@@ -69,8 +69,8 @@ export PATH="$TOOLING_DIR/node_modules/.bin:$PATH"
 Check readiness in the same environment your agent uses (same user, `PATH`, home directory and reviewer login), ideally by asking the agent to run it:
 
 ```sh
-torture --version                       # 0.2.0-rc.13
-torture doctor --expect-version 0.2.0-rc.13
+torture --version                       # 0.2.0-rc.14
+torture doctor --expect-version 0.2.0-rc.14
 ```
 
 Doctor reports Node, Git, where artifacts will go, which reviewer CLIs are installed and admitted, and whether the CLI matches the expected version. TORTURE itself creates or changes no files during doctor; the only commands it runs are `git --version` and each reviewer CLI's readiness probe commands (such as `--version` and its authentication status), which behave as that CLI does. It invokes no critic and chooses no reviewer. `torture review` runs the same check first, and the skill passes its own version with `--expect-version`; see [reviewer setup](docs/reviewer-setup.md) and [troubleshooting](docs/troubleshooting.md).

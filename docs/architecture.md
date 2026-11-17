@@ -1,6 +1,6 @@
 # Architecture
 
-This page describes TORTURE 0.2.0-rc.13. Stable 0.2.0 is a future release.
+This page describes TORTURE 0.2.0-rc.14. Stable 0.2.0 is a future release.
 
 TORTURE implements one bounded review cycle for one Git change, one mission, and one evidence set.
 

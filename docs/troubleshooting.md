@@ -1,6 +1,6 @@
 # Troubleshooting
 
-This page describes TORTURE 0.2.0-rc.13. Stable 0.2.0 is a future release.
+This page describes TORTURE 0.2.0-rc.14. Stable 0.2.0 is a future release.
 
 Start with `torture doctor`, run in the environment your agent uses. Each
 entry in its `problems` has a code and a `detail`; the codes are listed
@@ -91,7 +91,7 @@ comes from, then ask the agent to run `command -v torture` to confirm. See
 The `torture` that ran is 0.1.x, which has only `run` and `verify`. Check
 `torture --version` and `type -a torture` from the agent. The npm `latest`
 tag points to 0.1.3 as checked on 4 November 2026. Install repository
-candidate 0.2.0-rc.13 from its local tarball. Stable 0.2.0 is a future
+candidate 0.2.0-rc.14 from its local tarball. Stable 0.2.0 is a future
 release; `torture@0.2.0` applies only after that version is published. See
 [getting started](getting-started.md#3-install-the-cli-outside-your-project).
 
