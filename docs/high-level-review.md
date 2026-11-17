@@ -219,7 +219,10 @@ Key fields:
 
 - `route`, `routeReason`, `findings`: present only when TORTURE verified the
   persisted packet and receipt and the handoff matched them. Otherwise
-  `route` is `null`.
+  `route` is `null`. `findings` are what the critic recorded. Verification
+  shows they are recorded consistently, not that a finding, its examples or
+  its suggested tests are correct; the human output heads them as the
+  critic's claims and the `authority` statement says the same.
 - `checks`: each declared check's outcome, read from the verified packet.
 - `lifecycle.state` and `verification.state`: `verified` only when both
   were established. `verification.receiptPath` is the durable receipt.

@@ -147,7 +147,7 @@ When a receipt persisted, verify it without another critic call:
 torture verify --receipt /absolute/path/to/receipt-ID.json
 ```
 
-Verification checks artifact consistency, not semantic correctness. A changed candidate or materially changed intent needs a new review. Repair, another reviewer call, merge, and deployment require independent authority.
+Verification checks artifact consistency, not semantic correctness. A receipt's findings, their example values and their suggested tests are the critic's claims; a verified receipt does not show any of them is true, and a caller that finds evidence against one reports a dispute beside the route, never a changed route. A changed candidate or materially changed intent needs a new review. Repair, another reviewer call, merge, and deployment require independent authority.
 
 ## Handoff
 
@@ -177,7 +177,7 @@ The handoff is a command result on stdout. It writes nothing, invokes no critic,
 | `invocation.state` | The run result's `reviewerInvocation` when the run result is consistent, else `unavailable`. |
 | `provenance` | Preparation and review kernel versions (a difference is reported, not failed), reviewer runtime, isolation contract and policy identity from the receipt. |
 | `remainingState.preparedSubject` | The prepared subject root, whether it still exists, and its ownership record, for disposal. |
-| `authority` | Always: nothing granted; no authority to repair, replay, re-review, commit source changes, merge, deploy or continue the workflow. Each result carries its own frozen copy. |
+| `authority` | Always: nothing granted; no authority to repair, replay, re-review, commit source changes, merge, deploy or continue the workflow. Its `statement` also says that a verified lifecycle is not semantic correctness and that a verified receipt does not show a finding, its examples or its suggested tests are correct. Each result carries its own frozen copy. |
 
 `lifecycle.state` summarises without replacing them. `verified` needs preparation continuity `verified` with `subjectRecord: "matched"`, scope `accepted` or `claims-narrowed`, verification `verified` and a consistent run result. `unverified` means nothing contradicts the lifecycle but a check could not be made: no TORTURE preparation result, or its subject record is gone. Anything else is `incomplete`, and `lifecycle.reasons` names every shortfall. A verified lifecycle with route `BLOCKED` is a verified BLOCKED review: lifecycle state is about consistency, not the outcome, and never about authority. There is no `actionable` flag.
 
