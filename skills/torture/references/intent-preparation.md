@@ -1,5 +1,7 @@
 # Intent preparation
 
+Skill version 0.2.0-rc.13. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
+
 The human states the goal. The caller turns it into standalone review intent so the critic needs no worker conversation.
 
 Intent carries two authorities. `mission` and `acceptanceCriteria` are the caller's obligation: what was required. `workerClaims` are the worker's explicit claims: what it says it accomplished. Keep them separate even when you are both caller and worker. Set `intentSource` truthfully: `verbatim-request` only when the mission restates the human's own request and you include that request word for word as `callerRequest`; `harness` when a harness supplied the requirement; otherwise `worker-reformulation`. Whenever you have the human's request, include it verbatim as `callerRequest`, so the critic can see whether the mission narrowed it. Never narrow the mission or criteria to match what was built; state gaps in `workerClaims`, `knownRisks` or `omittedEvidence` instead.

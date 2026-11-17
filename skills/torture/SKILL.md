@@ -1,6 +1,6 @@
 ---
 name: torture
-skillVersion: "0.2.0-rc.12"
+skillVersion: "0.2.0-rc.13"
 description: Review current or committed code through an isolated temporary Git candidate, one evidence-bound critic cycle, and a verified receipt. Use when the user asks for a TORTURE review.
 ---
 
@@ -12,12 +12,12 @@ The worker made or handles the change. You are the caller; you may also be the w
 
 ## One review
 
-You supply the meaning of the review; one `torture review` command does the mechanics. It checks readiness, prepares the disposable candidate, binds your input to it, runs one cycle, verifies the handoff and runs ownership-guarded cleanup, and it writes every intermediate file itself. Do not run `prepare-subject`, `run`, `handoff` or `cleanup-subject` yourself, write an `intent.json`, or create, edit or pass back any lifecycle record. Run every command with the installed executable exactly as written; `0.2.0-rc.12` is this copy of the skill's own version.
+You supply the meaning of the review; one `torture review` command does the mechanics. It checks readiness, prepares the disposable candidate, binds your input to it, runs one cycle, verifies the handoff and runs ownership-guarded cleanup, and it writes every intermediate file itself. Do not run `prepare-subject`, `run`, `handoff` or `cleanup-subject` yourself, write an `intent.json`, or create, edit or pass back any lifecycle record. Run every command with the installed executable exactly as written; `0.2.0-rc.13` is this copy of the skill's own version.
 
 0. Choose the reviewer runtime: the one the human named. Otherwise discover what is installed with
 
    ```sh
-   torture doctor --expect-version 0.2.0-rc.12
+   torture doctor --expect-version 0.2.0-rc.13
    ```
 
    which invokes no critic, reads no repository and creates or changes no files; the only commands it runs are `git --version` and the reviewer CLIs' probe commands, which behave as each CLI does. A nonzero doctor exit stops the review: exit 21 lists `problems` (report each with its `detail` and the remedy in the [troubleshooting guide](https://github.com/vuvuvu/torture/blob/main/docs/troubleshooting.md)), 64 is a usage error, 1 an internal failure. If `installedReviewerRuntimes` has exactly one entry, use that one and say which you chose; if it has several, ask the human which to use, naming each and whether it is in `admittedReviewerRuntimes`, with no default preference. Doctor's result is not a selection and grants nothing; your choice reaches the review only through `--reviewer`.
@@ -26,7 +26,7 @@ You supply the meaning of the review; one `torture review` command does the mech
 3. Prepare and see the actual scope. This runs readiness and preparation, but no check and no critic:
 
    ```sh
-   torture review --current --reviewer <name> --input <file> --expect-version 0.2.0-rc.12 --json
+   torture review --current --reviewer <name> --input <file> --expect-version 0.2.0-rc.13 --json
    ```
 
    (with your selection in place of `--current`). The expected result is `status: "needs-input"`, exit 23, `problem: "scope-acceptance-required"`, with a `scope`. Any other `needsInput` entry names a field to supply: correct your input truthfully, or ask the human when only they can supply it. `problem: "readiness-failed"` (exit 24) carries the doctor result in `stages.doctor`: report its `problems` as in step 0; `version-mismatch` means this skill copy and the installed CLI differ, so refresh the copy from the installed package. If the chosen runtime is not admitted, report its probe errors and stop: switching runtimes changes the reviewer authority and needs the human's agreement. From the readiness result in `stages.doctor`, report the chosen runtime, its version and authentication state, every warning, and doctor's `limits` line. Exit 64 is a usage error in your invocation, exit 1 an internal failure.

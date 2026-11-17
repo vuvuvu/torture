@@ -535,6 +535,29 @@ function runSourceInvariants(): void {
   const promptSource = readFileSync(path.join(root, "prompts", "critic.md"), "utf8");
   assert.ok(promptSource.includes("Do not edit files"), "critic prompt must forbid edits");
   assert.ok(promptSource.includes("packetSha256"), "critic prompt must require the packet hash echo");
+  // Every public document, and each bundled skill reference, states the
+  // version it describes, and that version is the package version. A page
+  // without the statement, or with a stale one, fails here, so a release
+  // cannot bump the package and leave a page describing an earlier one.
+  // Statements about earlier versions ("kernels up to 0.2.0-rc.12") are
+  // history and are not matched. Maintainer records under docs/maintainer
+  // are dated evidence about the candidate they name and are excluded.
+  const packageVersion = (JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version: string }).version;
+  const lockfile = JSON.parse(readFileSync(path.join(root, "package-lock.json"), "utf8")) as { version: string; packages: Record<string, { version?: string }> };
+  assert.equal(lockfile.version, packageVersion, "package-lock.json states the package version");
+  assert.equal(lockfile.packages[""]?.version, packageVersion, "package-lock.json root package states the package version");
+  const versionStatement = /(?:describes (?:the repository development candidate |TORTURE )\*{0,2}|^Skill version |^skillVersion: "|current repository candidate is \*\*)(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]*[0-9A-Za-z])?)/gm;
+  const versioned = [
+    "README.md", "CHANGELOG.md", "skills/torture/SKILL.md",
+    ...readdirSync(path.join(root, "docs")).filter((entry) => entry.endsWith(".md")).map((entry) => `docs/${entry}`),
+    ...readdirSync(path.join(root, "skills", "torture", "references")).filter((entry) => entry.endsWith(".md")).map((entry) => `skills/torture/references/${entry}`)
+  ];
+  assert.ok(versioned.length >= 17, "the versioned document list was read from the repository");
+  for (const relative of versioned) {
+    const stated = [...readFileSync(path.join(root, relative), "utf8").matchAll(versionStatement)].map((match) => match[1]);
+    assert.ok(stated.length > 0, `${relative} must state the version it describes`);
+    assert.deepEqual([...new Set(stated)], [packageVersion], `${relative} states the version it describes as the package version`);
+  }
   // INV-6: the critic is told every admission rule it can break. Each rule
   // id the validator can emit about the content of a judgment maps to a
   // sentence in the prompt; a new rule id fails here until someone decides

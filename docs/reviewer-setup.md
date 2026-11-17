@@ -1,5 +1,7 @@
 # Reviewer setup
 
+This page describes TORTURE 0.2.0-rc.13. Stable 0.2.0 is a future release.
+
 TORTURE's critic is an installed coding-agent CLI that you have already
 logged in to. The two bundled adapters are this subscription-CLI family:
 Codex and Claude. You, or the skill acting for you, choose which one runs

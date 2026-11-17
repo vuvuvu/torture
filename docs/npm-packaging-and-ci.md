@@ -1,5 +1,7 @@
 # npm packaging and CI protocol
 
+This page describes TORTURE 0.2.0-rc.13. Stable 0.2.0 is a future release.
+
 Status: active release-engineering protocol.
 
 This protocol governs how TORTURE is built, validated, packaged, and published

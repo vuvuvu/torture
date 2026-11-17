@@ -2,12 +2,16 @@
 
 ## 0.2.0 (planned)
 
-The current repository candidate is **0.2.0-rc.12**. RC12 corrects the
-premature stable version metadata in the release-preparation branch; the
-implementation is unchanged. This section describes the planned 0.2.0 release
-changes. Registry installation requires publication; use the [local package instructions](docs/getting-started.md) to
+The current repository candidate is **0.2.0-rc.13**. RC13 carries the
+contract consistency corrections listed below, which change what callers of
+earlier candidates see. RC12 corrected the premature stable version metadata
+in the release-preparation branch without changing the implementation. This
+section describes the planned 0.2.0 release changes. Registry installation requires publication; use the [local package instructions](docs/getting-started.md) to
 test an unpublished candidate. Current validation and publication status are
 recorded in the [release preparation record](docs/maintainer/0.2.0-release-readiness.md).
+Each public document and the bundled skill references now state the version
+they describe, and the check suite fails when one differs from the package
+version.
 
 ### Changes since 0.1.3
 
@@ -47,7 +51,9 @@ selection, and the documented artifact and lifecycle semantics. See
 
 ### Contract consistency corrections
 
-These change what callers of earlier release candidates see.
+New in rc.13. These change what callers of earlier release candidates see.
+The [RC13 validation record](docs/maintainer/0.2.0-rc.13-validation.md)
+lists what was run.
 
 - `run` reports every stop before the critic as `route: null` with the stop
   in `problem`. Candidates up to rc.12 reported an unadmitted reviewer, an

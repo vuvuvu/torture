@@ -1,5 +1,7 @@
 # Walkthrough — the single review cycle, stage by stage
 
+This page describes TORTURE 0.2.0-rc.13. Stable 0.2.0 is a future release.
+
 TORTURE is a trust kernel that answers one bounded question: **did a
 separate, fresh, non-editing critic find any material problem with this
 change, against this evidence, at this time?** It answers it in exactly

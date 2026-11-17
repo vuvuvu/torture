@@ -1,5 +1,7 @@
 # Review routes
 
+This page describes TORTURE 0.2.0-rc.13. Stable 0.2.0 is a future release.
+
 TORTURE resolves a completed review to one of four routes.
 
 The route is derived from execution facts, deterministic validation, required workspace observations, and the validated critic judgment. It is not merely a label supplied by the critic.

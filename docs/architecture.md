@@ -1,5 +1,7 @@
 # Architecture
 
+This page describes TORTURE 0.2.0-rc.13. Stable 0.2.0 is a future release.
+
 TORTURE implements one bounded review cycle for one Git change, one mission, and one evidence set.
 
 The public product includes the bundled `skills/torture` directory. In normal use a coding agent follows that skill and runs one command, `torture review`, which prepares an isolated temporary review repository, runs the review cycle on it, verifies the result and removes the repository. The stages it composes (`prepare-subject`, `run`, `verify`, `handoff`, `cleanup-subject`) remain public commands for harness authors. The source workspace may contain uncommitted work. The kernel observes the clean review repository, not the user's active source worktree.

@@ -1,5 +1,7 @@
 # Trust model
 
+This page describes TORTURE 0.2.0-rc.13. Stable 0.2.0 is a future release.
+
 TORTURE separates the work that produced a change from the review that judges the evidence for that change.
 
 For an approved review, the intended statement is:

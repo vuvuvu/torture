@@ -1,5 +1,7 @@
 # TORTURE Integration Protocol
 
+This page describes TORTURE 0.2.0-rc.13. Stable 0.2.0 is a future release.
+
 Status: normative baseline. The current implementation does not yet conform
 in every respect; known non-conformance is listed under
 [Conformance](#conformance).
