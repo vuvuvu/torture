@@ -9,23 +9,12 @@ import { parsePrepareSubjectArgs, prepareSubject, PREPARE_SUBJECT_USAGE } from "
 import { operationalFailure, readKernelVersion, runCycle } from "./run.ts";
 import { verifyReceipt } from "./verify.ts";
 
-const USAGE = `torture: one bounded review cycle - explicit evidence, one fresh non-editing critic, one decision receipt
+// The general usage is assembled from these parts, and run --help and
+// verify --help print the parts for their own command.
+const RUN_LINE = "  torture run --intent <intent.json> (--reviewer <name> | --prepare-only) [options]\n";
+const VERIFY_LINE = "  torture verify --receipt <receipt.json> [--packet <packet.json>]\n";
 
-usage:
-  torture review (--current | --base <ref>) --reviewer <name> --input <file> [options]
-  torture doctor [--reviewer <name>] [--expect-version <version>]
-  torture prepare-subject --source <repo> --base <commit> (--candidate <commit> | --current) [--temp-parent <dir>]
-  torture run --intent <intent.json> (--reviewer <name> | --prepare-only) [options]
-  torture verify --receipt <receipt.json> [--packet <packet.json>]
-  torture handoff --scope <disposition> [--preparation <file>] [--run-result <file>] [--packet <file>] [--receipt <file>]
-  torture cleanup-subject --preparation <file>
-
-review is the normal entry point: it runs readiness, preparation, your
-semantic input, one cycle, a verified handoff and guarded cleanup, and owns
-every lifecycle file. The commands below are its low-level stages. See
-torture review --help.
-
-run options:
+const RUN_OPTIONS = `run options:
   --reviewer <name>       reviewer runtime to invoke (codex, claude); required for
                           a live review. TORTURE never chooses one; a caller or
                           skill may discover one and must pass it here.
@@ -36,23 +25,26 @@ run options:
   --reviewer-timeout-ms <n>  critic call timeout (default: 1800000, env TORTURE_REVIEWER_TIMEOUT_MS)
   --help                  show this help
   --version               print the package version
+`;
 
-run --prepare-only still runs declared checks, which may have their own costs
+const RUN_NOTES = `run --prepare-only still runs declared checks, which may have their own costs
 and effects; prepare-subject reads no intent and runs no declared checks.
 Each run writes packet.json and its receipt to one new run directory. The
 default root does not depend on the working directory. Packets contain
 source, diffs and check output; run directories are retained, owner-only,
 and never pruned by TORTURE. Keep --out outside the source and the prepared
 review repository.
+`;
 
-verify re-derives a receipt from its artifacts - packet self-identity, hash
+const VERIFY_NOTES = `verify re-derives a receipt from its artifacts - packet self-identity, hash
 binding and the route, plus, for a receipt that records a critic judgment,
 its validity flag and ordered rule ids under current rules (for one without
 a judgment, only that it records valid: false) - with zero model calls and
 no access to the reviewed repository. The packet defaults to packet.json
 beside the receipt.
+`;
 
-The run exit code is normally the route: APPROVED=0 LOOP=20 BLOCKED=21
+const RUN_EXIT = `The run exit code is normally the route: APPROVED=0 LOOP=20 BLOCKED=21
 ESCALATE=22. An unpersisted completed receipt always exits 21 while preserving
 its review route in the structured receipt value. An operational failure
 (unreadable or invalid intent, invalid budget or timeout configuration,
@@ -60,8 +52,32 @@ kernel version unavailable, relative TORTURE_HOME) is not a route: it reports ro
 cause in problem and exits 21. An unexpected internal error reports
 problem internal-error and exits 1. reviewerInvocation reports not-invoked,
 invoked or indeterminate on every run result.
-The verify exit code is 0 when the receipt re-derives, 21 when it does not.
+`;
 
+const VERIFY_EXIT = "The verify exit code is 0 when the receipt re-derives, 21 when it does not.\n";
+
+const RUN_USAGE = `usage:\n${RUN_LINE}\n${RUN_OPTIONS}\n${RUN_NOTES}\n${RUN_EXIT}A usage error exits 64.`;
+
+const VERIFY_USAGE = `usage:\n${VERIFY_LINE}\n${VERIFY_NOTES}\n${VERIFY_EXIT}A usage error exits 64.`;
+
+const USAGE = `torture: one bounded review cycle - explicit evidence, one fresh non-editing critic, one decision receipt
+
+usage:
+  torture review (--current | --base <ref>) --reviewer <name> --input <file> [options]
+  torture doctor [--reviewer <name>] [--expect-version <version>] [--json]
+  torture prepare-subject --source <repo> --base <commit> (--candidate <commit> | --current) [--temp-parent <dir>]
+${RUN_LINE}${VERIFY_LINE}  torture handoff --scope <disposition> [--preparation <file>] [--run-result <file>] [--packet <file>] [--receipt <file>]
+  torture cleanup-subject --preparation <file>
+
+review is the normal entry point: it runs readiness, preparation, your
+semantic input, one cycle, a verified handoff and guarded cleanup, and owns
+every lifecycle file. The commands below are its low-level stages. See
+torture review --help.
+
+${RUN_OPTIONS}
+${RUN_NOTES}
+${VERIFY_NOTES}
+${RUN_EXIT}${VERIFY_EXIT}
 doctor is an optional, read-only readiness report: the installed version,
 Node, Git, the default artifact root and temporary parent, and which
 reviewer runtimes are installed and admitted. It selects no reviewer
@@ -184,6 +200,11 @@ function parseVerifyFlags(args: string[]): { receipt: string; packet?: string } 
   return typeof flags.receipt === "string" ? { receipt: flags.receipt, packet: flags.packet } : null;
 }
 
+// The subcommand help form shared by every low-level command.
+function isHelp(args: string[]): boolean {
+  return args.length === 1 && (args[0] === "--help" || args[0] === "help");
+}
+
 const [command, ...rest] = process.argv.slice(2);
 
 if (command === "review") {
@@ -191,7 +212,7 @@ if (command === "review") {
   const { runReviewCommand } = await import("./review-cli.ts");
   process.exitCode = await runReviewCommand(rest);
 } else if (command === "doctor") {
-  if (rest.length === 1 && (rest[0] === "--help" || rest[0] === "help")) {
+  if (isHelp(rest)) {
     console.log(DOCTOR_USAGE);
     process.exitCode = 0;
   } else {
@@ -207,7 +228,7 @@ if (command === "review") {
     }
   }
 } else if (command === "prepare-subject") {
-  if (rest.length === 1 && (rest[0] === "--help" || rest[0] === "help")) {
+  if (isHelp(rest)) {
     console.log(PREPARE_SUBJECT_USAGE);
     process.exitCode = 0;
   } else {
@@ -222,8 +243,11 @@ if (command === "review") {
     }
   }
 } else if (command === "run") {
-  const flags = parseFlags(rest);
-  if (flags === null || typeof flags === "string") {
+  const flags = isHelp(rest) ? "help" : parseFlags(rest);
+  if (flags === "help") {
+    console.log(RUN_USAGE);
+    process.exitCode = 0;
+  } else if (flags === null || typeof flags === "string") {
     if (flags !== null) console.error(`${flags}\n`);
     console.error(USAGE);
     process.exitCode = 64;
@@ -247,8 +271,11 @@ if (command === "review") {
     }
   }
 } else if (command === "verify") {
-  const flags = parseVerifyFlags(rest);
-  if (flags === null) {
+  const flags = isHelp(rest) ? "help" : parseVerifyFlags(rest);
+  if (flags === "help") {
+    console.log(VERIFY_USAGE);
+    process.exitCode = 0;
+  } else if (flags === null) {
     console.error(USAGE);
     process.exitCode = 64;
   } else {
@@ -278,7 +305,7 @@ if (command === "review") {
     }
   }
 } else if (command === "handoff") {
-  if (rest.length === 1 && (rest[0] === "--help" || rest[0] === "help")) {
+  if (isHelp(rest)) {
     console.log(HANDOFF_USAGE);
     process.exitCode = 0;
   } else {
@@ -293,7 +320,7 @@ if (command === "review") {
     }
   }
 } else if (command === "cleanup-subject") {
-  if (rest.length === 1 && (rest[0] === "--help" || rest[0] === "help")) {
+  if (isHelp(rest)) {
     console.log(CLEANUP_SUBJECT_USAGE);
     process.exitCode = 0;
   } else {

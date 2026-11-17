@@ -77,6 +77,19 @@ class ReviewStop extends Error {
   }
 }
 
+// The readiness stop names doctor's problems, so a mistyped --reviewer
+// reads as that and not only as an environment that is not ready. The
+// problem code and exit code are unchanged; the full result stays in
+// stages.doctor.result.
+function readinessFailureDetail(result: Record<string, unknown>): string {
+  const problems = Array.isArray(result.problems) ? result.problems : [];
+  const named = problems
+    .filter((entry): entry is { problem: unknown; detail?: unknown } => typeof entry === "object" && entry !== null && "problem" in entry)
+    .map((entry) => (typeof entry.detail === "string" && entry.detail.length > 0 ? `${String(entry.problem)} (${entry.detail})` : String(entry.problem)));
+  const listed = named.length > 0 ? `: ${named.join("; ")}` : "";
+  return `The selected reviewer or environment is not ready${listed}. Inspect stages.doctor.result.`;
+}
+
 function within(target: string, directory: string): boolean {
   const relative = path.relative(resolveRealPath(directory), resolveRealPath(target));
   return relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative));
@@ -192,7 +205,7 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
     stage = "doctor";
     const doctor = (deps.doctor ?? runDoctor)({ reviewer: request.reviewer, expectVersion: request.expectVersion });
     stages.doctor = doctor;
-    if (doctor.exitCode !== 0 || doctor.result.ready !== true) throw new ReviewStop(doctor.exitCode === 1 ? 1 : 24, "readiness-failed", "The selected reviewer or environment is not ready; inspect stages.doctor.");
+    if (doctor.exitCode !== 0 || doctor.result.ready !== true) throw new ReviewStop(doctor.exitCode === 1 ? 1 : 24, "readiness-failed", readinessFailureDetail(doctor.result));
     await safePoint();
 
     stage = "artifacts";

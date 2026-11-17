@@ -305,7 +305,7 @@ const asyncCases: Record<string, () => Promise<void> | void> = {
       assert.equal(parsed.ok, false, argv.join(" "));
       assert.match((parsed as { message?: string }).message ?? "", message, argv.join(" "));
     }
-    const accepted = parseReviewArgs(["--current", "--base", "main", "--input", "-", "--reviewer", "claude", "--max-packet-bytes", "1000", "--reviewer-timeout-ms", "5000", "--expect-version", "0.2.0-rc.13", "--json"]);
+    const accepted = parseReviewArgs(["--current", "--base", "main", "--input", "-", "--reviewer", "claude", "--max-packet-bytes", "1000", "--reviewer-timeout-ms", "5000", "--expect-version", "0.2.0-rc.14", "--json"]);
     assert.equal(accepted.ok, true);
   },
 
@@ -688,6 +688,24 @@ const asyncCases: Record<string, () => Promise<void> | void> = {
     const usage = runCli(["review", "--json", "--nope"]);
     assert.equal(usage.status, 64);
     assert.equal((JSON.parse(usage.stdout) as { status: string }).status, "usage-error");
+  },
+
+  "real CLI: run --help and verify --help print their own usage and exit 0"() {
+    for (const [command, line] of [["run", /^usage:\n  torture run --intent <intent\.json>/], ["verify", /^usage:\n  torture verify --receipt <receipt\.json>/]] as const) {
+      for (const flag of ["--help", "help"]) {
+        const help = runCli([command, flag]);
+        assert.equal(help.status, 0, `${command} ${flag}: ${help.stderr}`);
+        assert.match(help.stdout, line);
+        assert.match(help.stdout, /A usage error exits 64\.$/m);
+        assert.equal(help.stderr, "");
+      }
+      // Help is the only argument; anything else is still a usage error.
+      const mixed = runCli([command, "--help", "--extra"]);
+      assert.equal(mixed.status, 64);
+      assert.equal(mixed.stdout, "");
+    }
+    const general = runCli(["--help"]);
+    for (const part of [/run options:/, /verify re-derives a receipt/, /The verify exit code is 0/]) assert.match(general.stderr, part);
   },
 
   "real pseudo-terminal: default and --json do not prompt or hang"() {

@@ -1,6 +1,6 @@
 # Environment discovery and diagnostics
 
-Skill version 0.2.0-rc.13. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
+Skill version 0.2.0-rc.14. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
 
 ## Bare invocation
 

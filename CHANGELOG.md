@@ -2,9 +2,9 @@
 
 ## 0.2.0 (planned)
 
-The current repository candidate is **0.2.0-rc.13**. RC13 carries the
-contract consistency corrections listed below, which change what callers of
-earlier candidates see. RC12 corrected the premature stable version metadata
+The current repository candidate is **0.2.0-rc.14**. RC14 carries the
+first-use corrections listed below. RC13 carried the contract consistency
+corrections, which change what callers of earlier candidates see. RC12 corrected the premature stable version metadata
 in the release-preparation branch without changing the implementation. This
 section describes the planned 0.2.0 release changes. Registry installation requires publication; use the [local package instructions](docs/getting-started.md) to
 test an unpublished candidate. Current validation and publication status are
@@ -48,6 +48,22 @@ Existing 0.1.3 integrations must adopt intent version `2`, explicit reviewer
 selection, and the documented artifact and lifecycle semantics. See
 [getting started](docs/getting-started.md) for the agent workflow and the
 [CLI contract](docs/calling-torture.md) for programmatic integration.
+
+### First-use corrections
+
+New in rc.14. They come from a first-user trial of rc.13 and change no
+route, receipt, packet or exit code.
+
+- `torture run --help` and `torture verify --help` print that command's
+  usage on stdout and exit 0, as the other commands' help does. Earlier
+  candidates printed the general usage on stderr and exited 64.
+- `torture doctor` accepts `--json` once, as `review` does. The result is
+  JSON either way. Earlier candidates rejected the flag as a usage error.
+- A `torture review` readiness stop names doctor's problems in its
+  `detail`, so a mistyped `--reviewer` says that the name is not a bundled
+  runtime. `problem: "readiness-failed"` and exit 24 are unchanged. The
+  probe error for an unknown runtime, seen by `doctor` and `run`, now lists
+  the bundled runtimes.
 
 ### Contract consistency corrections
 

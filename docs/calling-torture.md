@@ -1,13 +1,13 @@
 # Low-level CLI and kernel integration contract
 
-This page describes TORTURE 0.2.0-rc.13. Stable 0.2.0 is a future release.
+This page describes TORTURE 0.2.0-rc.14. Stable 0.2.0 is a future release.
 
 This page is for harness authors and programmatic callers. The bundled [TORTURE skill](../skills/torture/SKILL.md) is the normal human-facing workflow. The skill uses the high-level `torture review` command, described in [high-level review](high-level-review.md), which composes the commands on this page. They report readiness (`doctor`), prepare the review subject (`prepare-subject`), run one bounded review cycle (`run`), verify its artifacts (`verify`), assemble the lifecycle handoff (`handoff`) and dispose of the subject (`cleanup-subject`); none decides what happens afterward.
 
 ## Readiness (optional)
 
 ```sh
-torture doctor [--reviewer <name>] [--expect-version <version>]
+torture doctor [--reviewer <name>] [--expect-version <version>] [--json]
 ```
 
 `doctor` reports whether the environment it runs in can run a review: the installed version (`tortureVersion`, the same value `torture --version` prints), Node against the package's `engines`, Git 2.42 or newer, the default artifact root and the temporary parent, and the reviewer runtimes. It is optional and not a lifecycle stage. It reads no intent or repository, writes nothing, derives no route and invokes no critic; it runs only the reviewer CLIs' probe commands (`--version`, and `auth status` or `login status`) and `git --version`, whose own behaviour is theirs.
@@ -16,7 +16,7 @@ Without `--reviewer` it probes every bundled reviewer runtime; with `--reviewer`
 
 `--expect-version` compares exactly with the installed version and reports `expectedVersion.matches`. What a mismatch means is your decision; nothing requires you to declare or match a version. The bundled skill passes its own version and stops on a mismatch.
 
-The result is ready (exit `0`) when `problems` is empty. Each problem has a stable code and a `detail`: `node-unsupported`, `git-unavailable`, `git-unsupported`, `artifact-root-invalid`, `temp-parent-invalid`, `version-mismatch`, `no-admitted-reviewer` (no `--reviewer`, and no runtime is admitted) and `selected-reviewer-not-admitted`. Not ready exits `21`. Unknown authentication is a warning, never a problem. `--reviewer` or `--expect-version` with a missing, empty or option-like value, a malformed version, a repeated flag or an unknown flag exits `64` before any probe; a well-formed but unknown runtime name is probed and reported not admitted, as `run` reports it. `limits` states what the result does not show, including that reviewer invocation features are not preflighted. Location checks are indicative. The output describes this environment at this moment and holds local paths; it is a command result, not a durable artifact.
+The result is ready (exit `0`) when `problems` is empty. Each problem has a stable code and a `detail`: `node-unsupported`, `git-unavailable`, `git-unsupported`, `artifact-root-invalid`, `temp-parent-invalid`, `version-mismatch`, `no-admitted-reviewer` (no `--reviewer`, and no runtime is admitted) and `selected-reviewer-not-admitted`. Not ready exits `21`. Unknown authentication is a warning, never a problem. `--reviewer` or `--expect-version` with a missing, empty or option-like value, a malformed version, a repeated flag or an unknown flag exits `64` before any probe; a well-formed but unknown runtime name is probed and reported not admitted, as `run` reports it, and its probe error says it is not a bundled runtime. The result is always JSON: `--json` is accepted once, as `review` accepts it, and changes nothing. `limits` states what the result does not show, including that reviewer invocation features are not preflighted. Location checks are indicative. The output describes this environment at this moment and holds local paths; it is a command result, not a durable artifact.
 
 ## Prepared review repository
 
@@ -89,7 +89,7 @@ The result is structured JSON on stdout. Preparation is not a review: it derives
 torture run --intent /absolute/path/to/intent.json --reviewer claude
 ```
 
-A live review needs `--reviewer codex` or `--reviewer claude`. The caller chooses the reviewer runtime; `run` never discovers or picks one, and never falls back to another runtime when the selected one is not admitted (that stops the run with `route: null` and `problem: "no-admitted-reviewer"`, before any check runs). A caller or skill may look for installed reviewers for convenience, but must pass its choice here. Without `--reviewer`, `run` is a usage error unless `--prepare-only` is given. `--reviewer` and `--prepare-only` are mutually exclusive, and a missing, empty or option-like `--reviewer` value is a usage error too; each is refused before the intent is read. `--prepare-only` builds a packet and runs declared checks without resolving a reviewer or calling a critic; it is not approval. The CLI returns structured JSON, including the route and artifact paths. `APPROVED`, `LOOP`, `BLOCKED`, and `ESCALATE` are review routes, never workflow commands.
+A live review needs `--reviewer codex` or `--reviewer claude`. The caller chooses the reviewer runtime; `run` never discovers or picks one, and never falls back to another runtime when the selected one is not admitted (that stops the run with `route: null` and `problem: "no-admitted-reviewer"`, before any check runs). A caller or skill may look for installed reviewers for convenience, but must pass its choice here. Without `--reviewer`, `run` is a usage error unless `--prepare-only` is given. `--reviewer` and `--prepare-only` are mutually exclusive, and a missing, empty or option-like `--reviewer` value is a usage error too; each is refused before the intent is read. `--prepare-only` builds a packet and runs declared checks without resolving a reviewer or calling a critic; it is not approval. The CLI returns structured JSON, including the route and artifact paths. `torture run --help` prints the run usage on stdout and exits `0`, as the other commands' `--help` does. `APPROVED`, `LOOP`, `BLOCKED`, and `ESCALATE` are review routes, never workflow commands.
 
 ### Where artifacts go
 
@@ -147,7 +147,7 @@ When a receipt persisted, verify it without another critic call:
 torture verify --receipt /absolute/path/to/receipt-ID.json
 ```
 
-Verification checks artifact consistency, not semantic correctness. A changed candidate or materially changed intent needs a new review. Repair, another reviewer call, merge, and deployment require independent authority.
+`torture verify --help` prints its usage on stdout and exits `0`. Verification checks artifact consistency, not semantic correctness. A changed candidate or materially changed intent needs a new review. Repair, another reviewer call, merge, and deployment require independent authority.
 
 ## Handoff
 

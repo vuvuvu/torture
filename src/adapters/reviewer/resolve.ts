@@ -22,7 +22,7 @@ export const BUNDLED_REVIEWER_RUNTIMES: readonly string[] = Object.freeze(Object
 export function createRuntimeFactory(pathEnv?: string): (name: string) => ReviewerRuntimePort {
   return (name: string) => {
     const create = Object.hasOwn(BUNDLED_RUNTIMES, name) ? BUNDLED_RUNTIMES[name] : undefined;
-    if (create === undefined) throw new Error(`unknown reviewer runtime: ${name}`);
+    if (create === undefined) throw new Error(`unknown reviewer runtime: ${name}; the bundled runtimes are ${BUNDLED_REVIEWER_RUNTIMES.join(", ")}`);
     return create({ pathEnv });
   };
 }
