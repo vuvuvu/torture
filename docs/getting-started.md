@@ -252,8 +252,20 @@ Ask your agent, for example:
 Use the TORTURE skill with the Claude reviewer to review my current changes.
 ```
 
-If you name no reviewer, the skill uses the only installed reviewer CLI and
-tells you which, or asks you when both are installed.
+For a substantive review request, if you name no reviewer, the skill uses
+the only installed reviewer CLI and tells you which, or asks you when both
+are installed. A short request can be enough; the agent asks about material
+ambiguity rather than inventing requirements or the worker's claims.
+
+If you invoke just `$torture`, the skill first observes the current project
+and installed tooling, then offers three choices: review the most likely
+recent work, diagnose TORTURE in this environment, or provide your own review
+request. It does not select a reviewer, prepare a candidate, run declared
+checks or call a critic during that scan. Readiness problems remain visible
+alongside the choices. See [environment discovery and diagnostics](../skills/torture/references/environment-and-diagnostics.md).
+The menu is an agent chat response; noninteractive CLI behavior is unchanged.
+Selecting diagnostics permits a local synthetic fixture, while a live
+reviewer call requires separate explicit permission.
 
 The review also needs the change author's explicit claims, separately from
 your requirements. A worker report, commit message or PR description can

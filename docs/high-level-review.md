@@ -19,6 +19,22 @@ Stable 0.2.0 is a future release.
 
 ## Two ways to run it
 
+The [bundled skill](../skills/torture/SKILL.md) handles intent clarification
+and a bare `$torture` invocation in chat. With no review request it observes
+the immediate environment and offers three choices before any preparation,
+declared check or critic call. This adds no CLI menu or automatic reviewer
+selection; the two command paths below remain unchanged.
+
+A clear request authorizes one review within its reviewer and cost limits.
+The agent inspects and accepts the actual scope under that request, asking
+only for unresolved decisions rather than repeated approval. A cycle has
+one reviewer, one packet and at most one critic invocation. A request for
+several reviews is valid but needs separate cycles; the skill asks which to
+run first and does not orchestrate the rest, run critics in parallel or
+reconcile results. After a bare invocation, choosing a review and answering
+its questions authorizes preparation and scope inspection; the critic call
+still needs the human to ask for that review to run.
+
 **A human at a terminal** answers prompts and accepts the scope in one
 invocation:
 
@@ -160,6 +176,10 @@ prompt was declined, and `not-reached` otherwise. `not-reached` includes a
 scope that was shown and not yet decided, and a token that no longer
 matches. It never records `claims-narrowed`: that disposition is a
 caller's own declaration to `torture handoff`.
+
+For an agent, accepting this token records its inspection of the scope.
+It does not replace critic authorization or require another human prompt
+when the actual scope still satisfies the existing authorized request.
 
 TORTURE never narrows a scope for you. To review less, change your
 selection or the source state, and revise your own input truthfully:

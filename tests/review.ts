@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createFsArtifactStore } from "../src/adapters/fs-artifact-store.ts";
@@ -373,6 +373,7 @@ try {
   await test("all four headline routes/findings/checks equal exact verified durable artifacts", async () => {
     for (const status of ["APPROVED", "LOOP", "BLOCKED", "ESCALATE"] as const) {
       const before = invocations;
+      const cyclesBefore = cycles;
       const outcome = await accepted({}, { cycle: cycle(status) });
       const packet = json(artifacts(outcome).packet) as ReviewPacket;
       const receipt = json(artifacts(outcome).receipt) as ReviewReceipt;
@@ -381,7 +382,12 @@ try {
       assert.equal(outcome.result.route, receipt.route); assert.equal(outcome.result.routeReason, receipt.routeReason);
       assert.deepEqual(outcome.result.findings, receipt.judgment?.findings ?? null);
       assert.deepEqual(outcome.result.checks, packet.checkEvidence);
-      assert.equal(invocations, before + 1); assert.equal(stages(outcome).handoff.result.lifecycle.state, "verified"); removed(outcome);
+      assert.equal(invocations, before + 1); assert.equal(cycles, cyclesBefore + 1);
+      const packets = readdirSync(artifacts(outcome).directory, { recursive: true, encoding: "utf8" })
+        .filter((name) => path.basename(name) === "packet.json");
+      assert.equal(packets.length, 1, "one cycle must retain one evidence packet");
+      assert.equal(path.join(artifacts(outcome).directory, packets[0]!), artifacts(outcome).packet);
+      assert.equal(stages(outcome).handoff.result.lifecycle.state, "verified"); removed(outcome);
     }
   });
   // INV-2, one outcome model. Each row injects one fault into the real
@@ -535,7 +541,13 @@ try {
       assert.equal(artifacts(outcome)[record], undefined);
       assert.equal(stages(outcome).cleanup.result.cleanup, "removed");
       if (record === "preparation") assert.equal(cycles, before);
-      else { assert.ok(stages(outcome).run.receipt); assert.equal(cycles, before + 1); }
+      else {
+        assert.ok(stages(outcome).run.receipt); assert.equal(cycles, before + 1);
+        assert.equal(outcome.result.route, "APPROVED", "a verified route survives later record-write failure");
+        assert.equal((outcome.result.lifecycle as any).state, "verified");
+        assert.equal((outcome.result.verification as any).state, "verified");
+        assert.equal((outcome.result.invocation as any).state, "invoked");
+      }
       if (record === "final") assert.equal((outcome.result.persistence as any).terminal, "unpersisted");
       else assert.equal(json(artifacts(outcome).final).exitCode, 24);
     }
@@ -579,6 +591,22 @@ try {
     assert.equal(existsSync(prep.temp), true);
     const marker = json(prep.ownership.marker); marker.token = prep.ownership.token;
     writeFileSync(prep.ownership.marker, JSON.stringify(marker));
+    assert.equal(cleanupSubject({ preparation: { ok: true, value: prep } }).exitCode, 0);
+  });
+  await test("unexpected cleanup failure preserves the verified route without claiming removal or replaying", async () => {
+    const before = invocations; const cyclesBefore = cycles;
+    const outcome = await accepted({}, { cleanup: () => { throw new Error("fixture cleanup exception"); } });
+    assert.equal(outcome.exitCode, 1); assert.equal(outcome.result.status, "internal-error");
+    assert.equal(outcome.result.failedStage, "cleanup"); assert.equal(outcome.result.route, "APPROVED");
+    assert.equal((outcome.result.lifecycle as any).state, "verified");
+    assert.equal((outcome.result.verification as any).state, "verified");
+    assert.equal((outcome.result.invocation as any).state, "invoked");
+    assert.notEqual((outcome.result.cleanup as any).cleanup, "removed");
+    assert.equal(invocations, before + 1); assert.equal(cycles, cyclesBefore + 1);
+    assert.equal(verifyReceipt({ packet: json(artifacts(outcome).packet), receipt: json(artifacts(outcome).receipt) }).verified, true);
+    const prep = stages(outcome).preparation.result;
+    assert.equal(existsSync(prep.temp), true);
+    assert.equal(json(artifacts(outcome).final).status, "internal-error");
     assert.equal(cleanupSubject({ preparation: { ok: true, value: prep } }).exitCode, 0);
   });
   await test("abort releases a pending scope callback and cleans without any cycle", async () => {
