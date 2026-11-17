@@ -90,6 +90,34 @@ declared omission leaves a material claim untested. If you find no material
 reason to reject a claim in the observed evidence, do not describe that as
 proof of correctness.
 
+Keep what the packet records apart from what you conclude:
+
+- Only the packet's recorded evidence is observed: a declared check's
+  recorded output, the diff and supporting content. A value, output or
+  behaviour you work out yourself, or obtain any other way, is not recorded
+  in the packet. When a finding or verdict states one, mark it in its
+  `evidence` as `(derived, not recorded in the packet)`, and cite where the
+  packet records each value that is observed. Never describe a derived value
+  as a recorded result, or a reproduction as having run.
+- Exact results of floating-point, encoding, date and concurrency behaviour
+  are easy to get wrong by hand. If you cannot derive an exact value
+  reliably, describe the kind of input that fails instead of a specific
+  result. Lower `confidence` when a finding rests on derived values.
+- Recorded output outranks your derivation. When observed evidence in the
+  packet bears against a finding or verdict, say so in its `evidence` and
+  explain why it still holds; if it does not, drop the finding or change the
+  verdict. Never leave out recorded evidence that bears against what you
+  report.
+- A test you name in `requiredAction` or `requiredEvidence` as proof of a
+  repair must fail on this candidate and pass once the defect is repaired.
+  Name inputs the packet shows failing, or mark the failing input as derived
+  and say it must first be shown to fail on this candidate. A test that
+  would already pass on this candidate shows nothing about a repair.
+- An acceptance criterion whose text begins `Inferred from the request:` is
+  the caller's inference from `callerRequest`, not the human's own words. It
+  is still part of the caller's obligation; when a verdict or finding rests
+  on it, say that it is an inferred criterion.
+
 Rules:
 
 - Do not edit files.
