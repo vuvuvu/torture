@@ -318,6 +318,8 @@ untracked files and every omission with the requested review. Current mode
 includes all non-ignored untracked files, which can include unrelated work.
 Ignored untracked files are neither enumerated nor included; check for
 material missing evidence yourself. Reject or revise an unintended selection.
+A temporary commit is made again on each call, so its id can differ
+between the scope call and the review; the token covers the candidate tree.
 A scope token detects changes; accepting it is the caller's decision, not
 proof that the scope is adequate.
 

@@ -157,7 +157,9 @@ reported), and your review input: the mission, acceptance criteria, intent
 source, caller request, worker claims, checks, supporting files and known
 risks. It does not cover temporary paths, preparation ids or
 temporary-commit timestamps, so re-preparing unchanged work with unchanged
-input gives the same token. If anything it covers
+input gives the same token. A temporary commit is made again on each call,
+so its id usually differs between the two calls while the candidate tree
+stays the same: judge the tree, not the temporary commit id. If anything it covers
 changed, for example a new untracked file or an edited check, the call
 stops with needs-input (`scope-token-mismatch`) before any check runs, and
 you inspect the new scope. Comparing `inputSha256` between the two results

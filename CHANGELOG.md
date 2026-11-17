@@ -52,9 +52,10 @@ selection, and the documented artifact and lifecycle semantics. See
 ### First-use corrections
 
 New in rc.14. They come from a first-user trial of rc.13. They change no
-route, receipt, packet or `torture review` exit code; the help and
-`--json` invocations below, which earlier candidates refused with exit 64,
-now exit 0.
+route, receipt, packet or `torture review` exit code. Earlier candidates
+refused the invocations below as usage errors (exit 64): the two `--help`
+forms now exit 0, and `doctor --json` exits as `doctor` does without it (0
+ready, 21 not ready).
 
 - `torture run --help` and `torture verify --help` print that command's
   usage on stdout and exit 0, as the other commands' help does. Earlier
@@ -66,6 +67,9 @@ now exit 0.
   runtime. `problem: "readiness-failed"` and exit 24 are unchanged. The
   probe error for an unknown runtime, seen by `doctor` and `run`, now lists
   the bundled runtimes.
+- `npm run check` does not test an agent activating the installed skill.
+  The [RC14 validation record](docs/maintainer/0.2.0-rc.14-validation.md)
+  describes the manual activation test.
 
 ### Contract consistency corrections
 
