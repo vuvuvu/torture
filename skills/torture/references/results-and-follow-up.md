@@ -33,7 +33,7 @@ Exit 21 from `torture review` is always a verified `BLOCKED`. Never infer a rout
 - `persistence.terminal` and `persistence.errors`: whether the final record was persisted and which record writes failed. Do not claim a persisted final report when `terminal` is `unpersisted`, even if packet/receipt verification succeeded. An unexpected cleanup exception may leave a default cleanup field despite a prepared subject; inspect `failedStage`, `stages.preparation` and retained records before claiming removal or that nothing was prepared.
 - `artifacts`: paths of the retained records (`directory`, `input`, `doctor`, `preparation`, `scope`, `intent`, `run`, `handoff`, `cleanup`, `final`, `packet`, `receipt`), present only for records actually written.
 - `authority`, `nextAction`: what the result does not authorize, and the next step it supports.
-- `stages`: the raw output of each stage, for diagnosis and for the details below.
+- `stages`: the raw output of each stage, for diagnosis and for the details below. An `exitCode` inside a stage (`stages.doctor`, `stages.preparation`, `stages.run`, `stages.handoff`, `stages.cleanup`) is that low-level command's own code, not a review exit code: for example, `stages.handoff.exitCode` `21` means lifecycle incomplete, not `BLOCKED`. Read the review's outcome from the top level.
 
 ## Details from the verified handoff
 
