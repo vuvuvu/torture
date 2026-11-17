@@ -13,8 +13,11 @@ CLIs' probe commands, which behave as each CLI does.
 ### `node-unsupported`
 
 The Node running `torture` is outside the package's `engines` range (Node
-24 or 26). Install a supported Node and make sure the agent's `PATH` finds
-it before any other.
+24 or 26). Install a supported Node, for example from <https://nodejs.org> or
+with a version manager (`nvm install 24`), and make sure the agent's `PATH`
+finds it before any other: `torture` runs on the first `node` on that `PATH`.
+Ask the agent to run `node --version` and `command -v node` through its own
+shell tool; your terminal's answer can differ.
 
 ### `git-unavailable`
 

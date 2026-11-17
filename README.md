@@ -81,6 +81,8 @@ Then ask your coding agent:
 Use the TORTURE skill to review my current changes.
 ```
 
+Ask in the conversation where the change was made, or say what it was meant to do. The agent also needs the author's own account of the change, and asks for both if they are missing.
+
 ```text
 Use TORTURE to check whether this implementation satisfies <requirement>.
 ```
@@ -102,8 +104,8 @@ torture review --current --reviewer claude --interactive
 An agent writes the semantic input to a file outside the reviewed repository and makes two calls with the same arguments. The first prepares and shows the scope, runs no check or critic, and exits 23. The second accepts exactly that scope with its token:
 
 ```sh
-torture review --current --reviewer claude --input review-input.json --json
-torture review --current --reviewer claude --input review-input.json --accept-scope <token> --json
+torture review --current --reviewer claude --input /path/outside/repo/review-input.json --expect-version 0.2.0-rc.14 --json
+torture review --current --reviewer claude --input /path/outside/repo/review-input.json --expect-version 0.2.0-rc.14 --accept-scope <token> --json
 ```
 
 Without `--interactive` the command never prompts. Use `--base <ref>` for a committed candidate, or `--current --base <ref>` for branch and working changes together. The [high-level review guide](docs/high-level-review.md) covers the input format, scope tokens, results, retained records and interruption.
@@ -119,7 +121,7 @@ Without `--interactive` the command never prompts. Use `--base <ref>` for a comm
 
 `torture review` exits 0, 20, 21 or 22 for these routes (`APPROVED`, `LOOP`, `BLOCKED`, `ESCALATE`), and only for a verified review. Exit 23 means TORTURE needs something from you (input, a reviewer, a selection or scope acceptance); exit 24 means the command could not complete. Read `status` and `route` in the result rather than guessing from the exit code.
 
-The agent reports the route, material findings or blocker (or, for a refused judgment, the admission rules that refused it), check results, and receipt. A route is review information. It grants no authority to repair, buy another reviewer call, merge, or deploy. A changed candidate needs a fresh review.
+The agent reports the route, material findings or blocker (or, for a refused judgment, the admission rules that refused it), check results, and receipt. A route is review information. It grants no authority to repair, run another review, merge, or deploy. A changed candidate needs a fresh review.
 
 Each review writes its lifecycle records, packet and receipt to one new owner-only `review-*` directory under `~/.torture/runs` (or `$TORTURE_HOME/runs`, or `--out`). These directories are kept; TORTURE never prunes them. After the handoff, or after a review that stopped earlier, `torture review` removes the temporary review repository through the ownership-guarded cleanup. If cleanup refuses, the result says so and exits 24; the agent reports the disposable state left behind. If the process is killed, the retained `preparation.json` supports `torture cleanup-subject --preparation <file>`. Packets and receipts stay durable either way. If something goes wrong, see [troubleshooting](docs/troubleshooting.md).
 

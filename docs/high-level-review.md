@@ -51,10 +51,10 @@ stdin and stdout and cannot be combined with `--json`.
 
 ```sh
 # 1. Prepare and show the actual scope. No checks, no critic. Exits 23.
-torture review --base main --reviewer claude --input review-input.json --json
+torture review --base main --reviewer claude --input /path/outside/repo/review-input.json --json
 
 # 2. After inspecting that scope, accept exactly it.
-torture review --base main --reviewer claude --input review-input.json \
+torture review --base main --reviewer claude --input /path/outside/repo/review-input.json \
   --accept-scope <token-from-call-1> --json
 ```
 

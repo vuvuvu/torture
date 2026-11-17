@@ -23,7 +23,8 @@ select an older release; do not continue with a 0.1.x CLI.
 
 ## 1. Prerequisites
 
-- Node.js 24 or 26.
+- Node.js 24 or 26, for example from <https://nodejs.org> or a version
+  manager (`nvm install 24`). Check with `node --version`.
 - Git 2.42 or newer (TORTURE needs `git --attr-source`).
 - For a live review, a reviewer CLI: Codex or Claude, installed and logged
   in. See [reviewer setup](reviewer-setup.md).
@@ -63,6 +64,9 @@ maintainer gave you one, place it at `$TOOLING_DIR/torture-0.2.0-rc.14.tgz` or
 substitute its absolute path in the install command. Otherwise build it
 from a source checkout of the candidate commit. Obtain the full commit ID
 from the candidate handoff; a version label alone does not identify its source.
+If no one handed you a commit ID, the candidate is the commit you cloned:
+record `git rev-parse HEAD` before building, as below, and keep it with the
+tarball hash.
 To obtain a separate checkout, run `git clone https://github.com/vuvuvu/torture.git`,
 then `cd torture` and `git checkout --detach <candidate-commit>` with that ID.
 Use the guide in that checkout, rather than the guide on a moving `main`.
@@ -188,7 +192,13 @@ command -v torture    # expect $TOOLING_DIR/node_modules/.bin/torture
 type -a torture       # every torture on PATH, in lookup order
 torture --version     # expect 0.2.0-rc.14, the same as skillVersion
 torture review --help # expect --input, --interactive, --json and --accept-scope
+command -v node       # the node that will run torture
+node --version        # expect v24 or v26
 ```
+
+`torture` starts with `#!/usr/bin/env node`, so it runs on the first `node`
+on the agent's `PATH`, not necessarily the one you built or installed with.
+That `node` must be version 24 or 26.
 
 If `type -a` lists more than one `torture`, the first one wins. An older
 copy earlier on the `PATH`, such as one installed globally or by the 0.1.3
@@ -217,7 +227,7 @@ ready; exit 21 lists `problems`, each explained in
 [troubleshooting](troubleshooting.md). Add `--reviewer codex` or
 `--reviewer claude` to check only that one. Inside `torture review`, a
 failed readiness check is reported as `readiness-failed` (exit 24) with the
-doctor result in `stages.doctor`.
+doctor result in `stages.doctor.result`.
 
 Run it where the agent runs: same user, `PATH`, home directory and
 reviewer login. A doctor result from a different shell, container, sandbox
@@ -320,7 +330,10 @@ proof that the scope is adequate.
 | 24 | Operational failure: readiness, preparation, storage, verification, cleanup or interruption |
 
 Read `status` and `route` in the result; do not infer a route from an exit
-code. A route appears only when TORTURE verified the receipt.
+code. A route appears only when TORTURE verified the receipt. An `exitCode`
+inside `stages` belongs to that low-level command, not to the review: a
+scope stop (exit 23) can carry `stages.handoff.exitCode` 21, which means the
+handoff's lifecycle is incomplete, not `BLOCKED`.
 
 ### What leaves your machine and what runs on it
 
