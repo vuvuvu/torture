@@ -51,8 +51,10 @@ selection, and the documented artifact and lifecycle semantics. See
 
 ### First-use corrections
 
-New in rc.14. They come from a first-user trial of rc.13 and change no
-route, receipt, packet or exit code.
+New in rc.14. They come from a first-user trial of rc.13. They change no
+route, receipt, packet or `torture review` exit code; the help and
+`--json` invocations below, which earlier candidates refused with exit 64,
+now exit 0.
 
 - `torture run --help` and `torture verify --help` print that command's
   usage on stdout and exit 0, as the other commands' help does. Earlier
