@@ -432,6 +432,7 @@ function scopeSummary(scope: unknown): string[] {
     if (Array.isArray(entries)) lines.push(`${label}: ${entries.length === 0 ? "none" : entries.join(", ")}`);
   }
   if (text(scope.ignoredFiles) !== undefined) lines.push(`Ignored files: ${scope.ignoredFiles as string}`);
+  if (text(scope.inputSha256) !== undefined) lines.push(`Review input: sha256 ${scope.inputSha256 as string}`);
   if (text(scope.token) !== undefined) lines.push(`Scope token: ${scope.token as string}`);
   if (text(scope.decision) !== undefined) lines.push(`Scope decision: ${scope.decision as string}`);
   return lines;
@@ -507,10 +508,6 @@ export function renderHuman(result: Record<string, unknown>): string {
   const verifiedReview = isRecord(verifiedHandoff(result)?.review) ? verifiedHandoff(result)?.review as Record<string, unknown> : undefined;
   if (verifiedReview !== undefined) {
     if (result.findings === null) lines.push("Findings: none (the verified receipt records no critic judgment)");
-    const blocker = verifiedReview.blocker;
-    if (blocker !== null && blocker !== undefined) {
-      lines.push(`Blocker: ${isRecord(blocker) ? [text(blocker.problem), text(blocker.detail)].filter(Boolean).join(": ") || JSON.stringify(blocker) : String(blocker)}`);
-    }
     const validation = isRecord(verifiedReview.judgmentValidation) ? verifiedReview.judgmentValidation : undefined;
     if (result.routeReason === "invalid-judgment" && validation !== undefined && Array.isArray(validation.violations)) {
       lines.push("Refused judgment (rules as the receipt records them):");

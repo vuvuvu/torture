@@ -1,5 +1,7 @@
 # Environment discovery and diagnostics
 
+Skill version 0.2.0-rc.13. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
+
 ## Bare invocation
 
 A bare skill name or request with no review target or goal starts a chat interaction. This is not `torture review --interactive`, which is only for a human terminal. Noninteractive CLI calls still return structured `needs-input` without prompting.

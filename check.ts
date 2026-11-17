@@ -43,6 +43,8 @@ const KNOWN_KINDS = new Set([
   "packet-validation",
   "budget",
   "intent-schema-parity",
+  "intent-packet-admission",
+  "judgment-schema-parity",
   "reviewer-invocation",
   "reviewer-usage",
   "source-invariant",
@@ -133,20 +135,25 @@ const SUPPORTED_SCHEMA_KEYWORDS = new Set([
   "type", "const", "enum", "pattern", "minLength", "minItems", "items", "required", "properties", "if", "then"
 ]);
 
-function assertOnlySupportedSchemaKeywords(schema: any, at: string): void {
+// The judgment schema additionally closes its objects and bounds an index
+// on both sides. Kept apart so the intent schema cannot start using any of
+// these unnoticed.
+const JUDGMENT_SCHEMA_KEYWORDS = new Set([...SUPPORTED_SCHEMA_KEYWORDS, "additionalProperties", "minimum", "maximum"]);
+
+function assertOnlySupportedSchemaKeywords(schema: any, at: string, supported: Set<string> = SUPPORTED_SCHEMA_KEYWORDS): void {
   assert.ok(schema !== null && typeof schema === "object" && !Array.isArray(schema), `${at}: schema node must be a non-null object`);
   for (const keyword of Object.keys(schema)) {
-    assert.ok(SUPPORTED_SCHEMA_KEYWORDS.has(keyword), `${at}: unsupported schema keyword "${keyword}" — teach the parity evaluator before using it`);
+    assert.ok(supported.has(keyword), `${at}: unsupported schema keyword "${keyword}" — teach the parity evaluator before using it`);
   }
   for (const [key, subschema] of Object.entries(schema.properties ?? {})) {
-    assertOnlySupportedSchemaKeywords(subschema, `${at}.properties.${key}`);
+    assertOnlySupportedSchemaKeywords(subschema, `${at}.properties.${key}`, supported);
   }
   if (schema.items !== undefined) {
-    assertOnlySupportedSchemaKeywords(schema.items, `${at}.items`);
+    assertOnlySupportedSchemaKeywords(schema.items, `${at}.items`, supported);
   }
   for (const branch of ["if", "then"] as const) {
     if (schema[branch] !== undefined) {
-      assertOnlySupportedSchemaKeywords(schema[branch], `${at}.${branch}`);
+      assertOnlySupportedSchemaKeywords(schema[branch], `${at}.${branch}`, supported);
     }
   }
 }
@@ -172,9 +179,12 @@ function schemaValidate(schema: any, value: unknown): boolean {
   }
   if (schema.type !== undefined) {
     const allowed = Array.isArray(schema.type) ? schema.type : [schema.type];
-    if (!allowed.includes(schemaTypeOf(value))) return false;
+    const actual = schemaTypeOf(value);
+    if (!allowed.includes(actual) && !(allowed.includes("integer") && Number.isInteger(value))) return false;
     if (value === null) return true;
   }
+  if (typeof value === "number" && schema.minimum !== undefined && value < schema.minimum) return false;
+  if (typeof value === "number" && schema.maximum !== undefined && value > schema.maximum) return false;
   if (typeof value === "string") {
     if (schema.minLength !== undefined && value.length < schema.minLength) return false;
     if (schema.pattern !== undefined && new RegExp(schema.pattern).test(value) === false) return false;
@@ -195,6 +205,11 @@ function schemaValidate(schema: any, value: unknown): boolean {
     for (const [key, subschema] of Object.entries(schema.properties ?? {})) {
       if (Object.prototype.hasOwnProperty.call(record, key) && !schemaValidate(subschema, record[key])) return false;
     }
+    if (schema.additionalProperties === false) {
+      for (const key of Object.keys(record)) {
+        if (!Object.prototype.hasOwnProperty.call(schema.properties ?? {}, key)) return false;
+      }
+    }
   }
   return true;
 }
@@ -210,6 +225,195 @@ function runIntentSchemaParityFixture(fixture: any): void {
     assert.equal(schemaValid, entry.expectedValid, `${entry.name}: schema verdict`);
     assert.equal(schemaValid, kernelValid, `${entry.name}: schema and validator must agree`);
   }
+}
+
+// INV-4: admission implies a packet. Any intent validateIntent admits must
+// reach a persisted packet; a refusal that packet validation would make has
+// to be made at admission, before a declared check can run. Admission may be
+// stricter than packet validation, never looser. The edge values are placed
+// by this test in every caller string position, so the property does not
+// depend on which positions the validator happens to examine.
+// Reference: docs/integration-protocol.md "Preflight"; audit finding C-06.
+function runIntentPacketAdmissionFixture(fixture: any): void {
+  const repo = buildScenarioRepo();
+  const runsDir = mkdtempSync(path.join(tmpdir(), "torture-admission-"));
+  try {
+    const subject = { repo: repo.dir, base: repo.base, candidate: repo.candidate };
+    const valid: Record<string, unknown> = {
+      intentVersion: "2", ...subject, mission: "m", acceptanceCriteria: ["c"], intentSource: "harness", callerRequest: "r",
+      workerClaims: ["w"], checks: [{ command: "true" }], supportingFiles: [{ path: "b.txt" }], knownRisks: ["k"], omittedEvidence: ["o"]
+    };
+    const positions: Record<string, (edge: string) => unknown> = {
+      mission: (edge) => edge, callerRequest: (edge) => edge, acceptanceCriteria: (edge) => ["c", edge], workerClaims: (edge) => [edge],
+      knownRisks: (edge) => ["k", edge], omittedEvidence: (edge) => [edge], checks: (edge) => [{ command: edge }]
+    };
+    const candidates: { name: string; intent: Record<string, unknown> }[] = [];
+    for (const [field, make] of Object.entries(positions)) {
+      // Empty, whitespace-only, and two values that are not ECMAScript
+      // whitespace and so must be admitted and survive to the packet.
+      for (const edge of ["", " ", "\t\n", " ", "​", " x "]) {
+        if (field === "checks" && edge === "​") continue; // not a runnable command
+        candidates.push({ name: `${field}=${JSON.stringify(edge)}`, intent: { ...valid, [field]: make(edge) } });
+      }
+    }
+    // Every admitted parity case, rebound to a real subject with a harmless check.
+    for (const entry of fixture.cases) {
+      if (entry.expectedValid !== true) continue;
+      const intent: Record<string, unknown> = { ...entry.intent, ...subject, checks: [{ command: "true" }] };
+      if (Array.isArray(intent.supportingFiles)) intent.supportingFiles = [{ path: "b.txt" }];
+      candidates.push({ name: `parity case "${entry.name}"`, intent });
+    }
+    let admitted = 0;
+    let refused = 0;
+    for (const [index, entry] of candidates.entries()) {
+      if (validateIntent(entry.intent).length > 0) {
+        refused += 1;
+        continue;
+      }
+      admitted += 1;
+      const outcome = runCycle({ intent: entry.intent, prepareOnly: true, outDir: path.join(runsDir, String(index)) });
+      assert.equal(outcome.prepared, true, `INV-4 ${entry.name}: admitted at intent validation but no packet (${outcome.problem})`);
+      const packet = readJsonFile(outcome.packetPath as string);
+      assert.ok(packet.ok && validatePacket(packet.value).length === 0, `INV-4 ${entry.name}: the persisted packet validates`);
+    }
+    // Not vacuous in either direction.
+    assert.ok(admitted >= 15, `INV-4: expected the admitted set to be exercised, got ${admitted}`);
+    assert.ok(refused >= 20, `INV-4: expected blank edge values to be refused at admission, got ${refused}`);
+    // The two positions audit finding C-06 named: refused at admission.
+    for (const field of ["knownRisks", "omittedEvidence"]) {
+      for (const edge of ["", " ", "\t\n"]) {
+        assert.ok(validateIntent({ ...valid, [field]: [edge] }).some((entry) => entry.rule === `intent.schema.${field}`), `INV-4 ${field}=${JSON.stringify(edge)} is refused at admission`);
+      }
+    }
+  } finally {
+    rmSync(repo.dir, { recursive: true, force: true });
+    rmSync(runsDir, { recursive: true, force: true });
+  }
+}
+
+// INV-5: the published judgment schema and the kernel validator, compared
+// for a judgment bound to a current-version packet. Kernel "shape" here is
+// every violation that is not a contradiction, a binding, or a per-index
+// coverage rule, because the schema cannot express those.
+// What must hold: whatever the schema accepts, the kernel's shape rules
+// accept; and every schema-derived defect (a missing required key, a wrong
+// type, a value outside an enum, an empty required string) is refused by both.
+// The recorded gap: the schema closes every object (additionalProperties:
+// false) and the kernel ignores unknown keys. The bundled reviewer CLIs
+// enforce the schema, so this matters only for an adapter that does not.
+// Rejecting unknown keys is a stricter judgment rule, and frozen receipts
+// must keep verifying, so it waits for the next packet version. This test
+// pins the gap to exactly the unknown-key cases: it fails if the gap widens,
+// and also if it closes, so that closing it is a deliberate versioned change.
+// Reference: docs/governance.md GOV-10; fixtures/receipt-compat/README.md;
+// audit finding C-07.
+function runJudgmentSchemaParityFixture(fixture: any): void {
+  const schema = JSON.parse(readFileSync(JUDGMENT_SCHEMA_PATH, "utf8"));
+  assertOnlySupportedSchemaKeywords(schema, "judgment.schema.json", JUDGMENT_SCHEMA_KEYWORDS);
+  const packet = fixture.packet as ReviewPacket;
+  assert.equal(packet.version, "1.1", "INV-5 compares against a current-version packet");
+  const SCHEMA_INEXPRESSIBLE = /^judgment\.(contradiction\.|binding\.|coverage\.(missingObligation|unknownObligation|duplicateObligation)$)/;
+  const kernelShapeValid = (judgment: unknown): boolean =>
+    validateJudgment({ judgment, packet }).violations.every((entry) => SCHEMA_INEXPRESSIBLE.test(entry.rule));
+  // A judgment with one entry in every array, so each object level is exercised.
+  const base: Record<string, any> = {
+    ...structuredClone(fixture.judgment), status: "LOOP",
+    findings: [{ severity: "major", faultDomain: "EVIDENCE_GAP", confidence: "HIGH", issue: "i", evidence: "e", requiredAction: "a", requiredEvidence: "r", suggestedResolution: "s" }],
+    unsupportedOrAmbiguousClaims: [{ claim: "c", status: "UNSUPPORTED", requiredResolution: "r" }],
+    criticRouting: { returnTo: "Worker", reason: "r" }
+  };
+  assert.equal(schemaValidate(schema, base), true, "INV-5: the base judgment satisfies the schema");
+  assert.equal(kernelShapeValid(base), true, "INV-5: and the kernel's shape rules");
+
+  // Walk the schema: every object node, addressed by a path into `base`.
+  const nodes: { at: string; node: any; path: (string | number)[] }[] = [];
+  const walk = (node: any, at: string, where: (string | number)[]): void => {
+    if (node.type === "object") {
+      nodes.push({ at, node, path: where });
+      for (const [key, sub] of Object.entries(node.properties ?? {})) walk(sub, `${at}.${key}`, [...where, key]);
+    } else if (node.type === "array" && node.items !== undefined) {
+      walk(node.items, `${at}[0]`, [...where, 0]);
+    }
+  };
+  walk(schema, "judgment", []);
+  assert.equal(nodes.length, 6, "INV-5: top level, finding, evidence entry, claim, verdict and routing");
+  const mutate = (where: (string | number)[], change: (target: Record<string, any>) => void): Record<string, any> => {
+    const copy = structuredClone(base);
+    let target: any = copy;
+    for (const step of where) target = target[step];
+    assert.ok(target !== undefined && typeof target === "object", `INV-5: base has no object at ${where.join(".")}`);
+    change(target);
+    return copy;
+  };
+  let defects = 0;
+  const gap: string[] = [];
+  for (const { at, node, path: where } of nodes) {
+    assert.equal(node.additionalProperties, false, `INV-5 ${at}: the schema closes this object`);
+    for (const key of node.required as string[]) {
+      const sub = node.properties[key];
+      const wrongType = sub.type === "string" ? 7 : "not the declared type";
+      const variants: [string, (target: Record<string, any>) => void][] = [
+        ["missing", (target) => { delete target[key]; }],
+        ["wrong type", (target) => { target[key] = wrongType; }],
+        ["null", (target) => { target[key] = null; }]
+      ];
+      if (sub.enum !== undefined || sub.const !== undefined) variants.push(["outside the allowed values", (target) => { target[key] = "NOT_A_DECLARED_VALUE"; }]);
+      if (sub.minLength !== undefined) variants.push(["empty string", (target) => { target[key] = ""; }]);
+      if (sub.minimum !== undefined) variants.push(["below minimum", (target) => { target[key] = sub.minimum - 1; }], ["fractional", (target) => { target[key] = 0.5; }]);
+      if (sub.maximum !== undefined) variants.push(["above maximum", (target) => { target[key] = sub.maximum + 1; }]);
+      for (const [label, change] of variants) {
+        const judgment = mutate(where, change);
+        defects += 1;
+        assert.equal(schemaValidate(schema, judgment), false, `INV-5 ${at}.${key} ${label}: the schema refuses it`);
+        assert.equal(kernelShapeValid(judgment), false, `INV-5 ${at}.${key} ${label}: the kernel refuses it`);
+      }
+    }
+    // The recorded gap, one case per object level.
+    const extra = mutate(where, (target) => { target.nonBlockingNotes = ["a concern outside every field the admission rules read"]; });
+    assert.equal(schemaValidate(schema, extra), false, `INV-5 ${at}: the schema refuses an unknown key`);
+    if (kernelShapeValid(extra)) gap.push(at);
+  }
+  assert.ok(defects >= 80, `INV-5: expected the schema walk to generate the defect set, got ${defects}`);
+
+  // The integer range. The kernel requires a safe integer, and JSON Schema's
+  // "integer" alone admits any integral number, so the schema states the same
+  // upper bound. Both sides are tested at the bound and one past it; an index
+  // no obligation has is a coverage violation, which is not a shape rule.
+  const indexSchema = schema.properties.obligationVerdicts.items.properties.index;
+  assert.equal(indexSchema.minimum, 0, "INV-5: the verdict index starts at zero");
+  assert.equal(indexSchema.maximum, Number.MAX_SAFE_INTEGER, "INV-5: the verdict index is bounded at the largest safe integer");
+  const withIndex = (index: number) => mutate(["obligationVerdicts", 0], (target) => { target.index = index; });
+  for (const index of [0, Number.MAX_SAFE_INTEGER]) {
+    assert.equal(schemaValidate(schema, withIndex(index)), true, `INV-5 index ${index}: the schema accepts it`);
+    assert.equal(kernelShapeValid(withIndex(index)), true, `INV-5 index ${index}: the kernel's shape rules accept it`);
+  }
+  for (const index of [Number.MAX_SAFE_INTEGER + 1, 2 ** 60, Number.MAX_VALUE, -1]) {
+    assert.equal(Number.isInteger(index), true, `INV-5 index ${index}: an integer to JSON Schema`);
+    assert.equal(schemaValidate(schema, withIndex(index)), false, `INV-5 index ${index}: the schema refuses it`);
+    assert.equal(kernelShapeValid(withIndex(index)), false, `INV-5 index ${index}: the kernel refuses it`);
+  }
+  assert.deepEqual(gap, nodes.map((entry) => entry.at), "INV-5: the kernel admits an unknown key at every object level; this is the recorded gap (C-07). If it closed, version the rule and update this list");
+
+  // One direction over every judgment the repository holds: a judgment the
+  // schema accepts never fails the kernel's shape rules.
+  const held: { name: string; judgment: unknown }[] = [];
+  for (const file of readdirSync(path.join(root, "fixtures", "judgment")).filter((entry) => entry.endsWith(".json"))) {
+    held.push({ name: file, judgment: loadFixture(`judgment/${file}`).judgment });
+  }
+  const compat = path.join(root, "fixtures", "receipt-compat");
+  for (const version of readdirSync(compat).filter((entry) => entry.startsWith("v"))) {
+    for (const dir of readdirSync(path.join(compat, version))) {
+      const receipt = loadJson(path.join(compat, version, dir, "receipt.json"));
+      if (receipt.judgment !== null) held.push({ name: `frozen ${version}/${dir}`, judgment: receipt.judgment });
+    }
+  }
+  let schemaAccepted = 0;
+  for (const entry of held) {
+    if (!schemaValidate(schema, entry.judgment)) continue;
+    schemaAccepted += 1;
+    assert.equal(kernelShapeValid(entry.judgment), true, `INV-5 ${entry.name}: the schema accepts it, so the kernel's shape rules must`);
+  }
+  assert.ok(held.length >= 30 && schemaAccepted >= 5, `INV-5: ${schemaAccepted} of ${held.length} held judgments satisfy the schema`);
 }
 
 function runReviewerInvocationFixture(fixture: any): void {
@@ -352,6 +556,63 @@ function runSourceInvariants(): void {
   const promptSource = readFileSync(path.join(root, "prompts", "critic.md"), "utf8");
   assert.ok(promptSource.includes("Do not edit files"), "critic prompt must forbid edits");
   assert.ok(promptSource.includes("packetSha256"), "critic prompt must require the packet hash echo");
+  // Every public document, and each bundled skill reference, states the
+  // version it describes, and that version is the package version. A page
+  // without the statement, or with a stale one, fails here, so a release
+  // cannot bump the package and leave a page describing an earlier one.
+  // Statements about earlier versions ("kernels up to 0.2.0-rc.12") are
+  // history and are not matched. Maintainer records under docs/maintainer
+  // are dated evidence about the candidate they name and are excluded.
+  const packageVersion = (JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version: string }).version;
+  const lockfile = JSON.parse(readFileSync(path.join(root, "package-lock.json"), "utf8")) as { version: string; packages: Record<string, { version?: string }> };
+  assert.equal(lockfile.version, packageVersion, "package-lock.json states the package version");
+  assert.equal(lockfile.packages[""]?.version, packageVersion, "package-lock.json root package states the package version");
+  const versionStatement = /(?:describes (?:the repository development candidate |TORTURE )\*{0,2}|^Skill version |^skillVersion: "|current repository candidate is \*\*)(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]*[0-9A-Za-z])?)/gm;
+  const versioned = [
+    "README.md", "CHANGELOG.md", "skills/torture/SKILL.md",
+    ...readdirSync(path.join(root, "docs")).filter((entry) => entry.endsWith(".md")).map((entry) => `docs/${entry}`),
+    ...readdirSync(path.join(root, "skills", "torture", "references")).filter((entry) => entry.endsWith(".md")).map((entry) => `skills/torture/references/${entry}`)
+  ];
+  assert.ok(versioned.length >= 17, "the versioned document list was read from the repository");
+  for (const relative of versioned) {
+    const stated = [...readFileSync(path.join(root, relative), "utf8").matchAll(versionStatement)].map((match) => match[1]);
+    assert.ok(stated.length > 0, `${relative} must state the version it describes`);
+    assert.deepEqual([...new Set(stated)], [packageVersion], `${relative} states the version it describes as the package version`);
+  }
+  // INV-6: the critic is told every admission rule it can break. Each rule
+  // id the validator can emit about the content of a judgment maps to a
+  // sentence in the prompt; a new rule id fails here until someone decides
+  // what the critic is told. This proves the sentence is present, not that a
+  // critic follows it: whether refused judgments fall is a measurement.
+  // Reference: audit finding C-03; prompts/critic.md "Routes".
+  const validatorSource = readFileSync(path.join(root, "src", "core", "validate-judgment.ts"), "utf8");
+  const contentRules = [...new Set(validatorSource.match(/judgment\.(?:contradiction|coverage|binding)\.[A-Za-z0-9]+/g) ?? [])].sort();
+  const promptStatements: Record<string, string> = {
+    "judgment.binding.packetSha256": "Echo the packet's `packetSha256` exactly",
+    "judgment.contradiction.approvedReturnTo": "It must be `Landing` with `APPROVED`",
+    "judgment.contradiction.approvedWithFailedPacketEvidence": "`APPROVED` is refused when any `checkEvidence` entry in the packet has a nonzero `exitStatus` or `timedOut: true`",
+    "judgment.contradiction.approvedWithFinding": "`APPROVED` must have an empty `findings` array",
+    "judgment.contradiction.approvedWithUnmetObligation": "`APPROVED` requires every `obligationVerdicts` entry to be `PASS`",
+    "judgment.contradiction.approvedWithUnpassedJudgmentEvidence": "`APPROVED` requires every `evidenceChecked` entry to be `PASS`",
+    "judgment.contradiction.approvedWithUnsupportedClaim": "`APPROVED` must have an empty `unsupportedOrAmbiguousClaims` array",
+    "judgment.contradiction.escalateReturnTo": "`ESCALATE` must return to `Human`",
+    "judgment.contradiction.loopWithoutFindings": "`LOOP` must record at least one finding",
+    "judgment.contradiction.nonApprovalWithoutReason": "`BLOCKED` and `ESCALATE` must record their reason",
+    "judgment.contradiction.nonApprovedReturnToLanding": "must not be `Landing` with any other status",
+    "judgment.coverage.duplicateObligation": "none duplicated",
+    "judgment.coverage.missingObligation": "none skipped",
+    "judgment.coverage.missingVerdicts": "exactly one verdict for every declared obligation",
+    "judgment.coverage.unknownObligation": "none for an index the packet does not declare"
+  };
+  assert.deepEqual(Object.keys(promptStatements).sort(), contentRules, "INV-6: every content rule the validator can emit has a prompt statement, and no statement is left for a rule that is gone");
+  assert.ok(contentRules.length >= 15, "INV-6: the rule ids were extracted from the validator source");
+  const promptFlat = promptSource.replace(/\s+/g, " ");
+  for (const [rule, statement] of Object.entries(promptStatements)) {
+    assert.ok(promptFlat.includes(statement), `INV-6 ${rule}: prompts/critic.md must state "${statement}"`);
+  }
+  // Vocabulary the single-pass contract cannot support must not come back.
+  assert.ok(!promptFlat.includes("a prior critic claim is unsupported"), "INV-6: CRITIC_ERROR must not presuppose a prior critic");
+  assert.ok(promptFlat.includes("grants no authority to land"), "INV-6: returnTo is described as a consistency label, not authority");
   // Artifact creation must be exclusive at the syscall level: no
   // existence pre-check (a TOCTOU window) and a real wx open.
   const storeSource = readFileSync(path.join(root, "src", "adapters", "fs-artifact-store.ts"), "utf8");
@@ -362,6 +623,12 @@ function runSourceInvariants(): void {
   const runSource = readFileSync(path.join(root, "src", "run.ts"), "utf8");
   assert.ok(!runSource.includes("readJsonFile"), "src/run.ts must not import or call readJsonFile");
   assert.ok(runSource.includes("store.readPacket"), "src/run.ts must read persisted packets through the store port");
+  // INV-2: the controller never writes a route literal. A route comes only
+  // from deriveRoute, after the critic boundary, and the skill reads a
+  // route's cause from routeReason. tests/review.ts INV-2 checks the behaviour.
+  assert.ok(!/route:\s*"(APPROVED|LOOP|BLOCKED|ESCALATE)"/.test(runSource), "src/run.ts must not assign a route literal; routes come from deriveRoute");
+  const resultsReference = readFileSync(path.join(root, "skills", "torture", "references", "results-and-follow-up.md"), "utf8");
+  assert.ok(resultsReference.includes("The cause of a `BLOCKED` route is the top-level `routeReason`"), "the skill must name routeReason as the cause of a BLOCKED route");
   const judgmentSchema = JSON.parse(readFileSync(path.join(root, "schemas", "judgment.schema.json"), "utf8"));
   assert.equal(judgmentSchema.properties.packetSha256.pattern, "^[0-9a-f]{64}$");
   // Fail-closed schema enforcement: even an empty schema contract must keep
@@ -914,13 +1181,13 @@ function wrapReader(reader: SnapshotReaderPort, observeWorkspace: SnapshotReader
   };
 }
 
-// A reader whose second observation (the exit observation, after the entry
-// gate has consumed the first) cannot complete.
+// A reader whose third observation (the exit observation, after the entry
+// gate and the pre-critic observation) cannot complete.
 function createUnavailableExitReader(reader: SnapshotReaderPort): SnapshotReaderPort {
   let observations = 0;
   return wrapReader(reader, (repo) => {
     observations += 1;
-    return observations >= 2
+    return observations >= 3
       ? { kind: "unavailable", reason: "repo-unavailable", detail: "simulated exit-observation failure" }
       : reader.observeWorkspace(repo);
   });
@@ -991,8 +1258,8 @@ function runReviewCycleScenario(): void {
       }),
       now: () => "2026-08-31T00:00:30.000Z"
     });
-    assert.equal(unprobed.route, "BLOCKED", "a runtime without an admitting probe must not produce a routed judgment");
-    assert.equal(unprobed.routeReason, "no-admitted-reviewer");
+    assert.equal(unprobed.route, null, "a runtime without an admitting probe must not produce a routed judgment");
+    assert.equal(unprobed.problem, "no-admitted-reviewer");
     assert.equal(unprobed.reviewerInvocation, "not-invoked", "no critic is invoked without admission");
     // Admission is preflight: it fails before checks, so no packet or skip
     // receipt exists.
@@ -1178,8 +1445,8 @@ function runReviewCycleScenario(): void {
       })),
       now: () => "2026-08-31T00:40:00.000Z"
     });
-    assert.equal(insideArtifacts.route, "BLOCKED");
-    assert.equal(insideArtifacts.routeReason, "artifact-dir-inside-review-workspace");
+    assert.equal(insideArtifacts.route, null);
+    assert.equal(insideArtifacts.problem, "artifact-dir-inside-review-workspace");
     assert.equal(insideArtifacts.prepared, false);
     assert.equal(insideArtifacts.packetPath, undefined, "no packet may be written inside the review repository");
     assert.equal(insideInvocations, 0, "the artifact-location refusal happens before reviewer spend");
@@ -1198,8 +1465,8 @@ function runReviewCycleScenario(): void {
       })),
       now: () => "2026-08-31T00:41:00.000Z"
     });
-    assert.equal(ignoredArtifacts.route, "BLOCKED");
-    assert.equal(ignoredArtifacts.routeReason, "artifact-dir-inside-review-workspace", "a Git-ignored run directory inside the review repository is still refused");
+    assert.equal(ignoredArtifacts.route, null);
+    assert.equal(ignoredArtifacts.problem, "artifact-dir-inside-review-workspace", "a Git-ignored run directory inside the review repository is still refused");
     assert.equal(ignoredInvocations, 0);
     assert.equal(existsSync(ignoredRunsDir), false);
 
@@ -1217,8 +1484,8 @@ function runReviewCycleScenario(): void {
       })),
       now: () => "2026-08-31T00:42:00.000Z"
     });
-    assert.equal(dirtyEntry.route, "BLOCKED");
-    assert.equal(dirtyEntry.routeReason, "workspace-not-clean");
+    assert.equal(dirtyEntry.route, null);
+    assert.equal(dirtyEntry.problem, "workspace-not-clean");
     assert.equal(dirtyEntry.prepared, false);
     assert.equal(dirtyEntry.packetPath, undefined);
     assert.equal(dirtyEntry.receipt, undefined);
@@ -1236,8 +1503,8 @@ function runReviewCycleScenario(): void {
       })),
       now: () => "2026-08-31T00:43:00.000Z"
     });
-    assert.equal(mismatchedEntry.route, "BLOCKED");
-    assert.equal(mismatchedEntry.routeReason, "workspace-candidate-mismatch");
+    assert.equal(mismatchedEntry.route, null);
+    assert.equal(mismatchedEntry.problem, "workspace-candidate-mismatch");
     assert.equal(mismatchedEntry.prepared, false);
     assert.equal(mismatchedEntry.packetPath, undefined);
     assert.equal(mismatchInvocations, 0, "a HEAD that is not the declared candidate must block before reviewer spend");
@@ -1257,8 +1524,8 @@ function runReviewCycleScenario(): void {
       })),
       now: () => "2026-08-31T00:44:00.000Z"
     });
-    assert.equal(unavailableEntry.route, "BLOCKED");
-    assert.equal(unavailableEntry.routeReason, "workspace-observation-unavailable");
+    assert.equal(unavailableEntry.route, null);
+    assert.equal(unavailableEntry.problem, "workspace-observation-unavailable");
     assert.equal(unavailableEntry.prepared, false);
     assert.equal(unavailableEntry.packetPath, undefined);
     assert.equal(unavailableEntryInvocations, 0, "an unobservable entry workspace must block before reviewer spend");
@@ -1307,6 +1574,76 @@ function runReviewCycleScenario(): void {
     assert.equal(mutated.routeReason, "critic-time-source-mutation");
     assert.equal(mutated.receipt?.mutationCheck.changed, true);
     rmSync(path.join(repo.dir, "critic-dirt.txt"), { force: true });
+
+    // INV-3: a reason that names a stage rests on observations around that
+    // stage only. A declared check that writes into the review repository
+    // changes it during evidence capture, before any critic exists, so the
+    // outcome must not name the critic, must not spend the critic call, and
+    // must not leave a receipt recording a critic-time change. The case above
+    // is the other half: a change across the critic boundary keeps its reason.
+    // Reference: docs/governance.md GOV-06; audit finding C-02.
+    {
+      const strayPath = path.join(repo.dir, "stray-from-check.txt");
+      let checkTimeInvocations = 0;
+      const checkDirtied = runCycle({
+        reviewerName: "stub",
+        intent: { ...intent, checks: [{ command: `touch "${strayPath}"` }] },
+        snapshotReader: reader,
+        artifactStore: store,
+        resolveRuntime: resolveStub(createStubRuntime(() => { checkTimeInvocations += 1; })),
+        now: () => "2026-08-31T00:04:30.000Z"
+      });
+      assert.equal(existsSync(strayPath), true, "INV-3: the declared check did write into the review repository");
+      assert.equal(checkDirtied.route, null, "INV-3: a check-time change derives no route");
+      assert.equal(checkDirtied.problem, "evidence-time-source-mutation");
+      assert.equal(checkDirtied.reviewerInvocation, "not-invoked", "INV-3: the critic call is not spent");
+      assert.equal(checkTimeInvocations, 0, "INV-3: the critic was never invoked");
+      assert.equal(checkDirtied.receipt, undefined, "INV-3: no receipt records a check-time change");
+      assert.equal(checkDirtied.receiptPath, undefined);
+      assert.equal(checkDirtied.exitCode, 21);
+      assert.ok(checkDirtied.packetPath !== undefined && checkDirtied.prepared === true, "INV-3: the packet was persisted before the stop and is reported");
+      assert.equal(JSON.stringify(checkDirtied).includes("critic-time"), false, "INV-3: nothing in the outcome attributes the change to the critic window");
+      assert.match(String(checkDirtied.detail), /during evidence capture/);
+      assert.match(String(checkDirtied.detail), /stray-from-check\.txt/, "INV-3: the detail carries the observed status");
+      rmSync(strayPath, { force: true });
+
+      // The pre-critic observation failing closed: unobservable after
+      // evidence capture stops before the critic, again with no receipt.
+      let observations = 0;
+      let unobservableInvocations = 0;
+      const unobservable = runCycle({
+        reviewerName: "stub",
+        intent,
+        snapshotReader: wrapReader(reader, (dir) => {
+          observations += 1;
+          return observations === 2 ? { kind: "unavailable", reason: "repo-unavailable", detail: "simulated pre-critic observation failure" } : reader.observeWorkspace(dir);
+        }),
+        artifactStore: store,
+        resolveRuntime: resolveStub(createStubRuntime(() => { unobservableInvocations += 1; })),
+        now: () => "2026-08-31T00:04:40.000Z"
+      });
+      assert.equal(unobservable.route, null);
+      assert.equal(unobservable.problem, "workspace-observation-unavailable");
+      assert.match(String(unobservable.detail), /before the critic/);
+      assert.equal(unobservable.reviewerInvocation, "not-invoked");
+      assert.equal(unobservableInvocations, 0);
+      assert.equal(unobservable.receipt, undefined);
+      assert.equal(observations, 2, "INV-3: the run stopped at the pre-critic observation");
+
+      // A clean run makes exactly three observations: entry, pre-critic, exit.
+      let cleanObservations = 0;
+      const clean = runCycle({
+        reviewerName: "stub",
+        intent,
+        snapshotReader: wrapReader(reader, (dir) => { cleanObservations += 1; return reader.observeWorkspace(dir); }),
+        artifactStore: store,
+        resolveRuntime: resolveStub(createStubRuntime(approveWriter)),
+        now: () => "2026-08-31T00:04:50.000Z"
+      });
+      assert.equal(clean.route, "APPROVED", clean.problem);
+      assert.equal(cleanObservations, 3);
+      assert.deepEqual(clean.receipt?.mutationCheck, { checked: true, changed: false });
+    }
 
     // Exit observation: an observation that cannot complete after
     // the critic boundary blocks approval and cannot be masked by a valid
@@ -1516,8 +1853,8 @@ function runReviewCycleScenario(): void {
       }),
       now: () => "2026-08-31T00:06:00.000Z"
     });
-    assert.equal(noRuntime.route, "BLOCKED");
-    assert.equal(noRuntime.routeReason, "no-admitted-reviewer");
+    assert.equal(noRuntime.route, null);
+    assert.equal(noRuntime.problem, "no-admitted-reviewer");
     assert.equal(noRuntime.receipt, undefined, "an admission stop in preflight writes no skip receipt");
     assert.equal(noRuntime.packetPath, undefined, "an admission stop in preflight precedes the packet");
     assert.ok(noRuntime.violations?.some((entry) => entry.rule === "runtime.admission" && entry.detail.includes("codex binary not found on PATH")));
@@ -1542,8 +1879,8 @@ function runReviewCycleScenario(): void {
       judgmentSchemaPathOverride: path.join(tmpdir(), "no-such-judgment-schema.json"),
       now: () => "2026-08-31T00:07:00.000Z"
     });
-    assert.equal(schemaMissing.route, "BLOCKED");
-    assert.equal(schemaMissing.routeReason, "schema-unavailable");
+    assert.equal(schemaMissing.route, null);
+    assert.equal(schemaMissing.problem, "schema-unavailable");
     assert.ok(schemaMissing.violations?.some((entry) => entry.rule === "run.schema.unavailable"));
     assert.equal(schemaMissing.receipt, undefined);
     assert.equal(schemaMissing.packetPath, undefined);
@@ -1561,8 +1898,8 @@ function runReviewCycleScenario(): void {
         judgmentSchemaPathOverride: emptySchemaPath,
         now: () => "2026-08-31T00:08:00.000Z"
       });
-      assert.equal(schemaEmpty.route, "BLOCKED");
-      assert.equal(schemaEmpty.routeReason, "schema-unavailable");
+      assert.equal(schemaEmpty.route, null);
+      assert.equal(schemaEmpty.problem, "schema-unavailable");
       assert.ok(schemaEmpty.violations?.some((entry) => entry.rule === "run.schema.unavailable" && entry.detail.includes("empty")));
 
       // not-parseable-JSON schema content must also fail closed, and the
@@ -1583,8 +1920,8 @@ function runReviewCycleScenario(): void {
         })(),
         now: () => "2026-08-31T00:10:00.000Z"
       });
-      assert.equal(schemaUnparseable.route, "BLOCKED");
-      assert.equal(schemaUnparseable.routeReason, "schema-unavailable");
+      assert.equal(schemaUnparseable.route, null);
+      assert.equal(schemaUnparseable.problem, "schema-unavailable");
       assert.ok(schemaUnparseable.violations?.some((entry) => entry.rule === "run.schema.unavailable" && entry.detail.includes("parseable")));
       assert.equal(criticInvoked, false, "critic must not be invoked when the schema contract is not parseable JSON");
     } finally {
@@ -1602,8 +1939,8 @@ function runReviewCycleScenario(): void {
       criticPromptPathOverride: path.join(tmpdir(), "no-such-critic-prompt.md"),
       now: () => "2026-08-31T00:09:00.000Z"
     });
-    assert.equal(promptMissing.route, "BLOCKED");
-    assert.equal(promptMissing.routeReason, "prompt-unavailable");
+    assert.equal(promptMissing.route, null);
+    assert.equal(promptMissing.problem, "prompt-unavailable");
     assert.ok(promptMissing.violations?.some((entry) => entry.rule === "run.prompt.unavailable"));
     assert.equal(promptMissing.receipt, undefined, "a run blocked before the prompt was read has no receipt and so no policy identity");
     assert.equal(promptMissing.packetPath, undefined);
@@ -1789,8 +2126,8 @@ function runMemoryStoreCycleScenario(): void {
       resolveRuntime: () => ({ ok: false, problem: "no-admitted-reviewer", probes: [] }),
       now: () => "2026-08-31T00:36:00.000Z"
     });
-    assert.equal(earlyBlocked.route, "BLOCKED");
-    assert.equal(earlyBlocked.routeReason, "no-admitted-reviewer");
+    assert.equal(earlyBlocked.route, null);
+    assert.equal(earlyBlocked.problem, "no-admitted-reviewer");
     assert.equal(earlyBlocked.exitCode, 21);
     assert.equal(earlyBlocked.receipt, undefined);
     assert.equal(earlyBlocked.receiptPersistence, undefined);
@@ -1853,7 +2190,7 @@ function runMemoryStoreCycleScenario(): void {
         })),
         now: () => `2026-08-31T00:3${index + 1}:00.000Z`
       });
-      assert.equal(blocked.route, "BLOCKED", entry.label);
+      assert.equal(blocked.route, null, entry.label);
       assert.equal(blocked.problem, "packet-write-verification-failed", entry.label);
       assert.equal(blocked.prepared, false, entry.label);
       assert.equal(blocked.receipt, undefined, entry.label);
@@ -2021,8 +2358,8 @@ function runReviewerSelectionScenario(): void {
     assert.equal(resolutions, 0, "prepare-only needs no selection");
 
     const substituted = runCycle({ intent, reviewerName: "claude", snapshotReader: reader, artifactStore: store, resolveRuntime: counting });
-    assert.equal(substituted.route, "BLOCKED");
-    assert.equal(substituted.routeReason, "no-admitted-reviewer");
+    assert.equal(substituted.route, null);
+    assert.equal(substituted.problem, "no-admitted-reviewer");
     assert.equal(substituted.reviewerInvocation, "not-invoked");
     assert.equal(substituted.packetPath, undefined, "the mismatch is refused in preflight");
     assert.ok(substituted.violations?.some((entry) => entry.rule === "runtime.admission" && entry.detail.includes("claude") && entry.detail.includes("stub")), JSON.stringify(substituted.violations));
@@ -2086,7 +2423,19 @@ function runReviewerTimeoutInputScenario(): void {
       encoding: "utf8"
     });
     assert.equal(cli.status, 64, `CLI timeout ${raw}: ${cli.stderr}`);
+    // --max-packet-bytes is parsed as strictly: digits only (audit finding C-09).
+    const budget = spawnSync(process.execPath, [path.join(root, "src", "cli.ts"), "run", "--intent", "unused.json", "--prepare-only", "--max-packet-bytes", raw], {
+      cwd: root,
+      encoding: "utf8"
+    });
+    assert.equal(budget.status, 64, `CLI packet budget ${raw}: ${budget.stderr}`);
   }
+  for (const raw of ["12abc", "2e5", "0x10", "180000x"]) {
+    const budget = spawnSync(process.execPath, [path.join(root, "src", "cli.ts"), "run", "--intent", "unused.json", "--prepare-only", "--max-packet-bytes", raw], { cwd: root, encoding: "utf8" });
+    assert.equal(budget.status, 64, `CLI packet budget ${raw}: ${budget.stderr}`);
+  }
+  const strict = spawnSync(process.execPath, [path.join(root, "src", "cli.ts"), "run", "--intent", "unused.json", "--prepare-only", "--max-packet-bytes", "180000"], { cwd: root, encoding: "utf8" });
+  assert.notEqual(strict.status, 64, "a plain positive integer packet budget passes argument parsing");
 }
 
 // Verify is the consumer-side re-derivation of a receipt from its
@@ -2397,6 +2746,8 @@ const handlers: Record<string, (fixture?: any) => void> = {
   "packet-validation": runPacketValidationFixture,
   "budget": runBudgetFixture,
   "intent-schema-parity": runIntentSchemaParityFixture,
+  "intent-packet-admission": runIntentPacketAdmissionFixture,
+  "judgment-schema-parity": runJudgmentSchemaParityFixture,
   "reviewer-invocation": runReviewerInvocationFixture,
   "reviewer-usage": runReviewerUsageFixture,
   "source-invariant": () => runSourceInvariants(),

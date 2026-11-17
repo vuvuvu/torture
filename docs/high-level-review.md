@@ -14,7 +14,7 @@ the prepared scope is the one you meant. TORTURE owns the mechanics and
 every lifecycle file. You do not save preparation results, write
 `intent.json`, sequence low-level commands or clean up by hand.
 
-This page describes the repository development candidate 0.2.0-rc.12.
+This page describes the repository development candidate 0.2.0-rc.13.
 Stable 0.2.0 is a future release.
 
 ## Two ways to run it
@@ -91,7 +91,10 @@ without `--input -`.
 
 Leave out `intentVersion`, `repo`, `base` and `candidate`. TORTURE binds
 them to the subject it prepared, and values you supply cannot override
-them. `supportingFiles`, `knownRisks`, `omittedEvidence` and
+them. Any other key is refused as needs-input (exit 23) before anything is
+prepared, so a misspelled field such as `knownRisk` cannot drop a
+disclosure without notice. The low-level `torture run` intent keeps
+ignoring unknown keys. `supportingFiles`, `knownRisks`, `omittedEvidence` and
 `callerRequest` are optional; `callerRequest` is required with
 `intentSource: "verbatim-request"`. How to choose each field honestly,
 including checks that could defeat a claim, is in the bundled skill's
@@ -137,6 +140,7 @@ The first call prepares the candidate and returns its actual scope:
   that preparation reported;
 - the ignored-file limitation: ignored files are never enumerated or
   included, so TORTURE cannot tell you whether one matters;
+- `inputSha256`, the SHA-256 of your review input in canonical form;
 - a scope token.
 
 Then it cleans up the disposable candidate and exits 23. Before accepting,
@@ -147,17 +151,41 @@ honestly. The token accepts the listed omissions together with the scope.
 
 The second call prepares the candidate again and recomputes the token. It
 covers the source, base, original candidate, candidate tree, whether a
-temporary commit was made, changed paths, included untracked files, and the
-omissions: those you declared in `omittedEvidence` plus those preparation
-reported. It does not cover temporary paths, preparation ids or
+temporary commit was made, changed paths, included untracked files, the
+omissions (those you declared in `omittedEvidence` plus those preparation
+reported), and your review input: the mission, acceptance criteria, intent
+source, caller request, worker claims, checks, supporting files and known
+risks. It does not cover temporary paths, preparation ids or
 temporary-commit timestamps, so re-preparing unchanged work with unchanged
 input gives the same token. If anything it covers
-changed, for example a new untracked file, the call stops with needs-input
-before any check runs, and you inspect the new scope. The exact candidate
+changed, for example a new untracked file or an edited check, the call
+stops with needs-input (`scope-token-mismatch`) before any check runs, and
+you inspect the new scope. Comparing `inputSha256` between the two results
+tells you whether the input was what changed. The exact candidate
 commit appears in the result and receipt either way.
 
+A program that calls `review()` directly gets the same guarantee within one
+call. The input is copied when the call starts, and the token, the bound
+intent and the packet all come from that copy. Changing your own input
+object afterwards, including inside the `acceptScope` callback, changes
+nothing about the review in progress. The callback receives a copy of the
+scope for the same reason. Input that cannot be serialized as JSON (a
+circular reference, for example) is refused as needs-input before anything
+is prepared. Any other non-JSON value, such as a `Date` or `undefined`, is
+reviewed as `JSON.stringify` would serialize it, so pass plain JSON data.
+
 The token detects change. It is not an identity, a signature or a grant of
-authority.
+authority. A matching token shows that the scope and input are the ones
+shown when it was issued. It does not show that anyone inspected them:
+accepting is your act, made by passing the token, or by answering yes under
+`--interactive`.
+
+`torture review` records the scope gate in its handoff as `accepted` when
+the token matched or the prompt was answered yes, `rejected` when the
+prompt was declined, and `not-reached` otherwise. `not-reached` includes a
+scope that was shown and not yet decided, and a token that no longer
+matches. It never records `claims-narrowed`: that disposition is a
+caller's own declaration to `torture handoff`.
 
 For an agent, accepting this token records its inspection of the scope.
 It does not replace critic authorization or require another human prompt
@@ -166,7 +194,8 @@ when the actual scope still satisfies the existing authorized request.
 TORTURE never narrows a scope for you. To review less, change your
 selection or the source state, and revise your own input truthfully:
 resupply the original obligation, keep the worker claims honest, and
-disclose the gap in `knownRisks` or `omittedEvidence`.
+disclose the gap in `knownRisks` or `omittedEvidence`. Revised input needs
+a new token: a call with the old one stops and shows the scope again.
 
 ## Results
 
@@ -198,9 +227,12 @@ Key fields:
   `invoked` or `indeterminate`). Never treat `invoked` or `indeterminate`
   as permission to call a critic again.
 - `scope`: the prepared scope and its token.
-- `cleanup`: the cleanup result. A refused cleanup makes the command an
-  `operational-failure` (exit 24) even when the review itself was verified;
-  the verified route stays in `route`.
+- `cleanup`: the cleanup result. A cleanup that did not complete makes the
+  command an `operational-failure` (exit 24) even when the review itself
+  was verified; the verified route stays in `route`. `problem` is
+  `cleanup-refused` when an ownership guard declined and nothing was
+  removed, and `cleanup-failed` when cleanup hit an unexpected error and
+  the subject may be partly removed.
 - `artifacts`: where each lifecycle record was written.
 - `authority`: what the result does not authorize.
 - `nextAction`: the next step the result supports.

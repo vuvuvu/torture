@@ -12,13 +12,13 @@ passed. Other platforms are not tested.
 
 ## Which version this page describes
 
-This page describes the repository development candidate **0.2.0-rc.12**.
+This page describes the repository development candidate **0.2.0-rc.13**.
 Install it from its local package tarball
 ([section 3a](#3a-before-publication-install-the-candidate-tarball)). Stable
 **0.2.0** remains a future release; section 3b applies only after its publication.
-Public npm `latest` is **0.1.3**, checked 4 November 2026. RC12 has not been
+Public npm `latest` is **0.1.3**, checked 4 November 2026. RC13 has not been
 published by this preparation. Version **0.1.3** has only `run` and `verify`,
-so it fails at the first command of the RC12 skill (`torture review`). An unpinned install can
+so it fails at the first command of the RC13 skill (`torture review`). An unpinned install can
 select an older release; do not continue with a 0.1.x CLI.
 
 ## 1. Prerequisites
@@ -58,8 +58,8 @@ cannot check that you picked the right one.
 
 ### 3a. Before publication: install the candidate tarball
 
-You need the candidate's package tarball, `torture-0.2.0-rc.12.tgz`. If the
-maintainer gave you one, place it at `$TOOLING_DIR/torture-0.2.0-rc.12.tgz` or
+You need the candidate's package tarball, `torture-0.2.0-rc.13.tgz`. If the
+maintainer gave you one, place it at `$TOOLING_DIR/torture-0.2.0-rc.13.tgz` or
 substitute its absolute path in the install command. Otherwise build it
 from a source checkout of the candidate commit. Obtain the full commit ID
 from the candidate handoff; a version label alone does not identify its source.
@@ -75,10 +75,10 @@ git rev-parse HEAD
 git status --short    # expect no output; resolve unexpected changes before building
 npm ci
 npm pack --pack-destination "$TOOLING_DIR"
-shasum -a 256 "$TOOLING_DIR/torture-0.2.0-rc.12.tgz"
+shasum -a 256 "$TOOLING_DIR/torture-0.2.0-rc.13.tgz"
 ```
 
-`npm pack` builds `dist` and writes `torture-0.2.0-rc.12.tgz` into
+`npm pack` builds `dist` and writes `torture-0.2.0-rc.13.tgz` into
 `TOOLING_DIR`. Keep the source revision and tarball SHA-256 together. On
 systems without `shasum`, use `sha256sum`. For a supplied tarball, compare
 its hash with the maintainer's handoff and obtain the matching source/guide;
@@ -91,8 +91,8 @@ links. The installed semantic reference is
 Then install the tarball:
 
 ```sh
-npm install --prefix "$TOOLING_DIR" --no-save "$TOOLING_DIR/torture-0.2.0-rc.12.tgz"
-"$TOOLING_DIR/node_modules/.bin/torture" --version    # 0.2.0-rc.12
+npm install --prefix "$TOOLING_DIR" --no-save "$TOOLING_DIR/torture-0.2.0-rc.13.tgz"
+"$TOOLING_DIR/node_modules/.bin/torture" --version    # 0.2.0-rc.13
 ```
 
 ### 3b. After publication: install from npm
@@ -105,9 +105,9 @@ npm install --prefix "$TOOLING_DIR" --no-save torture@0.2.0
 "$TOOLING_DIR/node_modules/.bin/torture" --version    # 0.2.0
 ```
 
-The remaining examples assume the RC12 installation from section 3a. If you
+The remaining examples assume the RC13 installation from section 3a. If you
 follow section 3b after stable publication, use `0.2.0` in place of
-`0.2.0-rc.12` in expected CLI/skill output and every `--expect-version`
+`0.2.0-rc.13` in expected CLI/skill output and every `--expect-version`
 argument below. The copied skill and installed CLI must match the version
 you selected.
 
@@ -141,7 +141,7 @@ nested `torture/torture` copy and leaves the old top-level files unchanged.
 Check that the copy matches the CLI:
 
 ```sh
-grep '^skillVersion:' "$AGENT_SKILLS_DIR/torture/SKILL.md"   # skillVersion: "0.2.0-rc.12"
+grep '^skillVersion:' "$AGENT_SKILLS_DIR/torture/SKILL.md"   # skillVersion: "0.2.0-rc.13"
 ```
 
 Make the agent load the skill:
@@ -186,7 +186,7 @@ and show you the output:
 ```sh
 command -v torture    # expect $TOOLING_DIR/node_modules/.bin/torture
 type -a torture       # every torture on PATH, in lookup order
-torture --version     # expect 0.2.0-rc.12, the same as skillVersion
+torture --version     # expect 0.2.0-rc.13, the same as skillVersion
 torture review --help # expect --input, --interactive, --json and --accept-scope
 ```
 
@@ -201,7 +201,7 @@ skill copy.
 ## 6. Check readiness
 
 ```sh
-torture doctor --expect-version 0.2.0-rc.12
+torture doctor --expect-version 0.2.0-rc.13
 ```
 
 `torture review` runs this same check before every review, and the skill
@@ -280,8 +280,9 @@ first call prepares the candidate, shows the actual scope (changed paths,
 included untracked files, omissions) and exits 23 without running any check
 or critic. The agent inspects the scope, tells you if it is not the review
 you asked for, and otherwise repeats the same call with
-`--accept-scope <token>`. The token only detects change: if the scope
-changed in between, the second call stops again before any check runs.
+`--accept-scope <token>`. The token only detects change: if the scope or
+the review input changed in between, the second call stops again before any
+check runs.
 
 ### At your own terminal
 
@@ -421,7 +422,7 @@ Use the same `TOOLING_DIR` and `AGENT_SKILLS_DIR`:
 4. Start a new agent session and run
    `torture doctor --expect-version <that-version>` with the installed version.
 
-The RC12 skill stops with `version-mismatch` when its copy and the
+The RC13 skill stops with `version-mismatch` when its copy and the
 installed CLI differ. This check is available in the 0.2.0 candidates. A
 0.1.3 copy runs no readiness check and does not catch a mismatch, so
 re-copying is required, not optional.
@@ -429,8 +430,8 @@ re-copying is required, not optional.
 ### Upgrading from 0.1.3
 
 - **CLI:** 0.1.3 has only `run` and `verify`. Run there, `torture review`
-  and `torture doctor` print the usage text and exit 64, so the RC12 skill
-  using a 0.1.3 CLI stops at its first command as a usage error. Install RC12 from the tarball as above.
+  and `torture doctor` print the usage text and exit 64, so the RC13 skill
+  using a 0.1.3 CLI stops at its first command as a usage error. Install RC13 from the tarball as above.
 - **Where 0.1.3 went:** the 0.1.3 instructions ran `npm install` without
   `--prefix`, so that copy may sit in a parent directory's `node_modules`
   rather than in `torture-tools`. Use `type -a torture` from the agent to
@@ -440,7 +441,7 @@ re-copying is required, not optional.
   `ls "$AGENT_SKILLS_DIR/torture"`. The section 4 commands update the
   top-level files and do not remove the nested copy. If it holds only an
   old TORTURE copy, you can remove it yourself.
-- **Intents written by hand:** RC12 refuses intent version `"1"`.
+- **Intents written by hand:** RC13 refuses intent version `"1"`.
   `torture review` binds intent version `"2"` to the prepared subject for
   you; its semantic input needs `intentSource` and `workerClaims`. A harness
   that writes its own intents for `torture run` must add both; see the

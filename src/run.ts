@@ -162,24 +162,17 @@ function persistReceipt(store: ArtifactStorePort, runDir: string, receipt: Revie
   return { state: "persisted", path: written.path };
 }
 
-// Every BLOCKED stop built here precedes the invocation boundary.
-function blockedOutcome(partial: Partial<CycleOutcomeFields> & { problem?: string; detail?: string }): CycleOutcome {
-  return {
-    prepared: false,
-    prepareOnly: false,
-    route: "BLOCKED",
-    reviewerInvocation: "not-invoked",
-    exitCode: ROUTE_EXIT_CODES.BLOCKED,
-    routeReason: partial.problem ?? "blocked",
-    ...partial
-  };
-}
-
-// Operational failure: configuration or input the protocol baseline names
-// (unreadable or invalid intent, invalid budget or timeout configuration,
-// kernel version unavailable, invalid default artifact-root configuration). It is not a review route, writes no receipt,
-// and keeps the existing exit code. Workspace, range, evidence, admission and
-// contract stops remain BLOCKED routes for now.
+// Operational failure: a stop before any review route can be derived. That is
+// every stop before the critic boundary: unreadable or invalid intent, invalid
+// budget, timeout or artifact-root configuration, an unavailable kernel
+// version, an unselected or unadmitted reviewer, an unavailable prompt or
+// schema, range, workspace, evidence, packet and packet-persistence
+// failures, and a review workspace found changed after evidence capture. It is not a review route, builds and writes no receipt, reports
+// `route: null` with its `problem`, and keeps the existing exit code. A route
+// is derived only by deriveRoute, after the critic boundary and the exit
+// observation, and a receipt is built from it.
+// Reference: docs/integration-protocol.md "Routes and operational failure";
+// pinned by tests/review.ts INV-2 and tests/protocol-conformance.ts R9, P1.
 export const OPERATIONAL_FAILURE_EXIT_CODE = ROUTE_EXIT_CODES.BLOCKED;
 
 export function operationalFailure(partial: Partial<CycleOutcomeFields> & { problem: string }): CycleOutcome {
@@ -356,10 +349,10 @@ function isInsideDirectory(candidateDir: string, directory: string): boolean {
 // K4 validate judgment and provenance -> K5 emit one decision receipt.
 // prepareOnly on every result is the requested mode, stops included, not
 // whether preparation succeeded (that is `prepared`): handoff tells a
-// prepare-only stop from a review only by this field. A prepare-only run
-// derives no route, failed attempts included, so a stop that a live run
-// reports as BLOCKED is reported here as route null with the same problem
-// and exit code.
+// prepare-only stop from a live stop only by this field. A prepare-only run
+// derives no route, failed attempts included; a stop before the critic
+// boundary reports route null with the same problem and exit code in both
+// modes.
 // Reference: docs/integration-protocol.md "Prepare-only"; pinned by
 // tests/protocol-conformance.ts R9, H20 and L7.
 export function runCycle(options: CycleOptions): CycleOutcome {
@@ -457,7 +450,7 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
 
   const range = reader.validateRange({ repo: intent.repo, base: intent.base, candidate: intent.candidate });
   if (!range.ok) {
-    return blockedOutcome({ problem: "invalid-range", detail: JSON.stringify(range.problems) });
+    return operationalFailure({ problem: "invalid-range", detail: JSON.stringify(range.problems) });
   }
 
   // Entry gate: the review workspace must be observed Git-clean at
@@ -466,19 +459,19 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
   // supplied workspace only; it never prepares, cleans, or repairs it.
   const entry = reader.observeWorkspace(intent.repo);
   if (entry.kind === "unavailable") {
-    return blockedOutcome({
+    return operationalFailure({
       problem: "workspace-observation-unavailable",
       detail: `the review workspace could not be observed (${entry.reason}${entry.detail === undefined || entry.detail.length === 0 ? "" : `: ${entry.detail}`})`
     });
   }
   if (!entry.clean) {
-    return blockedOutcome({
+    return operationalFailure({
       problem: "workspace-not-clean",
       detail: `the review workspace is not Git-clean; git status --porcelain reports: ${entry.status.trim().length > 0 ? entry.status.trim() : "(bounded away)"}`
     });
   }
   if (entry.head !== intent.candidate) {
-    return blockedOutcome({
+    return operationalFailure({
       problem: "workspace-candidate-mismatch",
       detail: `workspace HEAD is ${entry.head}, but the review intent declares candidate ${intent.candidate}`
     });
@@ -488,7 +481,7 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
   // placement: once the review repository's real root is observed, an
   // artifact base inside it (symlinks resolved where they exist) is refused.
   if (artifactBase !== undefined && isInsideDirectory(artifactBase, entry.repoRoot)) {
-    return blockedOutcome({
+    return operationalFailure({
       problem: "artifact-dir-inside-review-workspace",
       detail: `artifact directory ${artifactBase} lies inside the observed review repository ${entry.repoRoot}; packets and receipts must be stored outside it`
     });
@@ -502,7 +495,7 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
   if (options.prepareOnly !== true) {
     const admission = admitLiveReview(options, options.reviewerName as string, reviewerTimeoutMs as number);
     if (!admission.ok) {
-      return blockedOutcome({ problem: admission.routeReason, violations: admission.violations });
+      return operationalFailure({ problem: admission.problem, violations: admission.violations });
     }
     liveReview = admission.review;
   }
@@ -515,7 +508,7 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
     supportingFiles: intent.supportingFiles ?? []
   });
   if (!evidenceOutcome.ok) {
-    return blockedOutcome({ problem: evidenceOutcome.problem, detail: evidenceOutcome.detail });
+    return operationalFailure({ problem: evidenceOutcome.problem, detail: evidenceOutcome.detail });
   }
 
   const assembled = assemblePacket({
@@ -537,12 +530,12 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
   });
   if (!assembled.ok) {
     if (assembled.problem === "packet-over-budget") {
-      return blockedOutcome({ problem: assembled.problem, detail: assembled.detail });
+      return operationalFailure({ problem: assembled.problem, detail: assembled.detail });
     }
     if (assembled.problem === "packet-self-validation-failed") {
-      return blockedOutcome({ problem: assembled.problem, violations: assembled.violations });
+      return operationalFailure({ problem: assembled.problem, violations: assembled.violations });
     }
-    return blockedOutcome({ problem: assembled.problem, detail: assembled.detail });
+    return operationalFailure({ problem: assembled.problem, detail: assembled.detail });
   }
   const packet = assembled.packet;
 
@@ -550,7 +543,7 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
   // injected store whose base the kernel does not know.
   const runDir = store.resolveRunDir(packet, options.outDir);
   if (isInsideDirectory(runDir, entry.repoRoot)) {
-    return blockedOutcome({
+    return operationalFailure({
       problem: "artifact-dir-inside-review-workspace",
       detail: `run directory ${runDir} lies inside the observed review repository ${entry.repoRoot}; packets and receipts must be stored outside it`,
       packetSha256: packet.packetSha256
@@ -558,7 +551,7 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
   }
   const writtenPacket = store.writePacket(runDir, packet);
   if (!writtenPacket.ok) {
-    return blockedOutcome({ problem: writtenPacket.problem ?? "packet-write-failed", packetSha256: packet.packetSha256 });
+    return operationalFailure({ problem: writtenPacket.problem ?? "packet-write-failed", packetSha256: packet.packetSha256 });
   }
   const packetPath = writtenPacket.path as string;
 
@@ -567,15 +560,15 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
   // so the persisted binding is the one that was verified.
   const persisted = store.readPacket(packetPath);
   if (!persisted.ok) {
-    return blockedOutcome({ problem: "packet-write-verification-failed", detail: persisted.problem, packetSha256: packet.packetSha256 });
+    return operationalFailure({ problem: "packet-write-verification-failed", detail: persisted.problem, packetSha256: packet.packetSha256 });
   }
   const persistedViolations = validatePacket(persisted.value);
   if (persistedViolations.length > 0) {
-    return blockedOutcome({ problem: "packet-write-verification-failed", violations: persistedViolations, packetSha256: packet.packetSha256 });
+    return operationalFailure({ problem: "packet-write-verification-failed", violations: persistedViolations, packetSha256: packet.packetSha256 });
   }
   const persistedHash = (persisted.value as ReviewPacket).packetSha256;
   if (persistedHash !== packet.packetSha256) {
-    return blockedOutcome({
+    return operationalFailure({
       problem: "packet-write-verification-failed",
       detail: `persisted packetSha256 ${persistedHash} does not match the assembled packet ${packet.packetSha256}`,
       packetSha256: packet.packetSha256
@@ -598,10 +591,44 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
     };
   }
 
+  // Pre-critic observation. Declared checks are caller-chosen commands that
+  // can write anywhere their user can, the review repository included, so the
+  // entry observation is not a baseline for the critic boundary. Observing
+  // again here bounds two windows: entry to here covers evidence capture
+  // (declared checks and packet persistence), and here to the exit
+  // observation covers the critic boundary. A change found here stops the
+  // run before any reviewer spend, as an operational failure that names
+  // evidence capture. It is not a route, so no receipt records it. The
+  // windows bound time, not actors: a process a check left running can still
+  // write during the critic window.
+  // Reference: docs/governance.md GOV-06; pinned by check plan "review cycle
+  // scenario" (INV-3) and tests/review.ts INV-2.
+  const preCritic = reader.observeWorkspace(intent.repo);
+  if (preCritic.kind === "unavailable") {
+    return operationalFailure({
+      prepared: true,
+      problem: "workspace-observation-unavailable",
+      detail: `the review workspace could not be observed after evidence capture, before the critic (${preCritic.reason}${preCritic.detail === undefined || preCritic.detail.length === 0 ? "" : `: ${preCritic.detail}`})`,
+      packetSha256: packet.packetSha256,
+      packetPath
+    });
+  }
+  if (!preCritic.clean || preCritic.head !== entry.head) {
+    return operationalFailure({
+      prepared: true,
+      problem: "evidence-time-source-mutation",
+      detail: preCritic.head !== entry.head
+        ? `the review workspace HEAD changed from ${entry.head} to ${preCritic.head} during evidence capture, before the critic was invoked`
+        : `the review workspace changed during evidence capture (declared checks or packet persistence), before the critic was invoked; git status --porcelain reports: ${preCritic.status.trim().length > 0 ? preCritic.status.trim() : "(bounded away)"}`,
+      packetSha256: packet.packetSha256,
+      packetPath
+    });
+  }
+
   // K3: one fresh critic from a scratch directory holding only the packet
-  // and the output contract. The entry observation above is the pre-review
-  // baseline: the kernel itself writes nothing inside the review repository
-  // (enforced above), so the baseline holds until the critic is launched.
+  // and the output contract. The pre-critic observation above is the
+  // baseline for the critic boundary: the kernel itself writes nothing
+  // inside the review repository (enforced above).
   const { runtime, probe, schemaContent, criticPrompt } = liveReview;
   const scratchDir = mkdtempSync(path.join(tmpdir(), "torture-review-"));
   let attempt: ReturnType<typeof executeReviewer>;
@@ -633,14 +660,15 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
 
   // Exit observation: the same closed observation must hold after
   // the critic boundary. A Git-visible change (dirty tree or changed HEAD)
-  // is a mutation; an observation that cannot complete blocks approval and
-  // cannot be masked by a reviewer failure or a valid judgment. The claim
-  // is bounded to these two points — no continuous monitoring, actor
-  // attribution, or ignored-file coverage.
+  // since the pre-critic observation is a mutation; an observation that
+  // cannot complete blocks approval and cannot be masked by a reviewer
+  // failure or a valid judgment. The claim is bounded to the observation
+  // points — no continuous monitoring, actor attribution, or ignored-file
+  // coverage. "critic-time" names the window, not who wrote.
   const exit = reader.observeWorkspace(intent.repo);
   const mutationCheck = exit.kind === "unavailable"
     ? { checked: false, changed: false, reason: "workspace-observation-unavailable" }
-    : { checked: true, changed: !exit.clean || exit.head !== entry.head };
+    : { checked: true, changed: !exit.clean || exit.head !== preCritic.head };
   const derived = deriveRoute({
     validation,
     judgment: attempt.judgment,
@@ -744,20 +772,20 @@ interface LiveReview {
 
 type LiveReviewAdmission =
   | { ok: true; review: LiveReview }
-  | { ok: false; routeReason: "no-admitted-reviewer" | "schema-unavailable" | "prompt-unavailable"; violations: Violation[] };
+  | { ok: false; problem: "no-admitted-reviewer" | "schema-unavailable" | "prompt-unavailable"; violations: Violation[] };
 
 function admitLiveReview(options: CycleOptions, reviewerName: string, reviewerTimeoutMs: number): LiveReviewAdmission {
   const resolve = options.resolveRuntime ?? ((name: string) => resolveReviewer({ name }));
   const resolution = resolve(reviewerName);
   if (!resolution.ok) {
-    return { ok: false, routeReason: "no-admitted-reviewer", violations: [{ rule: "runtime.admission", detail: summarizeProbes(resolution) }] };
+    return { ok: false, problem: "no-admitted-reviewer", violations: [{ rule: "runtime.admission", detail: summarizeProbes(resolution) }] };
   }
   // The runtime admitted and invoked is the one the caller selected, never
   // a substitute.
   if (resolution.runtime.name !== reviewerName) {
     return {
       ok: false,
-      routeReason: "no-admitted-reviewer",
+      problem: "no-admitted-reviewer",
       violations: [{ rule: "runtime.admission", detail: `resolution returned runtime ${resolution.runtime.name} for the selected runtime ${reviewerName}` }]
     };
   }
@@ -767,7 +795,7 @@ function admitLiveReview(options: CycleOptions, reviewerName: string, reviewerTi
   if (probe === null || probe.admitted !== true) {
     return {
       ok: false,
-      routeReason: "no-admitted-reviewer",
+      problem: "no-admitted-reviewer",
       violations: [{
         rule: "runtime.admission",
         detail: probe === null ? `no probe recorded for selected runtime ${resolution.runtime.name}` : summarizeProbes(resolution)
@@ -779,12 +807,12 @@ function admitLiveReview(options: CycleOptions, reviewerName: string, reviewerTi
   try {
     schemaContent = readFileSync(options.judgmentSchemaPathOverride ?? JUDGMENT_SCHEMA_PATH, "utf8");
   } catch (error) {
-    return { ok: false, routeReason: "schema-unavailable", violations: [{ rule: "run.schema.unavailable", detail: String((error as Error).message) }] };
+    return { ok: false, problem: "schema-unavailable", violations: [{ rule: "run.schema.unavailable", detail: String((error as Error).message) }] };
   }
   if (schemaContent.trim().length === 0) {
     return {
       ok: false,
-      routeReason: "schema-unavailable",
+      problem: "schema-unavailable",
       violations: [{ rule: "run.schema.unavailable", detail: "judgment schema content is empty; output-shape enforcement cannot be guaranteed" }]
     };
   }
@@ -793,7 +821,7 @@ function admitLiveReview(options: CycleOptions, reviewerName: string, reviewerTi
   } catch {
     return {
       ok: false,
-      routeReason: "schema-unavailable",
+      problem: "schema-unavailable",
       violations: [{ rule: "run.schema.unavailable", detail: "judgment schema content is not parseable JSON; output-shape enforcement cannot be guaranteed" }]
     };
   }
@@ -801,7 +829,7 @@ function admitLiveReview(options: CycleOptions, reviewerName: string, reviewerTi
   try {
     criticPrompt = readFileSync(options.criticPromptPathOverride ?? CRITIC_PROMPT_PATH, "utf8");
   } catch (error) {
-    return { ok: false, routeReason: "prompt-unavailable", violations: [{ rule: "run.prompt.unavailable", detail: String((error as Error).message) }] };
+    return { ok: false, problem: "prompt-unavailable", violations: [{ rule: "run.prompt.unavailable", detail: String((error as Error).message) }] };
   }
   return { ok: true, review: { runtime: resolution.runtime, probe, schemaContent, criticPrompt, reviewerTimeoutMs } };
 }

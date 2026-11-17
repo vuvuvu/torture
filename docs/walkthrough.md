@@ -1,5 +1,7 @@
 # Walkthrough — the single review cycle, stage by stage
 
+This page describes TORTURE 0.2.0-rc.13. Stable 0.2.0 is a future release.
+
 TORTURE is a trust kernel that answers one bounded question: **did a
 separate, fresh, non-editing critic find any material problem with this
 change, against this evidence, at this time?** It answers it in exactly
@@ -38,7 +40,7 @@ flowchart TD
     CLI["CLI entry<br/>src/cli.ts"] --> IV{"Intent and configuration valid?<br/>(budget; live: reviewer timeout)"}
     IV -- "no" --> OF["Operational failure, route null,<br/>exit 21 (no artifacts)"]
     IV -- "yes" --> RV{"Commit range valid?"}
-    RV -- "no" --> B1["Stop, exit 21 (no artifacts yet):<br/>BLOCKED on a live run,<br/>route null under --prepare-only"]
+    RV -- "no" --> B1["Operational failure, route null,<br/>exit 21 (no artifacts yet)"]
     RV -- "yes" --> WS{"Review workspace clean at the<br/>declared candidate?<br/>(prepared workspace rule)"}
     WS -- "no" --> B1
     WS -- "yes" --> AP{"Artifact base outside the<br/>review repository?"}
@@ -56,7 +58,9 @@ flowchart TD
     PA -- "ok" --> WP["Create-only packet.json,<br/>re-read and re-validated from disk"]
     WP --> PO2{"--prepare-only?"}
     PO2 -- "yes" --> EXIT0["exit 0 — no kernel critic call"]
-    PO2 -- "no" --> FC["One fresh critic from a<br/>scratch directory,<br/>using the preflight reviewer,<br/>prompt and schema"]
+    PO2 -- "no" --> PC{"Workspace changed or<br/>unobservable after<br/>evidence capture?"}
+    PC -- "yes" --> B1
+    PC -- "no" --> FC["One fresh critic from a<br/>scratch directory,<br/>using the preflight reviewer,<br/>prompt and schema"]
     FC --> DV["Deterministic validation:<br/>shape, hash binding,<br/>logical contradictions"]
     DV --> MC{"Workspace changed or<br/>unobservable during<br/>the critic call?"}
     MC -- "changed" --> BR3["BLOCKED receipt<br/>critic-time-source-mutation"]
@@ -70,17 +74,19 @@ Everything above evidence capture is preflight: it runs before any
 declared, repository-controlled check executes, so a failure there costs no
 check and leaves nothing on disk.
 
-Two failure shapes exist, and the distinction matters. Before a packet
-exists, a failure produces a plain `BLOCKED` **outcome** (exit 21, a JSON
-summary on stdout, nothing on disk). After the packet is written, a failure
-normally produces a `BLOCKED` **receipt** stored beside it — unless the
+Two failure shapes exist, and the distinction matters. Before the critic
+boundary, a failure is an **operational failure**: `route: null`, the stop
+named in `problem`, exit 21, a JSON summary on stdout and no receipt (a
+stop after the packet is written leaves the packet on disk). From the
+critic boundary on, a failure
+normally produces a `BLOCKED` **receipt** stored beside the packet — unless the
 receipt itself cannot be persisted (then the result is `unpersisted`, exit
 21, with the completed receipt returned in the structured output) or an
 unexpected error escapes the cycle's own failure handling. Such an error may
 leave partial artifacts and no structured summary. Inspect what actually exists.
-Both shapes describe a live run. A `--prepare-only` run derives no route: a
-stop that a live run reports as a `BLOCKED` outcome reports `route: null`
-there, with the same `problem` and exit 21.
+A `--prepare-only` run never reaches the critic boundary, so it derives no
+route: its stops are the same operational failures, with the same `problem`
+and exit 21.
 When storage succeeds, the refusal itself is recorded evidence.
 
 ---
@@ -136,7 +142,8 @@ worker claims and is refused); `intentSource` must be declared and
 commit ids must be full 40–64 character lowercase hex git object ids (short
 SHAs are rejected on purpose — a pinned subject must be unambiguous);
 the mission, every criterion, every claim, a `callerRequest` when present,
-and every check command must contain a non-whitespace character (values are
+every check command, and every `knownRisks` or `omittedEvidence` entry must
+contain a non-whitespace character (values are
 recorded as written, never trimmed). That refuses a blank check command, but
 an accepted command can still prove nothing: `true` exits 0.
 
@@ -179,7 +186,7 @@ working tree:
 
 **Out:** an evidence set (diff, diffStat, changedFiles, check evidence,
 supporting contents with content hashes) — or a problem label that ends
-the cycle with a `BLOCKED` outcome.
+the cycle as an operational failure (`route: null`).
 
 **Why this shape:** source-code evidence given to the critic is captured from
 **pinned commits**, never from an unpinned working tree; declared checks are
@@ -294,7 +301,7 @@ packet validates itself with the full packet validator
 byte count, and every content hash from the assembled object.
 
 **Out:** a self-validating packet — or `packet-over-budget` /
-`packet-self-validation-failed`, both plain `BLOCKED` outcomes.
+`packet-self-validation-failed`, both operational failures (`route: null`).
 
 **Why this shape:** the packet is the *entire admitted review input*, so it
 carries an internal consistency binding: anyone can recompute its declared
@@ -375,9 +382,9 @@ another runtime, and a resolution that returns a runtime other than the
 one selected is refused too. The probe result is kept.
 
 **Out:** a resolved, admitted runtime, kept for the one critic call and
-never resolved or probed again — or a plain **`BLOCKED` outcome** with
-routeReason `no-admitted-reviewer` and the probe summarized in its
-violations, with no packet and no receipt. An invalid reviewer timeout is
+never resolved or probed again — or an **operational failure** with
+`problem` `no-admitted-reviewer` and the probe summarized in its
+violations, with no route, no packet and no receipt. An invalid reviewer timeout is
 caught earlier still, as the operational failure `invalid-reviewer-timeout`.
 
 **Why this shape:** this is the kernel's spend gate. A reviewer that is
@@ -385,7 +392,9 @@ absent or explicitly reports it is logged out is refused before a live call;
 an unknown auth state is not treated as proof of authentication and may still
 fail when invoked. The refusal is recorded with the same seriousness as a
 review verdict. The adapters never pass a model identifier or reasoning-effort
-flag — the reviewer runs with its existing configured defaults, and TORTURE
+flag, and they skip the reviewer CLI's user configuration files — the
+reviewer runs with the CLI's own default model, not one the user configured
+(see [reviewer setup](reviewer-setup.md#model-and-effort)), and TORTURE
 requests read-only/non-editing, ephemeral/fresh, and structured-output behavior
 through the selected CLI's supported controls. The gate enforces this at source
 level: the kernel reviews *an agent's* judgment, not a specific model's.
@@ -400,8 +409,8 @@ schema and the critic prompt.
 **Computed:** in preflight, right after admission: the judgment schema file
 must be readable, non-empty, and parseable JSON; the critic prompt file must
 be readable. The loaded text is what the critic receives; neither file is
-read again after the checks. Each failure produces a plain `BLOCKED`
-outcome, with no packet or receipt, and routeReason `schema-unavailable` or
+read again after the checks. Each failure is an operational failure, with
+no route, packet or receipt, and `problem` `schema-unavailable` or
 `prompt-unavailable`.
 
 **Out:** guaranteed-enforceable output shaping, or a recorded refusal.
@@ -580,10 +589,14 @@ write*. The workspace must be clean with `HEAD` equal to the intent's
 candidate. A dirty workspace (`workspace-not-clean`), a mismatched `HEAD`
 (`workspace-candidate-mismatch`), or an observation that cannot complete
 (`workspace-observation-unavailable`) refuses the run before any packet
-exists: a live run reports it as a plain BLOCKED outcome, and under
-`--prepare-only` the same stop reports `route: null`, exit 21. After the
-critic returns, the same observation is taken again: a dirty tree or a
-changed `HEAD` is a Git-visible change and forces `BLOCKED` with
+exists, as an operational failure: `route: null`, exit 21, live and
+`--prepare-only` alike. On a live review the same observation is taken
+again once the packet is persisted, before the critic is invoked: a dirty
+tree or a changed `HEAD` there happened during evidence capture (a declared
+check wrote into the review repository, for example) and stops the run as
+the operational failure `evidence-time-source-mutation`, with no critic
+call and no receipt. After the critic returns, the observation is taken a
+third time: a change since the pre-critic observation forces `BLOCKED` with
 `critic-time-source-mutation`; an unavailable exit observation forces
 `BLOCKED` with `workspace-observation-unavailable` and cannot be masked by
 a reviewer failure or a valid approval (receipt schema 1.3).
@@ -598,7 +611,9 @@ contract the harness asked for; this check is a measurement the harness
 took — and refusing to guess when the measurement is unavailable (rather
 than treating it as "no mutation") keeps the receipt honest about what was
 actually observed. The claim is deliberately bounded to Git-visible
-cleanliness at two points: no continuous monitoring, no actor attribution,
+cleanliness at three points: no continuous monitoring, no actor attribution
+(the reason names the window in which a change was seen, and receipts from
+kernels up to 0.2.0-rc.12 record it for the wider entry-to-exit window),
 no ignored-file coverage, and no detection of transient changes restored
 between the observations. The kernel never creates, resets, cleans,
 commits, repairs, deletes, or transfers the workspace — an unprepared or
@@ -669,13 +684,15 @@ never the kernel's.
 
 ## Stage 12 — The BLOCKED family: every way a cycle refuses to guess
 
-**Source:** `writeBlockedReceipt` and the guard sites in `src/run.ts`
-listed below
+**Source:** `deriveRoute` in `src/core/derive-route.ts` and the guard sites
+in `src/run.ts` listed below
 
-Refusals before the packet exists (invalid range, the prepared-workspace
-entry refusals, and the preflight refusals for artifact placement, reviewer
-admission, schema and prompt) produce a plain BLOCKED outcome with nothing
-on disk. Kernels before `0.1.3+repair.5` found admission, schema and prompt
+Refusals before the critic boundary (invalid range, the prepared-workspace
+entry refusals, the preflight refusals for artifact placement, reviewer
+admission, schema and prompt, and the evidence and packet stops) are not in
+this family: they are operational failures with `route: null`, the stop
+named in `problem`, and no receipt. Release candidates up to 0.2.0-rc.12
+reported them as route `BLOCKED` with no receipt. Kernels before `0.1.3+repair.5` found admission, schema and prompt
 failures after the packet and wrote a skip receipt for them: a null reviewer
 boundary carrying an explicit `skipReason`, a null judgment,
 `validation.valid: false` with named violations, and `mutationCheck` marked
@@ -683,28 +700,35 @@ boundary carrying an explicit `skipReason`, a null judgment,
 verify; this kernel no longer writes them. After a receipt is built, a
 persistence failure reports `unpersisted` instead. Configuration and input failures (invalid intent, an invalid budget
 or timeout from the environment, an invalid default artifact-root
-configuration, kernel-version loss) are not in this family
-at all: they are operational failures with no receipt. A recoverable
+configuration, kernel-version loss) are operational failures too. A recoverable
 unexpected exception reports `internal-error`, also an operational failure.
 An operational failure is never itself a review route. Before route
 derivation it reports `route: null`; after a review route has already been
 derived, that `route` and `routeReason` are preserved, but the result stays
 non-actionable because the required durable receipt was not persisted and
-verified. The configuration and input failures above all occur before route
-derivation, so they always report `route: null`. The family members and
-their guard sites:
+verified. Every stop before the critic boundary occurs before route
+derivation, so it always reports `route: null`. The stops before the critic
+boundary, each named in `problem`:
 
-| routeReason | guarded at | meaning |
+| problem | guarded at | meaning |
 | --- | --- | --- |
 | `workspace-not-clean` | entry gate in `src/run.ts` | the review workspace carries Git-visible changes — refused before evidence, packet, or spend |
 | `workspace-candidate-mismatch` | entry gate in `src/run.ts` | workspace `HEAD` is not the declared candidate |
-| `workspace-observation-unavailable` | entry and exit observation in `src/run.ts` | the workspace could not be observed; at exit this blocks approval and outranks reviewer failure |
+| `workspace-observation-unavailable` | entry observation in `src/run.ts` | the workspace could not be observed |
+| `evidence-time-source-mutation` | pre-critic observation in `src/run.ts` | the review workspace changed while declared checks ran or the packet was persisted; the packet exists, no critic was invoked |
+| `workspace-observation-unavailable` | pre-critic observation in `src/run.ts` | the workspace could not be observed after evidence capture |
 | `artifact-dir-inside-review-workspace` | preflight artifact-base check and run-dir containment check in `src/run.ts` | the artifact directory lies inside the review repository (Git-ignored ones included) |
 | `no-admitted-reviewer` | preflight reviewer resolution | the selected runtime did not pass its probe; no kernel critic was invoked |
 | `schema-unavailable` | preflight contract guards | judgment schema missing, empty, or unparseable |
 | `prompt-unavailable` | preflight contract guards | critic prompt unreadable |
+
+The `BLOCKED` family proper, each a `routeReason` recorded in a receipt:
+
+| routeReason | guarded at | meaning |
+| --- | --- | --- |
+| `workspace-observation-unavailable` | exit observation in `src/run.ts` | the workspace could not be observed after the critic boundary; this blocks approval and outranks reviewer failure |
 | `invalid-judgment` | deterministic validation | the critic answered, but the answer failed validation |
-| `critic-time-source-mutation` | exit observation | the workspace changed during the review window (dirty tree or changed `HEAD`) |
+| `critic-time-source-mutation` | exit observation | the workspace changed across the critic boundary, since the pre-critic observation (dirty tree or changed `HEAD`) |
 | `reviewer-nonzero-exit` | reviewer execution | the process returned a nonzero status |
 | `reviewer-signalled` | reviewer execution | a signal ended the process |
 | `reviewer-timed-out` | reviewer execution | the bounded invocation timed out |

@@ -1,5 +1,7 @@
 # Troubleshooting
 
+This page describes TORTURE 0.2.0-rc.13. Stable 0.2.0 is a future release.
+
 Start with `torture doctor`, run in the environment your agent uses. Each
 entry in its `problems` has a code and a `detail`; the codes are listed
 first below. TORTURE itself creates or changes no files during doctor and
@@ -89,7 +91,7 @@ comes from, then ask the agent to run `command -v torture` to confirm. See
 The `torture` that ran is 0.1.x, which has only `run` and `verify`. Check
 `torture --version` and `type -a torture` from the agent. The npm `latest`
 tag points to 0.1.3 as checked on 4 November 2026. Install repository
-candidate 0.2.0-rc.12 from its local tarball. Stable 0.2.0 is a future
+candidate 0.2.0-rc.13 from its local tarball. Stable 0.2.0 is a future
 release; `torture@0.2.0` applies only after that version is published. See
 [getting started](getting-started.md#3-install-the-cli-outside-your-project).
 
@@ -119,6 +121,16 @@ holds only an old TORTURE copy, you can remove it yourself.
 `--reviewer codex` or `--reviewer claude`, or use `--prepare-only` to build
 the packet without a review. The two cannot be combined, and `--reviewer`
 needs a runtime name, not a missing, empty or option value.
+
+### A declared check changed the review repository
+
+Checks run in their own extraction of the candidate, so a check normally
+cannot touch the review repository. One that writes there by absolute path
+is found when TORTURE observes the repository again before the critic. The
+review stops as an operational failure, `evidence-time-source-mutation`,
+with the Git status in `detail`. No critic was invoked and no receipt was
+written. Make the check write only inside its working directory, then start
+a new review.
 
 ### The reviewer CLI fails when the review starts
 

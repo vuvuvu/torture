@@ -1,5 +1,7 @@
 # Trust model
 
+This page describes TORTURE 0.2.0-rc.13. Stable 0.2.0 is a future release.
+
 TORTURE separates the work that produced a change from the review that judges the evidence for that change.
 
 For an approved review, the intended statement is:
@@ -56,7 +58,7 @@ TORTURE validates the shape of the intent, not the motives of its author.
 
 A valid intent must identify a concrete review subject and provide a mission, acceptance criteria, a declared `intentSource`, at least one worker claim, and at least one declared check. An `intentSource` of `verbatim-request` also requires the verbatim `callerRequest`. Intent version `"1"`, which merged caller intent and worker claims into one field, is refused.
 
-The mission, every acceptance criterion, every worker claim, a `callerRequest` when present, and every check command must contain a non-whitespace character; an intent that fails this is refused before any check runs, so a blank command can no longer run as a passing check. Whitespace means ECMAScript `\s`, and accepted values are recorded as written, never trimmed. This refusal is input hygiene, not a test of meaning: an accepted criterion can still be vague, and an accepted check command can still prove nothing (`true` exits 0 and is recorded as passing). Whether the declared checks exercise the claims is the caller's obligation and the critic's judgment; the kernel does not decide it. `torture verify` checks packet and receipt consistency and does not repeat intent admission, so receipts written by earlier kernels for intents with blank values still verify.
+The mission, every acceptance criterion, every worker claim, a `callerRequest` when present, every check command, and every `knownRisks` or `omittedEvidence` entry must contain a non-whitespace character; an intent that fails this is refused before any check runs, so a blank command can no longer run as a passing check. Whitespace means ECMAScript `\s`, and accepted values are recorded as written, never trimmed. This refusal is input hygiene, not a test of meaning: an accepted criterion can still be vague, and an accepted check command can still prove nothing (`true` exits 0 and is recorded as passing). Whether the declared checks exercise the claims is the caller's obligation and the critic's judgment; the kernel does not decide it. `torture verify` checks packet and receipt consistency and does not repeat intent admission, so receipts written by earlier kernels for intents with blank values still verify.
 
 `intentSource` is a declaration: `verbatim-request` (the caller's own words), `harness` (a harness-supplied requirement), or `worker-reformulation` (the worker's restatement of the request). TORTURE records it but cannot prove who wrote the obligation, so a worker's restatement must stay labelled `worker-reformulation`. Whether a reconstructed obligation can support an actionable approval is an open owner decision (D1 in the [integration protocol](integration-protocol.md#d1-intent-provenance)).
 
@@ -98,9 +100,9 @@ For the current review contract, the workspace must be:
 
 Run artifacts must be written outside the reviewed repository. Without `--out`, they go to the durable default root (`$TORTURE_HOME/runs`, else `~/.torture/runs`), which does not depend on the working directory.
 
-After the critic boundary, TORTURE observes the workspace again. A relevant source mutation or an unavailable required observation prevents an approval route.
+On a live review TORTURE observes the workspace again after evidence capture, before the critic is invoked, and once more after the critic boundary. A change found before the critic stops the run with no route (`evidence-time-source-mutation`); a change found after it, or an unavailable exit observation, prevents an approval route.
 
-These are entry/exit observations. They are not continuous filesystem monitoring.
+These are point observations. They are not continuous filesystem monitoring, and the names of the two windows say when a change was seen, not who made it: a process a declared check left running can still write during the critic window.
 
 ## Reviewer boundary
 
@@ -108,7 +110,7 @@ Reviewer runtimes are adapters around installed coding-agent CLIs.
 
 The current adapters support Codex and Claude. The caller selects which one runs a live review; TORTURE never chooses or substitutes a runtime.
 
-TORTURE does not pass a model identifier or reasoning-effort override. Reviewer quality therefore depends partly on the user's configured runtime. An explicitly logged-out runtime is not admitted; an unrecognized authentication state may still be admitted and fail at invocation.
+TORTURE does not pass a model identifier or reasoning-effort override, and both adapters skip the reviewer CLI's user configuration files (Claude `--restricted`, Codex `--ignore-user-config`), so a model or effort set there does not reach the critic. The model that reviews is therefore the selected CLI's own default for the signed-in account, which TORTURE neither chooses nor attests. See [reviewer setup](reviewer-setup.md#model-and-effort). An explicitly logged-out runtime is not admitted; an unrecognized authentication state may still be admitted and fail at invocation.
 
 The adapters request fresh, non-editing execution and record the runtime facts used for the review.
 
@@ -127,9 +129,9 @@ The intended critic world is the packet, the critic policy and schema, and the o
 | Environment variable, via a shell command | read | no shell tool |
 | `CLAUDE.md` in an ancestor of the scratch directory | loaded | not loaded |
 
-Measured with Claude Code 2.1.284. The current flags are configured on every run but not re-measured on each one.
+Measured with Claude Code 2.1.284. The current flags are configured on every run but not re-measured on each one, and not on the CLI version installed. Each Claude receipt says so in its isolation `gaps`.
 
-`--restricted` removes WebFetch but not WebSearch. A canary under `--permission-mode plan --restricted --strict-mcp-config` with Claude Code 2.1.291 recorded two web searches, so earlier live reviews could search the web. The adapter now also passes `--disallowedTools WebSearch`; that removal has not yet been measured. Other network access is not constrained. Context that the Claude CLI injects from its own environment, such as the signed-in user's identity and harness reminders, still reached the critic in both modes. The Codex adapter's read-only sandbox limits writes, not reads, and has not been measured; its receipt says so.
+`--restricted` removes WebFetch but not WebSearch. A canary under `--permission-mode plan --restricted --strict-mcp-config` with Claude Code 2.1.291 recorded two web searches, so earlier live reviews could search the web. The adapter now also passes `--disallowedTools WebSearch`; that removal has not been measured, and each Claude receipt records it as a gap, not as a verified property. Other network access is not constrained. Context that the Claude CLI injects from its own environment, such as the signed-in user's identity and harness reminders, still reached the critic in both modes. The Codex adapter's read-only sandbox limits writes, not reads, and has not been measured; its receipt says so.
 
 ## Approval rules
 
@@ -140,9 +142,10 @@ At the current contract, that includes:
 - the judgment binds to the packet hash;
 - there are no material findings;
 - there are no unsupported or ambiguous claims recorded by the critic;
-- every `evidenceChecked` entry is `PASS`;
+- every `evidenceChecked` entry is `PASS` (the list is the critic's own log and may be empty; no minimum is enforced);
+- every acceptance criterion and worker claim has exactly one verdict, and each is `PASS`;
 - the packet's declared checks required for approval have passed;
-- the critic route returns to `Landing`;
+- the judgment's `criticRouting.returnTo` is `Landing`, a consistency check on the judgment that grants no landing authority;
 - reviewer execution and required workspace observations permit approval.
 
 If the judgment contradicts those conditions, deterministic validation does not admit it as approval.

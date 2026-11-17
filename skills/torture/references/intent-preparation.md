@@ -1,5 +1,7 @@
 # Intent preparation
 
+Skill version 0.2.0-rc.13. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
+
 The human states the goal. The caller turns it into standalone review intent so the critic needs no worker conversation.
 
 Intent carries two authorities. `mission` and `acceptanceCriteria` are the caller's obligation: what was required. `workerClaims` are the worker's explicit claims: what it says it accomplished. Keep them separate even when you are both caller and worker. Set `intentSource` truthfully: `verbatim-request` only when the mission restates the human's own request and you include that request word for word as `callerRequest`; `harness` when a harness supplied the requirement; otherwise `worker-reformulation`. Whenever you have the human's request, include it verbatim as `callerRequest`, so the critic can see whether the mission narrowed it. Never narrow the mission or criteria to match what was built; state gaps in `workerClaims`, `knownRisks` or `omittedEvidence` instead.
@@ -73,7 +75,7 @@ Write the caller-owned fields to a JSON file outside the source repository, or p
 }
 ```
 
-Replace example values with observed facts. Leave out `intentVersion`, `repo`, `base` and `candidate`: `torture review` binds them to the subject it prepared and appends every omission preparation reported to your `omittedEvidence`. This file is your semantic input; every other file the review writes is a tool-owned lifecycle record that you do not create, edit or pass back.
+Replace example values with observed facts. Leave out `intentVersion`, `repo`, `base` and `candidate`: `torture review` binds them to the subject it prepared and appends every omission preparation reported to your `omittedEvidence`. Use only the field names shown: any other key stops the review as needs-input, and an empty or whitespace-only `knownRisks` or `omittedEvidence` entry is refused. This file is your semantic input; every other file the review writes is a tool-owned lifecycle record that you do not create, edit or pass back.
 
 At least one meaningful check is required. Each check runs in its own fresh extraction of committed candidate files without `.git` or preinstalled `node_modules`, so put dependency setup in the same command, for example `npm ci && npm test`. Checks run on the user's machine with normal access. Select relevant supporting files from the candidate, including unchanged context when necessary. Record consequential omissions in `omittedEvidence` and known limitations in `knownRisks`.
 

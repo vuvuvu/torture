@@ -1,5 +1,7 @@
 # Review routes
 
+This page describes TORTURE 0.2.0-rc.13. Stable 0.2.0 is a future release.
+
 TORTURE resolves a completed review to one of four routes.
 
 The route is derived from execution facts, deterministic validation, required workspace observations, and the validated critic judgment. It is not merely a label supplied by the critic.
@@ -43,9 +45,9 @@ Among the maintained requirements:
 - no findings are recorded (findings are for material problems only, and every recorded finding, `minor` included, blocks approval);
 - no unsupported or ambiguous claims are recorded;
 - every declared obligation (each acceptance criterion and each worker claim) has exactly one verdict, and every verdict is `PASS`;
-- checked evidence required for approval is reported as passing;
-- packet check evidence required for approval passed;
-- routing returns to `Landing`;
+- every `evidenceChecked` entry the critic recorded is `PASS` (the list is the critic's own log and may be empty);
+- every declared check in the packet exited 0 and did not time out;
+- the judgment's `criticRouting.returnTo` is `Landing`, a consistency label that grants no landing authority;
 - reviewer execution and workspace observations permit approval.
 
 An approval applies to the exact reviewed candidate. A changed candidate requires a fresh cycle.
@@ -67,16 +69,15 @@ TORTURE itself does not perform the repair or automatically start the next revie
 
 `BLOCKED` means the review cannot honestly produce an admissible normal judgment under the current run state.
 
-Examples include:
+The causes a current kernel records, each as the receipt's `routeReason`:
 
-- the selected reviewer runtime is not admitted;
-- reviewer execution failure or timeout;
-- invalid packet;
-- invalid or contradictory judgment;
-- missing evidence required to make the decision;
-- unacceptable state of the isolated review workspace named in `intent.repo`, not a dirty source workspace;
-- required workspace observation unavailable;
-- source mutation observed across the critic boundary.
+- reviewer execution failure or timeout (`reviewer-*`);
+- an invalid or contradictory judgment (`invalid-judgment`), which includes an approval recorded against a failed or timed-out declared check;
+- the critic's own valid `BLOCKED` judgment (`valid-judgment`), for example for evidence it needed and did not have;
+- the exit workspace observation unavailable (`workspace-observation-unavailable`);
+- a source change observed across the critic boundary, between the observation taken after evidence capture and the exit observation (`critic-time-source-mutation`). The name bounds a time window and attributes no actor. Receipts from kernels up to 0.2.0-rc.12 record it for the wider window from entry to exit, declared checks included.
+
+A stop before the critic boundary is not `BLOCKED` and not a route. An unadmitted reviewer, an unavailable prompt or schema, an invalid range, an unacceptable or unobservable review workspace at entry, a review workspace found changed or unobservable after evidence capture (`evidence-time-source-mutation`, for example a declared check that wrote into it), and evidence or packet failures are operational failures: `route: null`, the stop named in `problem`, no receipt. See [calling-torture.md](calling-torture.md). Receipts from earlier kernels can record some of these as `BLOCKED`; they still verify.
 
 A blocked result should be read through its `routeReason`, validation violations, reviewer execution record, and critic findings where present.
 

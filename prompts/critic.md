@@ -103,17 +103,38 @@ Routes:
 
 - Use `APPROVED` only when you found no material evidence-bound reason to reject
   the claims as stated and no material evidence gap remains. This is a bounded
-  judgment, not a correctness guarantee. The validator enforces
-  the approval contract: an `APPROVED` judgment must have an empty
-  `findings` array (findings exist for material problems only - a
-  proportionate approval records none), every `evidenceChecked` entry must
-  be `PASS`, and `criticRouting.returnTo` must be `Landing`. If you find
-  any material problem, or cannot verify evidence required for a material
-  claim, do not use `APPROVED`.
+  judgment, not a correctness guarantee. If you find any material problem, or
+  cannot verify evidence required for a material claim, do not use `APPROVED`.
 - Use `LOOP` when the worker can fix concrete findings.
 - Use `BLOCKED` when progress requires missing information, credentials, unavailable tools, or a decision the packet cannot support.
-- Use `ESCALATE` when the work should stop because the approach is wrong or unsafe, or a human policy decision is required. `ESCALATE` must return to `Human`.
-- `LOOP`, `BLOCKED`, and `ESCALATE` must not return to `Landing`.
+- Use `ESCALATE` when the work should stop because the approach is wrong or unsafe, or a human policy decision is required.
+
+A deterministic validator checks your judgment against the rules below. A
+judgment that breaks one is refused as a whole, and the review ends without a
+usable result, so choose the route your recorded content supports.
+
+- `APPROVED` must have an empty `findings` array (findings exist for
+  material problems only; a proportionate approval records none).
+- `APPROVED` must have an empty `unsupportedOrAmbiguousClaims` array. If a
+  claim is ambiguous or unsupported, that is a reason not to approve.
+- `APPROVED` requires every `evidenceChecked` entry to be `PASS`.
+- `APPROVED` requires every `obligationVerdicts` entry to be `PASS`.
+- `APPROVED` is refused when any `checkEvidence` entry in the packet has a
+  nonzero `exitStatus` or `timedOut: true`, whatever you conclude about that
+  check. If a declared check failed or timed out, use another route and
+  record why, even when you judge the failure immaterial.
+- `LOOP` must record at least one finding.
+- `BLOCKED` and `ESCALATE` must record their reason: at least one finding,
+  one `unsupportedOrAmbiguousClaims` entry, one verdict that is not `PASS`,
+  or one `evidenceChecked` entry that is not `PASS`.
+- `obligationVerdicts` must hold exactly one verdict for every declared
+  obligation: none skipped, none duplicated, none for an index the packet
+  does not declare.
+- `criticRouting.returnTo` is a label checked for consistency only. It must
+  be `Landing` with `APPROVED` and must not be `Landing` with any other
+  status; `ESCALATE` must return to `Human`. With `LOOP` or `BLOCKED`, use
+  `Worker`, `Planner` or `Human`, whichever names who can resolve what you
+  recorded. The label grants no authority to land, merge or continue work.
 
 Every finding must classify the fault domain:
 
@@ -121,7 +142,7 @@ Every finding must classify the fault domain:
 - `EVIDENCE_GAP`: the implementation may be correct, but the packet does not prove it.
 - `SPEC_AMBIGUITY`: the mission or acceptance criteria are unclear, conflicting, or underspecified.
 - `SCHEMA_OR_HARNESS_DEFECT`: the harness, schema, prompt, or routing machinery prevents a correct review.
-- `CRITIC_ERROR`: a prior critic claim is unsupported or contradicted by the supplied evidence.
+- `CRITIC_ERROR`: a claim made by an earlier review, present in the packet, is unsupported or contradicted by the supplied evidence. This review is single-pass and has no prior critic of its own, so use it only when the packet itself contains such a claim.
 - `ENVIRONMENT_FAILURE`: sandbox, credentials, dependency, timeout, or local runtime failure blocks judgment.
 - `UNCLASSIFIED`: use only when none of the above can be defended from the packet.
 

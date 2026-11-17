@@ -24,11 +24,47 @@ function semantics(input: unknown): Record<string, unknown> {
   return isPlainObject(input) ? Object.fromEntries(SEMANTIC_FIELDS.filter((key) => input[key] !== undefined).map((key) => [key, input[key]])) : {};
 }
 
-/** Validate caller semantics without inventing obligations or persisting a fake subject. */
+/**
+ * An independent copy of the caller's review input, taken once on entry.
+ * Validation, the scope token and the bound intent all read this copy, so a
+ * caller that changes its own object while review() is suspended (a doctor
+ * step, the scope callback) cannot have one input accepted and another
+ * reviewed. The copy is a JSON round trip because the input is JSON data: it
+ * is what the canonical hash and the persisted records would serialize.
+ * Only a value that cannot be serialized is refused; other non-JSON values
+ * are normalized by the round trip.
+ * Reference: docs/high-level-review.md "Scope acceptance"; pinned by
+ * tests/review.ts INV-1 "caller mutation".
+ */
+function snapshotInput(input: unknown): unknown {
+  let text: string | undefined;
+  try { text = JSON.stringify(input); }
+  catch (error) { throw new ReviewStop(23, "missing-or-invalid-input", `The review input is not JSON data: ${error instanceof Error ? error.message : String(error)}`); }
+  return text === undefined ? undefined : JSON.parse(text);
+}
+
+// Bound by the tool from the prepared subject. A value the caller supplies
+// for one of these never overrides it (docs/high-level-review.md).
+const TOOL_BOUND_FIELDS = ["intentVersion", "repo", "base", "candidate"];
+
+/**
+ * Validate caller semantics without inventing obligations or persisting a fake subject.
+ * A key that is neither a review input field nor tool-bound is refused, not
+ * dropped: a misspelled `knownRisk` would otherwise leave the review without a
+ * disclosure the caller believes they made. The kernel's intent validator keeps
+ * ignoring unknown keys; this refusal applies to `torture review` input only.
+ * Reference: docs/high-level-review.md "Semantic input"; pinned by tests/review.ts
+ * "unknown input keys are refused".
+ */
 export function reviewInputViolations(input: unknown): Violation[] {
   if (input === undefined) input = {};
   if (!isPlainObject(input)) return validateIntent(input);
-  return validateIntent({ ...semantics(input), intentVersion: "2", repo: "prevalidation-only", base: "0".repeat(40), candidate: "0".repeat(40) });
+  const known: readonly string[] = [...SEMANTIC_FIELDS, ...TOOL_BOUND_FIELDS];
+  const unknown = Object.keys(input).filter((key) => !known.includes(key)).map((key) => ({
+    rule: `intent.schema.${key.slice(0, 80)}`,
+    detail: `is not a review input field, so it would not reach the review. Remove it, or use one of: ${SEMANTIC_FIELDS.join(", ")}.`
+  }));
+  return [...validateIntent({ ...semantics(input), intentVersion: "2", repo: "prevalidation-only", base: "0".repeat(40), candidate: "0".repeat(40) }), ...unknown];
 }
 
 class ReviewStop extends Error {
@@ -129,13 +165,15 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
     result.nextAction = exitCode === 23
       ? result.scope === null
         ? "Supply the missing caller semantics or an explicit reviewable selection, then invoke review again."
-        : "Inspect the actual scope and omissions. If they satisfy the original obligation, repeat the same command with --accept-scope and the displayed token. Otherwise revise the selection and disclose any revised claims honestly."
+        : "Inspect the actual scope and omissions. If they satisfy the original obligation, repeat the same command with the same input, --accept-scope and the displayed token. Otherwise revise the selection or the input, disclose any revised claims honestly, and inspect the new scope."
       : "Inspect the retained stage records and resolve the reported problem. TORTURE grants no retry or continuation authority.";
   };
 
   try {
+    // Before the first suspension, so no caller code runs between the call and the copy.
+    const callerInput = snapshotInput(request.input);
     await safePoint();
-    const needsInput = reviewInputViolations(request.input).map((entry) => ({ field: entry.rule.replace(/^intent\.schema\./, ""), detail: entry.detail }));
+    const needsInput = reviewInputViolations(callerInput).map((entry) => ({ field: entry.rule.replace(/^intent\.schema\./, ""), detail: entry.detail }));
     if (!request.reviewer?.trim()) needsInput.push({ field: "reviewer", detail: "Select the reviewer explicitly; there is no fallback." });
     if (!request.current && !request.base?.trim()) needsInput.push({ field: "base", detail: "Supply a base for the committed candidate or explicitly select current mode." });
     if (request.current && request.candidate !== undefined) throw new ReviewStop(64, "usage", "current and candidate cannot both be selected");
@@ -169,7 +207,7 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
       throw new ReviewStop(24, "artifact-directory-failed", error instanceof Error ? error.message : String(error));
     }
     artifacts.directory = directory;
-    save("input", request.input);
+    save("input", callerInput);
     save("doctor", doctor);
 
     stage = "preparation";
@@ -188,12 +226,21 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
 
     stage = "scope";
     const changedFiles = runGit(String(preparation.repo), ["diff", ...EVIDENCE_DIFF_OPTIONS, "--ignore-submodules=none", "--name-only", "-z", String(preparation.base), String(preparation.candidate)]).toString().split("\0").filter(Boolean).sort();
-    const input = semantics(request.input);
+    const input = semantics(callerInput);
     const omittedEvidence = [...(input.omittedEvidence as string[] | undefined ?? []), ...(preparation.omittedEvidence as string[])];
+    // The token covers the prepared scope and the caller's semantic input:
+    // everything that reaches the intent below. A matching token establishes
+    // only that both are what was shown when it was issued. Whether the caller
+    // inspected and accepts them is the caller's declaration, made by
+    // presenting the token or answering the callback; it is never inferred.
+    // Reference: docs/high-level-review.md "Scope acceptance"; pinned by
+    // tests/review.ts INV-1. The callback is handed a copy of the scope, so
+    // it cannot edit the lists the intent is bound from.
     const identities = {
       source, base: String(preparation.base), originalCandidate: String(preparation.originalCandidate),
       candidateTree: String(preparation.candidateTree), temporaryCommit: preparation.temporaryCommit === true,
-      changedFiles, includedUntracked: [...preparation.includedUntracked as string[]].sort(), omittedEvidence
+      changedFiles, includedUntracked: [...preparation.includedUntracked as string[]].sort(), omittedEvidence,
+      inputSha256: sha256Hex(canonicalize(input))
     };
     const scope: ReviewScope = {
       ...identities, candidate: String(preparation.candidate),
@@ -206,11 +253,14 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
       throw new ReviewStop(23, "no-reviewable-change", "Select a nonempty candidate range.");
     }
     const accepted = request.acceptScope === scope.token ||
-      (request.acceptScope === undefined && deps.acceptScope !== undefined && await scopeAccepted(deps.acceptScope, scope, signal));
+      (request.acceptScope === undefined && deps.acceptScope !== undefined && await scopeAccepted(deps.acceptScope, structuredClone(scope), signal));
     await safePoint();
     if (!accepted) {
-      disposition = request.acceptScope !== undefined || deps.acceptScope !== undefined ? "rejected" : "not-reached";
-      result.needsInput = [{ field: "acceptScope", detail: request.acceptScope === undefined ? "Inspect the actual scope and omissions, then resubmit with this scope token." : "Scope token does not match this preparation. Inspect the new scope and omissions before accepting its token." }];
+      // Rejected only when the caller's own callback declined. A token that
+      // does not match is not a decision about this scope: the gate was not
+      // reached for it.
+      disposition = request.acceptScope === undefined && deps.acceptScope !== undefined ? "rejected" : "not-reached";
+      result.needsInput = [{ field: "acceptScope", detail: request.acceptScope === undefined ? "Inspect the actual scope and omissions, then resubmit with this scope token and unchanged input." : "Scope token does not match this scope and input: the prepared scope or the review input changed since the token was issued. Inspect the new scope and omissions before accepting its token." }];
       throw new ReviewStop(23, request.acceptScope === undefined ? "scope-acceptance-required" : "scope-token-mismatch", "No checks or critic were invoked.");
     }
     disposition = "accepted";
@@ -300,7 +350,11 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
         stages.cleanup = cleanup;
         result.cleanup = cleanup.result;
         save("cleanup", cleanup.result);
-        if (cleanup.exitCode !== 0) throw new ReviewStop(24, "cleanup-refused", "Ownership-guarded cleanup did not complete. Inspect the retained preparation and cleanup records.");
+        // A refusal removed nothing (a guard declined). A failure is an
+        // unexpected error, possibly after removal began. They are different
+        // facts about what is left on disk, so they keep different names.
+        if (cleanup.exitCode === 21) throw new ReviewStop(24, "cleanup-refused", "Ownership-guarded cleanup refused and removed nothing. Inspect the retained preparation and cleanup records.");
+        if (cleanup.exitCode !== 0) throw new ReviewStop(24, "cleanup-failed", "Cleanup failed unexpectedly and the subject may be partly removed. Inspect the retained preparation and cleanup records; running cleanup-subject again can finish an interrupted removal.");
       } catch (error) { fail(error); }
     }
     // Deliver any final queued signal before writing the terminal record and

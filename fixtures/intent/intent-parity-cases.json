@@ -466,6 +466,31 @@
       "name": "both agree at the whitespace boundary: a zero-width-space mission is not ECMAScript whitespace",
       "expectedValid": true,
       "intent": { "intentVersion": "2", "intentSource": "harness", "workerClaims": ["Added retries"], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "\u200b", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": "npm test" }] }
+    },
+    {
+      "name": "an empty knownRisks entry fails both",
+      "expectedValid": false,
+      "intent": { "intentVersion": "2", "intentSource": "harness", "workerClaims": ["Added retries"], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "Add the retry policy.", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": "npm test" }], "knownRisks": [""] }
+    },
+    {
+      "name": "a whitespace-only knownRisks entry beside a real one fails both",
+      "expectedValid": false,
+      "intent": { "intentVersion": "2", "intentSource": "harness", "workerClaims": ["Added retries"], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "Add the retry policy.", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": "npm test" }], "knownRisks": ["Retry storm risk", " \t"] }
+    },
+    {
+      "name": "an empty omittedEvidence entry fails both",
+      "expectedValid": false,
+      "intent": { "intentVersion": "2", "intentSource": "harness", "workerClaims": ["Added retries"], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "Add the retry policy.", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": "npm test" }], "omittedEvidence": [""] }
+    },
+    {
+      "name": "a newline-only omittedEvidence entry fails both",
+      "expectedValid": false,
+      "intent": { "intentVersion": "2", "intentSource": "harness", "workerClaims": ["Added retries"], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "Add the retry policy.", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": "npm test" }], "omittedEvidence": ["\n"] }
+    },
+    {
+      "name": "disclosure entries with content are accepted by both",
+      "expectedValid": true,
+      "intent": { "intentVersion": "2", "intentSource": "harness", "workerClaims": ["Added retries"], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "Add the retry policy.", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": "npm test" }], "knownRisks": [" Retry storm risk "], "omittedEvidence": ["Load test not run"] }
     }
   ]
 }

@@ -133,7 +133,11 @@ function parseFlags(args: string[]): RunFlags | string | null {
         index += 1;
         break;
       case "--max-packet-bytes": {
-        const value = Number.parseInt(args[index + 1] ?? "", 10);
+        // Digits only, as --reviewer-timeout-ms below: parseInt would read
+        // "12abc" as 12 and "2e5" as 2.
+        const raw = args[index + 1] ?? "";
+        if (!/^\d+$/.test(raw)) return null;
+        const value = Number(raw);
         if (!Number.isSafeInteger(value) || value <= 0) return null;
         flags.maxPacketBytes = value;
         index += 1;

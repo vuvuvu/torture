@@ -2,12 +2,16 @@
 
 ## 0.2.0 (planned)
 
-The current repository candidate is **0.2.0-rc.12**. RC12 corrects the
-premature stable version metadata in the release-preparation branch; the
-implementation is unchanged. This section describes the planned 0.2.0 release
-changes. Registry installation requires publication; use the [local package instructions](docs/getting-started.md) to
+The current repository candidate is **0.2.0-rc.13**. RC13 carries the
+contract consistency corrections listed below, which change what callers of
+earlier candidates see. RC12 corrected the premature stable version metadata
+in the release-preparation branch without changing the implementation. This
+section describes the planned 0.2.0 release changes. Registry installation requires publication; use the [local package instructions](docs/getting-started.md) to
 test an unpublished candidate. Current validation and publication status are
 recorded in the [release preparation record](docs/maintainer/0.2.0-release-readiness.md).
+Each public document and the bundled skill references now state the version
+they describe, and the check suite fails when one differs from the package
+version.
 
 ### Changes since 0.1.3
 
@@ -44,6 +48,78 @@ Existing 0.1.3 integrations must adopt intent version `2`, explicit reviewer
 selection, and the documented artifact and lifecycle semantics. See
 [getting started](docs/getting-started.md) for the agent workflow and the
 [CLI contract](docs/calling-torture.md) for programmatic integration.
+
+### Contract consistency corrections
+
+New in rc.13. These change what callers of earlier release candidates see.
+The [RC13 validation record](docs/maintainer/0.2.0-rc.13-validation.md)
+lists what was run.
+
+- `run` reports every stop before the critic as `route: null` with the stop
+  in `problem`. Candidates up to rc.12 reported an unadmitted reviewer, an
+  unavailable prompt or schema, and workspace, range, evidence and packet
+  stops as `route: "BLOCKED"` with the stop in `routeReason` and no receipt.
+  A harness that matched `route: "BLOCKED"` for those stops must match
+  `problem`. Exit code 21 is unchanged. A route now comes only from route
+  derivation after the critic boundary, and `handoff` reports such a stop as
+  `occurred: false` with the stop as `blocker`.
+- The `torture review` scope token covers the review input as well as the
+  prepared scope, and `scope` gains `inputSha256`. Changing the mission,
+  criteria, claims, checks or disclosures after the scope was shown stops
+  with `scope-token-mismatch` before any check. Tokens from earlier
+  candidates are stale. A matching token shows that scope and input are
+  unchanged; accepting them remains the caller's act.
+- `review()` copies the review input when the call starts and hands the
+  scope callback a copy of the scope. A program that changed its input
+  object or the offered scope during the call, for example inside
+  `acceptScope`, could previously have one input accepted and another
+  reviewed. Input that cannot be serialized as JSON, such as a circular
+  reference, is refused as needs-input; any other non-JSON value is
+  reviewed as `JSON.stringify` would serialize it. The CLI reads its input
+  from a file and was not affected.
+- A stale token is recorded as scope `not-reached`, not `rejected`.
+  `rejected` is recorded only when the interactive prompt was declined.
+- `torture review` refuses an input key the intent schema does not define,
+  as needs-input (exit 23), before anything is prepared. Earlier candidates
+  dropped such keys, so a misspelled `knownRisk` lost a disclosure without
+  notice. `torture run` still ignores unknown intent keys.
+- An empty or whitespace-only `knownRisks` or `omittedEvidence` entry is
+  refused at intent admission (`invalid-intent`), in the validator and the
+  intent schema. Earlier candidates admitted it, ran the declared checks,
+  and then failed packet validation. Packet validation and `verify` are
+  unchanged.
+- A live `run` observes the review workspace a third time, after evidence
+  capture and before the critic. A change made while declared checks ran
+  now stops the run as `evidence-time-source-mutation` with no critic call
+  and no receipt. Earlier candidates recorded it in a `BLOCKED` receipt as
+  `critic-time-source-mutation`, which named the critic window for a change
+  a check had made. That reason keeps its name and now covers the critic
+  boundary only; receipts from earlier kernels verify unchanged.
+- The critic prompt states every admission rule the validator applies:
+  an approval needs an empty `unsupportedOrAmbiguousClaims`, a failed or
+  timed-out declared check makes approval inadmissible, `LOOP` needs a
+  finding, and `BLOCKED` or `ESCALATE` must record a reason. It describes
+  `returnTo` as a consistency label that grants no authority, and
+  `CRITIC_ERROR` without presupposing a prior critic. No validator rule
+  changed. The effective prompt identity recorded in new receipts
+  (`effectiveCriticPromptSha256`) differs from rc.12, so earlier critic
+  measurements describe the earlier prompt.
+- The judgment schema bounds `obligationVerdicts[].index` at
+  9007199254740991, the largest safe integer. The validator already refused
+  a larger index; the schema accepted it. No validator rule changed. The
+  schema identity recorded in new receipts
+  (`effectiveJudgmentSchemaSha256`) differs from earlier candidates.
+- `torture review` reports an unexpected cleanup error as `cleanup-failed`.
+  Earlier candidates reported it as `cleanup-refused`, the name for a guard
+  that declined and removed nothing.
+- Each Claude receipt's isolation record lists two more gaps: the canary
+  measurements were made on Claude Code 2.1.284, not the recorded version,
+  and the WebSearch removal is configured but unmeasured.
+- Governance, architecture, trust model and walkthrough no longer say the
+  reviewer runs with the user's configured model: both adapters skip user
+  configuration. Architecture and the CLI contract describe `torture review`.
+- `torture run --max-packet-bytes` accepts digits only; `12abc` and `2e5`
+  are usage errors.
 
 ### Release preparation fixes
 

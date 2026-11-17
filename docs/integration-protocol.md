@@ -1,5 +1,7 @@
 # TORTURE Integration Protocol
 
+This page describes TORTURE 0.2.0-rc.13. Stable 0.2.0 is a future release.
+
 Status: normative baseline. The current implementation does not yet conform
 in every respect; known non-conformance is listed under
 [Conformance](#conformance).
@@ -45,6 +47,11 @@ resolve, not a licence to follow either silently.
 | Kernel | Review mechanics, deterministic admission and route derivation | Choose or substitute the reviewer runtime, repair work, replay itself, merge or deploy |
 | Critic | Judgment over the authorised evidence boundary | Edit the work, orchestrate another review, or alter intent |
 | Validator and verifier | Deterministic structural and receipt verification | Make model-based judgments |
+
+The judgment contract carries a `criticRouting.returnTo` label (`Worker`,
+`Planner`, `Human`, `Landing`). Those words are not actors of this protocol
+and name no stage of it. The validator checks the label for consistency
+with the status only, and it grants no authority to land, merge or continue.
 
 Caller obligation and worker claims are different authority classes. Worker
 claims are required and recorded, but untrusted, and cannot narrow the caller
@@ -165,8 +172,11 @@ a readiness result.
   be persisted and re-read intact) stops the cycle before any critic
   invocation.
 - **Workspace observation.** The prepared subject is observed before
-  evidence capture and again after the critic boundary. An unacceptable or
-  unavailable observation prevents approval.
+  evidence capture, after evidence capture on a live review, and again after
+  the critic boundary. An unacceptable or unavailable observation prevents
+  approval. A change found before the critic stops the cycle with no route;
+  a change found after it is recorded as a route reason. Each names the
+  window in which the change was seen, never an actor.
 
 ## Routes and operational failure
 
@@ -270,7 +280,11 @@ test the caller's obligation against the packet's evidence, rather than
 confirm that the work looks plausible. The bundled critic policy
 ([`prompts/critic.md`](../prompts/critic.md)) states the contract in full;
 each receipt records the identity of the effective policy the reviewer was
-handed (`effectiveCriticPromptSha256`).
+handed (`effectiveCriticPromptSha256`). The policy states every admission
+rule the validator applies to a judgment's content, and a source check keeps
+the two lists in step, so a critic is not refused for a rule it was never
+given. That check shows a sentence is present; it does not show that a
+critic follows it.
 
 Packet content falls into three categories with different authority:
 
@@ -422,7 +436,7 @@ Known non-conformance of the current implementation:
 | --- | --- |
 | Preflight ordering | Narrowed. Before any declared check executes, `run` resolves the packet-budget configuration and, for a live review, the reviewer-timeout configuration; once the review repository is observed, it refuses an artifact base (`--out`, `$TORTURE_HOME/runs` or `~/.torture/runs`) that resolves inside that repository, symlinks resolved where they exist; for a live review it then resolves and admits the reviewer and loads the judgment schema and critic prompt, and the one critic call uses exactly those; evidence capture then resolves required supporting content from the candidate before the first declared check, live and prepare-only alike. Prepare-only resolves no reviewer and reads no reviewer timeout, prompt or schema. Whether the assembled packet fits its budget is still decided after evidence. Remaining: an artifact destination that cannot be written is found only when the packet is written; admission is a point-in-time probe, so a reviewer that becomes unavailable while checks run is found only at invocation; an artifact destination inside the source workspace cannot be detected (see Artifact placement). |
 | Invocation-state reporting | Narrowed. Every structured `run` result reports `reviewerInvocation` (`not-invoked`, `invoked` or `indeterminate`) at the `runtime.invoke` boundary. Remaining: receipts do not carry it, so a receipt alone cannot distinguish an adapter failure before `runtime.invoke` from a throw inside it; no structured result survives a host or process failure. |
-| Operational failure vs route | Narrowed. An unreadable or invalid intent, an invalid budget or timeout configuration, a live review without a reviewer selection, and an unavailable kernel version report `route: null` as operational failures with no receipt, or, through the CLI, a usage error. Remaining: this is a bounded classification, not the final taxonomy; an unadmitted reviewer, an unavailable prompt or schema, and workspace, range and evidence failures still report route `BLOCKED` on a live review, and operational failures share exit code 21 with `BLOCKED`. Prepare-only derives no route, failed attempts included: under `--prepare-only` the same stops report `route: null` with `prepareOnly: true` and their `problem`, and `handoff` hands them off as no review with the stop as its blocker. |
+| Operational failure vs route | Narrowed. Every stop before the critic boundary reports `route: null` as an operational failure with no receipt, or, through the CLI, a usage error: an unreadable or invalid intent, an invalid budget or timeout configuration, a live review without a reviewer selection, an unavailable kernel version, an unadmitted reviewer, an unavailable prompt or schema, and workspace, range, evidence and packet failures, live and prepare-only alike. A route is derived only after the critic boundary and the exit observation, and a receipt is built from it; `handoff` hands a stop off as no review with the stop as its blocker. Remaining: operational failures share exit code 21 with `BLOCKED`, and an unexpected internal failure after route derivation keeps the derived route with no receipt (`internal-error`, exit 1). |
 | Preparation interface | Narrowed. `torture prepare-subject`, backed by importable logic that the bundled skill script now wraps, establishes the prepared subject and reports its identity, kernel version, source and subject paths, Git identities, included material and observable omissions, plus a positive ownership record. Expected preparation failures are structured operational failures (exit 21), never routes. Remaining: `run` does not consume the preparation result, so the kernel still does not know the source workspace (see Intent placement and Artifact placement); see Preparation omissions and Prepared-subject cleanup for what preparation still does not report or dispose of. |
 | Handoff interface | Narrowed. `torture handoff`, backed by importable logic, is a caller-side tool that assembles one handoff from the state the caller supplies: an optional preparation result (an equivalent mechanism is allowed), an explicit caller-declared scope disposition that is never inferred, the run result, and the persisted packet and receipt, which it verifies with zero critic calls. It reports separately, without collapsing them: preparation continuity (subject identity and every reported omission carried into the persisted packet), verification status, run-result continuity, scope disposition and critic invocation state, plus provenance, remaining disposable state and the authority boundary. It relays the persisted receipt's recorded validation, so a refused judgment's handoff names the admission rules that refused it; for a receipt that records a critic judgment, verification confirms that record's validity flag and ordered rule ids against a re-validation of the judgment; for a receipt that records none, it confirms the structural, binding, validity-flag and route checks that apply, not the recorded rule ids; in both, the detail wording is recorded diagnostic text, not re-checked. Persisted packet, receipt and verifier establish the review subject and route; the run result contributes only ephemeral facts, and a disagreeing run result never changes the route. A missing preparation result, or a prepared subject whose own record no longer exists, keeps the lifecycle from being reported as verified. The result is a command result, not a durable artifact. Remaining: the caller still produces and delivers the handoff; continuity covers only omissions preparation reports; a preparation result cannot be cross-checked once its subject is gone; receipts still do not carry invocation state, so it is unavailable without the original run result; a receipt the run could not persist leaves no recorded validation to relay (the run result's own violations are not verified from a persisted receipt). |
 | Prepared-subject cleanup | Narrowed. `torture cleanup-subject`, backed by importable logic, consumes the complete preparation result (from a JSON file), whose ownership record is the disposal identity, and removes the subject only when ownership is positively established: the root is still the canonical path preparation recorded and a directory the current user owns; it does not overlap the source or the default artifact root in either direction; the marker is a regular file the current user owns and matches the result's identity and token; and the root holds nothing preparation did not create. Any failed check refuses and removes nothing; the marker is removed last so an interrupted cleanup can be finished. It needs no handoff or verified review, invokes no critic, derives no route and grants no authority. Remaining: a failure before the marker is written can leave an unmarked directory, which is never treated as owned and stays the operator's to remove; the checks are not atomic, so a same-user process that swaps paths during cleanup is outside what they protect against; a run directory written inside the subject root makes cleanup refuse rather than move it (see Artifact placement). |

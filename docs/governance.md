@@ -1,5 +1,7 @@
 # Governance
 
+This page describes TORTURE 0.2.0-rc.13. Stable 0.2.0 is a future release.
+
 TORTURE makes a small set of product guarantees. This document states each
 guarantee, what enforces it in this repository, and where its boundary lies.
 The referenced source files, schemas, fixtures, and documents are part of this
@@ -84,7 +86,13 @@ Enforced by:
 - `src/run.ts` invokes one critic from a scratch directory, then validates and
   derives the route;
 - `src/core/validate-judgment.ts` rejects contradictory route content;
-- `schemas/judgment.schema.json` defines the critic output contract;
+- `schemas/judgment.schema.json` defines the critic output contract. The
+  bundled reviewer CLIs enforce it on the critic's output; the kernel
+  validator checks the fields its admission rules read and does not refuse
+  an unknown key (a recorded gap, pinned by the judgment-schema parity
+  check, deferred to the next packet version so earlier receipts keep
+  verifying). The schema bounds a verdict `index` at the largest safe
+  integer, the range the validator already required;
 - `prompts/critic.md` forbids edits and requires packet-hash binding; and
 - `fixtures/check-plan.json` covers fail-closed judgment rules, reviewer
   invocation, and source invariants.
@@ -94,9 +102,11 @@ cannot prove that the critic reasoned correctly.
 
 ### GOV-04: model-agnostic, honestly bounded reviewer isolation
 
-Reviewer CLIs sit behind `ReviewerRuntimePort`. Adapters use the installed
-runtime's existing configured default and must not pass a model identifier or
-reasoning override. A runtime that explicitly reports it is logged out is not
+Reviewer CLIs sit behind `ReviewerRuntimePort`. Adapters must not pass a
+model identifier or reasoning override, and they skip the reviewer CLI's user
+configuration files (Claude `--restricted`, Codex `--ignore-user-config`), so
+the model is the installed CLI's own default for the signed-in account, not a
+model or effort the user configured. A runtime that explicitly reports it is logged out is not
 admitted; unknown auth status can still be admitted. Adapters request fresh,
 non-editing, structured execution and
 record the boundary they actually used. `strongIsolationEquivalent: false`
@@ -134,8 +144,13 @@ filesystem, or network isolation.
 
 Approval requires an admitted reviewer, successful process completion, a
 usable and valid packet-bound judgment, acceptable workspace observations, no
-material findings, no unsupported or ambiguous claims, passing checked
-evidence, and a return to `Landing`. Missing, invalid, contradictory, failed,
+material findings, no unsupported or ambiguous claims, no checked-evidence
+entry or obligation verdict other than `PASS`, no failed or timed-out
+declared check, and a judgment whose `criticRouting.returnTo` is `Landing`.
+That last field is checked for consistency only; a route grants no landing
+authority. The critic's `evidenceChecked` list may be empty: each criterion
+and claim needs a `PASS` verdict citing evidence, but no minimum number of
+`evidenceChecked` entries is enforced. Missing, invalid, contradictory, failed,
 or unobservable required state cannot become approval.
 
 Enforced by:
@@ -153,11 +168,22 @@ completion.
 ### GOV-06: caller-prepared workspace, bounded Git observation
 
 The caller supplies a Git-backed review workspace that is clean and checked
-out at the declared candidate. TORTURE observes it before evidence collection
-and after the critic boundary. It never cleans, checks out, repairs, commits,
-or deletes the workspace. Packets and receipts stay outside the reviewed
-repository. The observation covers Git-visible cleanliness and candidate
-identity at two points only.
+out at the declared candidate. TORTURE observes it before evidence collection,
+again after evidence capture on a live review, and after the critic boundary.
+A change found at the second observation happened while declared checks ran
+or the packet was persisted: the run stops before the critic as the
+operational failure `evidence-time-source-mutation`, with no route and no
+receipt. A change found at the third is recorded as the route reason
+`critic-time-source-mutation`. Both names bound a time window and attribute
+no actor. It never cleans, checks out, repairs, commits, or deletes the
+workspace. Packets and receipts stay outside the reviewed repository. The
+observation covers Git-visible cleanliness and candidate identity at those
+points only.
+
+Receipts written by kernels up to 0.2.0-rc.12 used two observations, so a
+`critic-time-source-mutation` they record covers the wider window from entry
+to exit, declared checks included. They verify unchanged; `kernelVersion` in
+the receipt tells the two apart.
 
 Normal skill use prepares that review workspace as a temporary repository.
 The user's source workspace may be dirty; the skill may commit its reproduced
@@ -170,7 +196,7 @@ lifecycle into kernel responsibilities.
 Enforced by:
 
 - `src/run.ts` checks the range, entry state, artifact location, and persisted
-  packet, and performs the exit observation; and
+  packet, and performs the pre-critic and exit observations; and
 - `docs/trust-model.md` states the exact observation limit.
 
 Boundary: the checks are not continuous monitoring and do not cover ignored
@@ -221,10 +247,12 @@ recorded while keeping rule disagreement visible.
 For a recorded judgment, verification binds the validity flag and the ordered
 rule ids of the recorded violations. Violation `detail` text is diagnostic
 wording and is not compared, so rewording a message never makes an older
-receipt look altered. Judgment rules are gated by artifact version: a new or
+receipt look altered. The rule for changing judgment rules is that a new or
 stricter rule applies only to packets or receipts of a version created after
-it, as the obligation-coverage rules apply only to packet 1.1. Current rules
-therefore re-derive older receipts as their own kernel did.
+it. One rule is gated that way in code today: obligation coverage applies
+only to packet 1.1. For the rest this is a convention, guarded by the frozen
+receipt sample and not by a gate on each rule, so it holds for the kernels
+that sample covers and is not proven for every earlier receipt.
 
 Enforced by:
 
