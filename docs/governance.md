@@ -91,7 +91,8 @@ Enforced by:
   validator checks the fields its admission rules read and does not refuse
   an unknown key (a recorded gap, pinned by the judgment-schema parity
   check, deferred to the next packet version so earlier receipts keep
-  verifying);
+  verifying). The schema bounds a verdict `index` at the largest safe
+  integer, the range the validator already required;
 - `prompts/critic.md` forbids edits and requires packet-hash binding; and
 - `fixtures/check-plan.json` covers fail-closed judgment rules, reviewer
   invocation, and source invariants.

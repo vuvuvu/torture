@@ -241,6 +241,54 @@ try {
     const declined = await run({ input: full }, { acceptScope: () => false });
     assert.equal(declined.exitCode, 23); assert.equal(disposition(declined), "rejected"); removed(declined);
   });
+  // INV-1, caller mutation. review() copies the input before it first
+  // suspends, so the token, the bound intent and the packet all describe the
+  // input as it was at the call. Without the copy, a caller that edits its own
+  // object during the doctor step or inside the scope callback would have one
+  // input hashed and accepted and another reviewed. The scope handed to the
+  // callback is a copy for the same reason.
+  await test("INV-1: input or scope changed by the caller during the review does not reach the intent", async () => {
+    const pristine = { ...structuredClone(input), knownRisks: ["A fixture risk."] };
+    const reference = await run({ input: structuredClone(pristine) });
+    assert.equal(reference.result.problem, "scope-acceptance-required"); removed(reference);
+
+    const live: Record<string, any> = structuredClone(pristine);
+    let shown: ReviewScope | undefined;
+    const outcome = await run({ input: live }, {
+      doctor: (args) => { live.mission = "A mission substituted during readiness."; return ready(args); },
+      acceptScope: async (offered) => {
+        shown = structuredClone(offered);
+        live.workerClaims.push("Claim B, added while the scope was being accepted");
+        live.acceptanceCriteria[0] = "A criterion rewritten while the scope was being accepted";
+        live.checks[0].command = "false";
+        live.knownRisks.length = 0;
+        offered.omittedEvidence.push("An omission added by the callback");
+        offered.changedFiles.length = 0;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return true;
+      }
+    });
+    assert.equal(outcome.exitCode, 0, JSON.stringify(outcome.result)); assert.equal(outcome.result.route, "APPROVED");
+    assert.notDeepEqual(live, pristine, "the caller's own object did change");
+    assert.equal(shown?.token, scope(reference).token, "the token shown is the token of the input at the call");
+    assert.equal(scope(outcome).inputSha256, scope(reference).inputSha256);
+    assert.deepEqual(scope(outcome).changedFiles, ["a.txt"]); assert.deepEqual(scope(outcome).omittedEvidence, scope(reference).omittedEvidence);
+    assert.deepEqual(json(artifacts(outcome).input), pristine, "the persisted input is the input at the call");
+    const bound = json(artifacts(outcome).intent);
+    const packet = json(artifacts(outcome).packet);
+    for (const field of ["mission", "acceptanceCriteria", "workerClaims", "knownRisks"] as const) {
+      assert.deepEqual(bound[field], pristine[field], `INV-1 ${field}: the bound intent is the accepted input`);
+      assert.deepEqual(packet[field], pristine[field], `INV-1 ${field}: so is the verified packet`);
+    }
+    assert.deepEqual(bound.checks, pristine.checks); assert.deepEqual(packet.checkEvidence.map((entry: { command: string }) => entry.command), pristine.checks.map((entry) => entry.command));
+    assert.deepEqual(bound.omittedEvidence, scope(reference).omittedEvidence, "INV-1: the callback cannot add to the bound omissions");
+    removed(outcome);
+
+    // Input that is not JSON data is refused before anything is prepared.
+    const cyclic: Record<string, unknown> = { ...structuredClone(pristine) }; cyclic.knownRisks = [cyclic];
+    const refused = await run({ input: cyclic }, { doctor: () => { throw new Error("doctor must not run"); }, prepare: () => { throw new Error("prepare must not run"); } });
+    assert.equal(refused.exitCode, 23); assert.equal(refused.result.problem, "missing-or-invalid-input"); assert.equal(refused.result.failedStage, "input");
+  });
   // D8: an input key the intent schema does not define is refused, never
   // dropped. The key set is read from the published schema, not from
   // review.ts, so a schema field the implementation forgot would be refused

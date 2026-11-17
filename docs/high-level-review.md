@@ -164,6 +164,15 @@ you inspect the new scope. Comparing `inputSha256` between the two results
 tells you whether the input was what changed. The exact candidate
 commit appears in the result and receipt either way.
 
+A program that calls `review()` directly gets the same guarantee within one
+call. The input is copied when the call starts, and the token, the bound
+intent and the packet all come from that copy. Changing your own input
+object afterwards, including inside the `acceptScope` callback, changes
+nothing about the review in progress. The callback receives a copy of the
+scope for the same reason. Input that is not JSON data (a circular
+reference, for example) is refused as needs-input before anything is
+prepared.
+
 The token detects change. It is not an identity, a signature or a grant of
 authority. A matching token shows that the scope and input are the ones
 shown when it was issued. It does not show that anyone inspected them:

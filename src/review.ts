@@ -24,6 +24,23 @@ function semantics(input: unknown): Record<string, unknown> {
   return isPlainObject(input) ? Object.fromEntries(SEMANTIC_FIELDS.filter((key) => input[key] !== undefined).map((key) => [key, input[key]])) : {};
 }
 
+/**
+ * An independent copy of the caller's review input, taken once on entry.
+ * Validation, the scope token and the bound intent all read this copy, so a
+ * caller that changes its own object while review() is suspended (a doctor
+ * step, the scope callback) cannot have one input accepted and another
+ * reviewed. The copy is a JSON round trip because the input is JSON data: it
+ * is what the canonical hash and the persisted records would serialize.
+ * Reference: docs/high-level-review.md "Scope acceptance"; pinned by
+ * tests/review.ts INV-1 "caller mutation".
+ */
+function snapshotInput(input: unknown): unknown {
+  let text: string | undefined;
+  try { text = JSON.stringify(input); }
+  catch (error) { throw new ReviewStop(23, "missing-or-invalid-input", `The review input is not JSON data: ${error instanceof Error ? error.message : String(error)}`); }
+  return text === undefined ? undefined : JSON.parse(text);
+}
+
 // Bound by the tool from the prepared subject. A value the caller supplies
 // for one of these never overrides it (docs/high-level-review.md).
 const TOOL_BOUND_FIELDS = ["intentVersion", "repo", "base", "candidate"];
@@ -151,8 +168,10 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
   };
 
   try {
+    // Before the first suspension, so no caller code runs between the call and the copy.
+    const callerInput = snapshotInput(request.input);
     await safePoint();
-    const needsInput = reviewInputViolations(request.input).map((entry) => ({ field: entry.rule.replace(/^intent\.schema\./, ""), detail: entry.detail }));
+    const needsInput = reviewInputViolations(callerInput).map((entry) => ({ field: entry.rule.replace(/^intent\.schema\./, ""), detail: entry.detail }));
     if (!request.reviewer?.trim()) needsInput.push({ field: "reviewer", detail: "Select the reviewer explicitly; there is no fallback." });
     if (!request.current && !request.base?.trim()) needsInput.push({ field: "base", detail: "Supply a base for the committed candidate or explicitly select current mode." });
     if (request.current && request.candidate !== undefined) throw new ReviewStop(64, "usage", "current and candidate cannot both be selected");
@@ -186,7 +205,7 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
       throw new ReviewStop(24, "artifact-directory-failed", error instanceof Error ? error.message : String(error));
     }
     artifacts.directory = directory;
-    save("input", request.input);
+    save("input", callerInput);
     save("doctor", doctor);
 
     stage = "preparation";
@@ -205,7 +224,7 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
 
     stage = "scope";
     const changedFiles = runGit(String(preparation.repo), ["diff", ...EVIDENCE_DIFF_OPTIONS, "--ignore-submodules=none", "--name-only", "-z", String(preparation.base), String(preparation.candidate)]).toString().split("\0").filter(Boolean).sort();
-    const input = semantics(request.input);
+    const input = semantics(callerInput);
     const omittedEvidence = [...(input.omittedEvidence as string[] | undefined ?? []), ...(preparation.omittedEvidence as string[])];
     // The token covers the prepared scope and the caller's semantic input:
     // everything that reaches the intent below. A matching token establishes
@@ -213,7 +232,8 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
     // inspected and accepts them is the caller's declaration, made by
     // presenting the token or answering the callback; it is never inferred.
     // Reference: docs/high-level-review.md "Scope acceptance"; pinned by
-    // tests/review.ts INV-1.
+    // tests/review.ts INV-1. The callback is handed a copy of the scope, so
+    // it cannot edit the lists the intent is bound from.
     const identities = {
       source, base: String(preparation.base), originalCandidate: String(preparation.originalCandidate),
       candidateTree: String(preparation.candidateTree), temporaryCommit: preparation.temporaryCommit === true,
@@ -231,7 +251,7 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
       throw new ReviewStop(23, "no-reviewable-change", "Select a nonempty candidate range.");
     }
     const accepted = request.acceptScope === scope.token ||
-      (request.acceptScope === undefined && deps.acceptScope !== undefined && await scopeAccepted(deps.acceptScope, scope, signal));
+      (request.acceptScope === undefined && deps.acceptScope !== undefined && await scopeAccepted(deps.acceptScope, structuredClone(scope), signal));
     await safePoint();
     if (!accepted) {
       // Rejected only when the caller's own callback declined. A token that

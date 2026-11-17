@@ -135,9 +135,10 @@ const SUPPORTED_SCHEMA_KEYWORDS = new Set([
   "type", "const", "enum", "pattern", "minLength", "minItems", "items", "required", "properties", "if", "then"
 ]);
 
-// The judgment schema additionally closes its objects and bounds an index.
-// Kept apart so the intent schema cannot start using either unnoticed.
-const JUDGMENT_SCHEMA_KEYWORDS = new Set([...SUPPORTED_SCHEMA_KEYWORDS, "additionalProperties", "minimum"]);
+// The judgment schema additionally closes its objects and bounds an index
+// on both sides. Kept apart so the intent schema cannot start using any of
+// these unnoticed.
+const JUDGMENT_SCHEMA_KEYWORDS = new Set([...SUPPORTED_SCHEMA_KEYWORDS, "additionalProperties", "minimum", "maximum"]);
 
 function assertOnlySupportedSchemaKeywords(schema: any, at: string, supported: Set<string> = SUPPORTED_SCHEMA_KEYWORDS): void {
   assert.ok(schema !== null && typeof schema === "object" && !Array.isArray(schema), `${at}: schema node must be a non-null object`);
@@ -183,6 +184,7 @@ function schemaValidate(schema: any, value: unknown): boolean {
     if (value === null) return true;
   }
   if (typeof value === "number" && schema.minimum !== undefined && value < schema.minimum) return false;
+  if (typeof value === "number" && schema.maximum !== undefined && value > schema.maximum) return false;
   if (typeof value === "string") {
     if (schema.minLength !== undefined && value.length < schema.minLength) return false;
     if (schema.pattern !== undefined && new RegExp(schema.pattern).test(value) === false) return false;
@@ -358,6 +360,7 @@ function runJudgmentSchemaParityFixture(fixture: any): void {
       if (sub.enum !== undefined || sub.const !== undefined) variants.push(["outside the allowed values", (target) => { target[key] = "NOT_A_DECLARED_VALUE"; }]);
       if (sub.minLength !== undefined) variants.push(["empty string", (target) => { target[key] = ""; }]);
       if (sub.minimum !== undefined) variants.push(["below minimum", (target) => { target[key] = sub.minimum - 1; }], ["fractional", (target) => { target[key] = 0.5; }]);
+      if (sub.maximum !== undefined) variants.push(["above maximum", (target) => { target[key] = sub.maximum + 1; }]);
       for (const [label, change] of variants) {
         const judgment = mutate(where, change);
         defects += 1;
@@ -371,6 +374,24 @@ function runJudgmentSchemaParityFixture(fixture: any): void {
     if (kernelShapeValid(extra)) gap.push(at);
   }
   assert.ok(defects >= 80, `INV-5: expected the schema walk to generate the defect set, got ${defects}`);
+
+  // The integer range. The kernel requires a safe integer, and JSON Schema's
+  // "integer" alone admits any integral number, so the schema states the same
+  // upper bound. Both sides are tested at the bound and one past it; an index
+  // no obligation has is a coverage violation, which is not a shape rule.
+  const indexSchema = schema.properties.obligationVerdicts.items.properties.index;
+  assert.equal(indexSchema.minimum, 0, "INV-5: the verdict index starts at zero");
+  assert.equal(indexSchema.maximum, Number.MAX_SAFE_INTEGER, "INV-5: the verdict index is bounded at the largest safe integer");
+  const withIndex = (index: number) => mutate(["obligationVerdicts", 0], (target) => { target.index = index; });
+  for (const index of [0, Number.MAX_SAFE_INTEGER]) {
+    assert.equal(schemaValidate(schema, withIndex(index)), true, `INV-5 index ${index}: the schema accepts it`);
+    assert.equal(kernelShapeValid(withIndex(index)), true, `INV-5 index ${index}: the kernel's shape rules accept it`);
+  }
+  for (const index of [Number.MAX_SAFE_INTEGER + 1, 2 ** 60, Number.MAX_VALUE, -1]) {
+    assert.equal(Number.isInteger(index), true, `INV-5 index ${index}: an integer to JSON Schema`);
+    assert.equal(schemaValidate(schema, withIndex(index)), false, `INV-5 index ${index}: the schema refuses it`);
+    assert.equal(kernelShapeValid(withIndex(index)), false, `INV-5 index ${index}: the kernel refuses it`);
+  }
   assert.deepEqual(gap, nodes.map((entry) => entry.at), "INV-5: the kernel admits an unknown key at every object level; this is the recorded gap (C-07). If it closed, version the rule and update this list");
 
   // One direction over every judgment the repository holds: a judgment the

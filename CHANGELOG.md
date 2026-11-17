@@ -69,6 +69,12 @@ lists what was run.
   with `scope-token-mismatch` before any check. Tokens from earlier
   candidates are stale. A matching token shows that scope and input are
   unchanged; accepting them remains the caller's act.
+- `review()` copies the review input when the call starts and hands the
+  scope callback a copy of the scope. A program that changed its input
+  object or the offered scope during the call, for example inside
+  `acceptScope`, could previously have one input accepted and another
+  reviewed. Input that is not JSON data is refused as needs-input. The
+  CLI reads its input from a file and was not affected.
 - A stale token is recorded as scope `not-reached`, not `rejected`.
   `rejected` is recorded only when the interactive prompt was declined.
 - `torture review` refuses an input key the intent schema does not define,
@@ -96,6 +102,11 @@ lists what was run.
   changed. The effective prompt identity recorded in new receipts
   (`effectiveCriticPromptSha256`) differs from rc.12, so earlier critic
   measurements describe the earlier prompt.
+- The judgment schema bounds `obligationVerdicts[].index` at
+  9007199254740991, the largest safe integer. The validator already refused
+  a larger index; the schema accepted it. No validator rule changed. The
+  schema identity recorded in new receipts
+  (`effectiveJudgmentSchemaSha256`) differs from earlier candidates.
 - `torture review` reports an unexpected cleanup error as `cleanup-failed`.
   Earlier candidates reported it as `cleanup-refused`, the name for a guard
   that declined and removed nothing.
