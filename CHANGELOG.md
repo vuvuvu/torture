@@ -73,8 +73,10 @@ lists what was run.
   scope callback a copy of the scope. A program that changed its input
   object or the offered scope during the call, for example inside
   `acceptScope`, could previously have one input accepted and another
-  reviewed. Input that is not JSON data is refused as needs-input. The
-  CLI reads its input from a file and was not affected.
+  reviewed. Input that cannot be serialized as JSON, such as a circular
+  reference, is refused as needs-input; any other non-JSON value is
+  reviewed as `JSON.stringify` would serialize it. The CLI reads its input
+  from a file and was not affected.
 - A stale token is recorded as scope `not-reached`, not `rejected`.
   `rejected` is recorded only when the interactive prompt was declined.
 - `torture review` refuses an input key the intent schema does not define,

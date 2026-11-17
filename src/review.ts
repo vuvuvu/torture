@@ -31,6 +31,8 @@ function semantics(input: unknown): Record<string, unknown> {
  * step, the scope callback) cannot have one input accepted and another
  * reviewed. The copy is a JSON round trip because the input is JSON data: it
  * is what the canonical hash and the persisted records would serialize.
+ * Only a value that cannot be serialized is refused; other non-JSON values
+ * are normalized by the round trip.
  * Reference: docs/high-level-review.md "Scope acceptance"; pinned by
  * tests/review.ts INV-1 "caller mutation".
  */
