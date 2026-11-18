@@ -1,0 +1,81 @@
+{
+  "_source": "Judgment recorded by the live Claude critic in the rc.13 naive journey (receipt 81553583c0a208fd, packet ee55f00d...). packetSha256 is rebound to the test packet at run time; every other field is verbatim.",
+  "judgment": {
+    "packageType": "torture-judgment",
+    "version": "1.0",
+    "status": "LOOP",
+    "findings": [
+      {
+        "severity": "minor",
+        "faultDomain": "IMPLEMENTATION_DEFECT",
+        "confidence": "MEDIUM",
+        "issue": "Decimal handling multiplies Number(match[1]) by the unit factor directly, so values not exactly representable in binary give floating-point error instead of the matching millisecond count (e.g. \"1.1s\" evaluates as 1.1*1000 = 1100.0000000000002). The tests only use 1.5 and 0.5, which are exactly representable, so they cannot reveal this.",
+        "evidence": "duration.js: `return Number(match[1]) * UNITS[match[2]];` with regex now accepting `\\d+(?:\\.\\d+)?`. Tests added: \"1.5s\"->1500 and \"0.5h\"->1800000 only. Criterion 1 requires decimals to return the matching number of milliseconds.",
+        "requiredAction": "Make decimal results exact (e.g. round the product, or compute with decimal-safe arithmetic), and add a test with a non-dyadic decimal such as 1.1s or 0.1m. Or narrow the stated claim and criterion to explicitly accept float imprecision.",
+        "requiredEvidence": "A test asserting parseDuration(\"1.1s\") === 1100 (or equivalent) passing under npm test.",
+        "suggestedResolution": "Round the result, for example Math.round(value * 1e6) / 1e6, or decide whether fractional ms should be rounded to an integer, which also settles the declared 1.5ms risk."
+      }
+    ],
+    "evidenceChecked": [
+      {
+        "label": "npm test at candidate commit",
+        "result": "PASS",
+        "notes": "exit 0, 3 of 3 tests pass; they exercise only exactly-representable decimals."
+      },
+      {
+        "label": "diff review of duration.js regex and unit table",
+        "result": "PASS",
+        "notes": "h unit added correctly; integer behaviour and invalid-input throwing are preserved."
+      }
+    ],
+    "unsupportedOrAmbiguousClaims": [],
+    "obligationVerdicts": [
+      {
+        "obligation": "criterion",
+        "index": 0,
+        "result": "PASS",
+        "evidence": "h: 3_600_000 in UNITS and in the regex; the 2h test expects 7,200,000 and passes."
+      },
+      {
+        "obligation": "criterion",
+        "index": 1,
+        "result": "FAIL",
+        "evidence": "1.5s works, but the direct float multiplication gives 1100.0000000000002 for 1.1s, which is not the matching millisecond count. The tests do not cover such a value."
+      },
+      {
+        "obligation": "criterion",
+        "index": 2,
+        "result": "PASS",
+        "evidence": "Integer inputs go through the same multiplication and give the same results. Non-matching inputs still throw. The existing tests pass."
+      },
+      {
+        "obligation": "criterion",
+        "index": 3,
+        "result": "PASS",
+        "evidence": "The diff adds tests for 2h, 1.5s, 0.5h and the invalid 1.s."
+      },
+      {
+        "obligation": "claim",
+        "index": 0,
+        "result": "PASS",
+        "evidence": "The diff shows h added to UNITS and to the regex."
+      },
+      {
+        "obligation": "claim",
+        "index": 1,
+        "result": "PASS",
+        "evidence": "The regex `^(\\d+(?:\\.\\d+)?)` requires digits before and after the dot, so 1.s and .5s are rejected. Only 1.s is tested, but .5s follows from the regex."
+      },
+      {
+        "obligation": "claim",
+        "index": 2,
+        "result": "PASS",
+        "evidence": "The diff contains the stated tests, and the checkEvidence npm test run shows exit 0 with 3 of 3 passing."
+      }
+    ],
+    "criticRouting": {
+      "returnTo": "Worker",
+      "reason": "Worker can fix decimal precision and add a covering test."
+    }
+  }
+}

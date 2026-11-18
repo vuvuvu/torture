@@ -71,12 +71,17 @@ export interface HandoffArgs {
 }
 
 // A fresh, deeply frozen boundary for every result, so no caller can
-// weaken it for itself or for a later handoff.
+// weaken it for itself or for a later handoff. The statement also says what
+// verification does not establish about the critic's content, because a
+// verified receipt otherwise lends its credibility to whatever finding it
+// carries (rc.13 journey R1: a false example was repeated as fact).
+// Reference: skills/torture/references/results-and-follow-up.md "Findings
+// are the critic's claims"; tests/evidence-integrity.ts part D.
 export function authorityBoundary(): Readonly<{ granted: readonly string[]; notGranted: readonly string[]; statement: string }> {
   return Object.freeze({
     granted: Object.freeze([] as string[]),
     notGranted: Object.freeze(["repair", "replay", "re-review", "commit-source-changes", "merge", "deploy", "continue-workflow"]),
-    statement: "TORTURE grants no authority to repair, replay or re-review, commit source changes, merge, deploy, or continue the surrounding workflow. A verified lifecycle means the supplied lifecycle state and the persisted artifacts are consistent under TORTURE's rules; it is not semantic correctness."
+    statement: "TORTURE grants no authority to repair, replay or re-review, commit source changes, merge, deploy, or continue the surrounding workflow. A verified lifecycle means the supplied lifecycle state and the persisted artifacts are consistent under TORTURE's rules; it is not semantic correctness. A verified receipt records what the critic claimed; it does not show that a finding, its examples or its suggested tests are correct."
   });
 }
 

@@ -384,7 +384,12 @@ function reasonsOf(value: unknown): string[] {
 function findingLines(findings: unknown): string[] {
   if (!Array.isArray(findings)) return [];
   if (findings.length === 0) return ["Findings: none recorded"];
-  const lines = ["Findings:"];
+  // The heading says what the findings are, because the lines around them
+  // say "verified" and a reader can carry that word over to the findings'
+  // content, which verification never checks.
+  // Reference: skills/torture/references/results-and-follow-up.md "Findings
+  // are the critic's claims"; tests/evidence-integrity.ts part D.
+  const lines = ["Findings (the critic's claims; verification shows the receipt records them consistently, not that they are true):"];
   findings.forEach((finding, index) => {
     if (!isRecord(finding)) {
       lines.push(`  ${index + 1}. ${JSON.stringify(finding)}`);
