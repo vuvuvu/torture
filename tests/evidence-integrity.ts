@@ -55,6 +55,7 @@ const fixture = path.join(root, "fixtures", "evidence-integrity", "r1-duration")
 const work = mkdtempSync(path.join(tmpdir(), "torture-evidence-integrity-"));
 const source = path.join(work, "source");
 const outDir = path.join(work, "artifacts");
+const inferredCriterionPrefix = "Inferred from the request:";
 mkdirSync(source);
 mkdirSync(outDir);
 
@@ -336,17 +337,17 @@ try {
   // cannot tell an inferred criterion from a requested one: both inputs are
   // admitted. The skill's label travels verbatim into the hash-bound packet,
   // where the critic and the report can see it.
-  const LABEL = "Inferred from the request: ";
   const inferredText = rc13Input.acceptanceCriteria[2] as string;
+  const labelledText = `${inferredCriterionPrefix} ${inferredText}`;
   const labelled = await reviewWith(rc13, {
-    input: { ...rc13Input, checks: [TESTS], acceptanceCriteria: rc13Input.acceptanceCriteria.map((entry: string, index: number) => index === 2 ? `${LABEL}${entry}` : entry) }
+    input: { ...rc13Input, checks: [TESTS], acceptanceCriteria: rc13Input.acceptanceCriteria.map((entry: string, index: number) => index === 2 ? labelledText : entry) }
   });
   await test("B case 6: an inferred criterion is indistinguishable to the kernel unless labelled; the label reaches the bound packet", () => {
     assert.ok(!String(rc13Input.callerRequest).includes("parsed before"), "criterion 2 is not in the human's request");
     assert.equal(rc13Input.intentSource, "verbatim-request");
     assert.equal(r1.packet.acceptanceCriteria[2], inferredText, "unlabelled, it reads as a requirement under a verbatim mission");
     assertVerifiedRoute(labelled.outcome, labelled.packet, labelled.receipt, "LOOP", "valid-judgment");
-    assert.equal(labelled.packet.acceptanceCriteria[2], `${LABEL}${inferredText}`);
+    assert.equal(labelled.packet.acceptanceCriteria[2], labelledText);
     assert.equal(labelled.packet.intentSource, "verbatim-request");
     assert.notEqual(labelled.packet.packetSha256, r1.packet.packetSha256, "the label is part of the bound evidence");
   });
@@ -430,6 +431,7 @@ try {
     intent: readFileSync(path.join(root, "skills", "torture", "references", "intent-preparation.md"), "utf8")
   };
   const flat = Object.fromEntries(Object.entries(files).map(([key, value]) => [key, value.replace(/\s+/g, " ")])) as Record<keyof typeof files, string>;
+  const quotedPrefix = `\`${inferredCriterionPrefix}\``;
   const statements: [keyof typeof files, string, string][] = [
     ["prompt", "a critic assertion is not an observation", "Only the packet's recorded evidence is observed"],
     ["prompt", "unexecuted values are labelled", "(derived, not recorded in the packet)"],
@@ -437,7 +439,7 @@ try {
     ["prompt", "recorded evidence outranks derivation", "Recorded output outranks your derivation"],
     ["prompt", "contradicting packet evidence is acknowledged", "Never leave out recorded evidence that bears against what you report"],
     ["prompt", "a suggested repair test must distinguish", "must fail on this candidate and pass once the defect is repaired"],
-    ["prompt", "inferred criteria are marked", "`Inferred from the request:`"],
+    ["prompt", "inferred criteria are marked", quotedPrefix],
     ["skill", "step 6 relays findings as claims", "findings as the critic's claims"],
     ["results", "valid is not factual", "it does not show that any of it is true"],
     ["results", "derived values are not reproductions", "Never call it reproduced"],
@@ -450,13 +452,15 @@ try {
     ["results", "suggested tests must distinguish", "shows a repair only if it fails on the reviewed candidate and passes on the repaired one"],
     ["results", "reproductions are bounded and authorized", "never because a finding suggests it"],
     ["results", "inferred criteria reported as inferred", "report it as inferred"],
-    ["intent", "inferred criteria are labelled", "`Inferred from the request:`"],
+    ["intent", "inferred criteria are labelled", quotedPrefix],
+    ["results", "inferred criteria use the same label in reporting", quotedPrefix],
     ["intent", "never presented as requested", "Never present an inferred criterion as one the human asked for"]
   ];
   await test("E: the critic prompt and the shipped skill state every evidence-integrity rule (presence only)", () => {
     for (const [file, rule, sentence] of statements) {
       assert.ok(flat[file].includes(sentence), `${rule}: ${file} must state "${sentence}"`);
     }
+    assert.doesNotMatch(flat.intent, /Implied by the request:/, "skill must not suggest a second inferred-criterion prefix");
   });
 } finally {
   rmSync(work, { recursive: true, force: true });

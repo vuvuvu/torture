@@ -3,8 +3,9 @@
 ## 0.2.0 (planned)
 
 The current repository candidate is **0.2.0-rc.14**. RC14 combines
-first-use corrections and evidence integrity changes. RC13 carried the contract consistency
-corrections, which change what callers of earlier candidates see. RC12 corrected the premature stable version metadata
+first-use corrections, evidence integrity changes and guarded Finder metadata
+cleanup. RC13 carried contract consistency corrections, which change what
+callers of earlier candidates see. RC12 corrected the premature stable version metadata
 in the release-preparation branch without changing the implementation. This
 section describes the planned 0.2.0 release changes. Registry installation requires publication; use the [local package instructions](docs/getting-started.md) to
 test an unpublished candidate. Current validation and publication status are
@@ -178,6 +179,23 @@ lists what was run.
   configuration. Architecture and the CLI contract describe `torture review`.
 - `torture run --max-packet-bytes` accepts digits only; `12abc` and `2e5`
   are usage errors.
+
+### macOS Finder metadata in prepared subjects
+
+New in rc.14.
+
+- `cleanup-subject` removes a `.DS_Store` in the subject root instead of
+  refusing with `unexpected-subject-content`, after every ownership check
+  has passed, and only when it is a regular file the current user owns that
+  starts with Finder's header. A symlink, directory, FIFO, another user's
+  file or other content under that name is still refused, as is anything
+  else preparation did not create.
+- `prepare-subject` adds `.DS_Store` to the review repository's own
+  `.git/info/exclude`, so untracked Finder metadata no longer makes the
+  subject unclean for preparation or `run`. The rule is not in the
+  candidate tree or packet and changes no user configuration. A `.DS_Store`
+  the candidate tracks is still reviewed; an untracked one written while the
+  critic runs is no longer observed as a critic-time change.
 
 ### Release preparation fixes
 

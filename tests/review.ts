@@ -624,6 +624,25 @@ try {
     const handoffThrow = await accepted({}, { handoff: () => { throw new Error("fixture handoff throw"); } });
     assert.equal(handoffThrow.exitCode, 1); assert.equal(handoffThrow.result.route, null); removed(handoffThrow);
   });
+  await test("Finder metadata does not change the reviewed tree, evidence or guarded cleanup", async () => {
+    const original = fingerprint();
+    const finderHeader = Buffer.from([0, 0, 0, 1, 0x42, 0x75, 0x64, 0x31]);
+    const outcome = await accepted({ candidate }, { prepare: (prepareRequest) => {
+      const preparation = prepareSubject(prepareRequest);
+      assert.equal(preparation.exitCode, 0);
+      writeFileSync(path.join(String(preparation.result.temp), ".DS_Store"), finderHeader);
+      writeFileSync(path.join(String(preparation.result.repo), ".DS_Store"), finderHeader);
+      return preparation;
+    } });
+    assert.equal(outcome.exitCode, 0, JSON.stringify(outcome.result));
+    assert.equal(outcome.result.route, "APPROVED");
+    const packet = json(artifacts(outcome).packet) as ReviewPacket;
+    assert.equal(scope(outcome).candidateTree, git(source, "rev-parse", `${candidate}^{tree}`));
+    assert.equal(packet.candidateTree, scope(outcome).candidateTree);
+    assert.deepEqual(packet.changedFiles, ["a.txt"]);
+    assert.deepEqual(fingerprint(), original);
+    removed(outcome);
+  });
   await test("cleanup ownership refusal is separate from the verified route", async () => {
     const outcome = await accepted({}, { cleanup: (cleanupInput) => {
       assert.equal(cleanupInput.preparation.ok, true);
