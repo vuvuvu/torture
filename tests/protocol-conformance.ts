@@ -55,7 +55,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -443,6 +443,8 @@ interface CleanupModule {
 const cleanupModuleUrl = new URL("../src/cleanup-subject.ts", import.meta.url).href;
 const cleanupModule = (await import(cleanupModuleUrl).catch(() => null)) as CleanupModule | null;
 const cleanupHome = path.join(work, "c-torture-home");
+// The first bytes of every .DS_Store macOS Finder writes: version 1, "Bud1".
+const FINDER_HEADER = Buffer.from([0x00, 0x00, 0x00, 0x01, 0x42, 0x75, 0x64, 0x31]);
 
 function cleanup(preparation: unknown, dependencies: { env?: NodeJS.ProcessEnv; currentUid?: () => number | null } = {}): { exitCode: number; result: HandoffResult } {
   assert.ok(cleanupModule, "the cleanup logic is importable from src/cleanup-subject.ts");
@@ -2935,6 +2937,162 @@ const cases: Record<string, () => void> = {
     let calls = 0;
     assertRefused(cleanup(rootOwned, { currentUid: () => (calls++ === 0 ? uid : uid + 1) }), "marker-not-owned", "C16 marker");
     assert.deepEqual(snapshot(rootOwned.temp as string), before, "C16: the subject is still intact");
+  },
+
+  // C17: macOS Finder can write .DS_Store into a subject root it shows.
+  // Cleanup removes one only after every ownership check passes, and only
+  // when it is a regular file the current user owns that starts with
+  // Finder's header. A replacement by that name is unexpected content, and
+  // the rest of the guard is unchanged.
+  "C17 Finder metadata in a subject is removed only when it is Finder's": () => {
+    const finder = (target: string): void => writeFileSync(target, Buffer.concat([FINDER_HEADER, Buffer.alloc(24)]));
+    const dsStore = (preparation: Record<string, unknown>): string => path.join(preparation.temp as string, ".DS_Store");
+    const refusedIntact = (preparation: Record<string, unknown>, label: string, dependencies: { currentUid?: () => number | null } = {}): HandoffResult => {
+      const before = snapshot(preparation.temp as string);
+      const outcome = cleanup(preparation, dependencies);
+      assertRefused(outcome, "unexpected-subject-content", label);
+      assert.deepEqual(snapshot(preparation.temp as string), before, `${label}: the subject is intact`);
+      return outcome.result;
+    };
+
+    // Finder metadata in the root and inside the review repository.
+    const inserted = preparedSubject();
+    finder(dsStore(inserted));
+    finder(path.join(inserted.repo as string, ".DS_Store"));
+    finder(path.join(inserted.repo as string, ".git", ".DS_Store"));
+    assertRemoved(cleanup(inserted), inserted, "C17 Finder metadata");
+
+    // Replacements by the same name. Each is refused and left in place.
+    const outsideFile = path.join(work, "c17-outside.DS_Store");
+    finder(outsideFile);
+    const outsideBytes = readFileSync(outsideFile);
+    const linked = preparedSubject();
+    symlinkSync(outsideFile, dsStore(linked));
+    const linkedResult = refusedIntact(linked, "C17 symlink");
+    assert.match(String(linkedResult.detail), /"\.DS_Store".*regular file you own that starts with Finder's header/, "C17: the refusal says why a .DS_Store was kept");
+    assert.deepEqual(readFileSync(outsideFile), outsideBytes, "C17: the symlink target is intact");
+    const directory = preparedSubject();
+    mkdirSync(dsStore(directory));
+    finder(path.join(dsStore(directory), "inside"));
+    refusedIntact(directory, "C17 directory");
+    const foreign = preparedSubject();
+    writeFileSync(dsStore(foreign), "notes the user kept here\n");
+    refusedIntact(foreign, "C17 content without Finder's header");
+    const short = preparedSubject();
+    writeFileSync(dsStore(short), FINDER_HEADER.subarray(0, 4));
+    refusedIntact(short, "C17 truncated header");
+    const empty = preparedSubject();
+    writeFileSync(dsStore(empty), "");
+    refusedIntact(empty, "C17 empty file");
+    if (process.platform !== "win32") {
+      const uid = process.getuid?.() as number;
+      // The uid seam is consulted for the root, the marker, then the file.
+      const owned = preparedSubject();
+      finder(dsStore(owned));
+      let calls = 0;
+      refusedIntact(owned, "C17 another user's file", { currentUid: () => (calls++ < 2 ? uid : uid + 1) });
+      assert.equal(calls, 3, "C17: the file's owner was checked after the root and marker");
+      // A FIFO is refused without blocking; snapshot would block on it.
+      const fifo = preparedSubject();
+      const made = spawnSync("mkfifo", [dsStore(fifo)]);
+      if (made.status === 0) {
+        assertRefused(cleanup(fifo), "unexpected-subject-content", "C17 FIFO");
+        assert.equal(lstatSync(dsStore(fifo)).isFIFO(), true, "C17: the FIFO is left in place");
+      }
+    }
+
+    // A hard link to Finder metadata elsewhere is a regular file the user
+    // owns; removing the subject unlinks only its name.
+    const hardLinked = preparedSubject();
+    linkSync(outsideFile, dsStore(hardLinked));
+    assertRemoved(cleanup(hardLinked), hardLinked, "C17 hard link");
+    assert.deepEqual(readFileSync(outsideFile), outsideBytes, "C17: the hard-linked file outside survives");
+
+    // Unrelated content is still refused beside valid Finder metadata, and
+    // only the unrelated entry is named.
+    const unrelated = preparedSubject();
+    finder(dsStore(unrelated));
+    writeFileSync(path.join(unrelated.temp as string, "notes.txt"), "kept\n");
+    const unrelatedResult = refusedIntact(unrelated, "C17 unrelated content");
+    assert.match(String(unrelatedResult.detail), /"notes\.txt"/);
+    assert.doesNotMatch(String(unrelatedResult.detail), /DS_Store/, "C17: valid Finder metadata is not reported as unexpected");
+
+    // An interrupted cleanup finishes with Finder metadata present, and a
+    // refused cleanup finishes once the replacement is gone.
+    const interrupted = preparedSubject();
+    rmSync(interrupted.repo as string, { recursive: true });
+    unlinkSync(path.join(interrupted.temp as string, "preparation.json"));
+    finder(dsStore(interrupted));
+    assertRemoved(cleanup(interrupted), interrupted, "C17 interrupted");
+    unlinkSync(dsStore(linked));
+    finder(dsStore(linked));
+    assertRemoved(cleanup(linked), linked, "C17 retry after refusal");
+    assert.deepEqual(readFileSync(outsideFile), outsideBytes, "C17: the former symlink target is still intact");
+  },
+
+  // C18: preparation ignores untracked Finder metadata in the disposable
+  // clone's own exclude file, so it does not make the subject unclean for
+  // preparation or the kernel. Nothing in the candidate, the source or user
+  // configuration changes, and a tracked .DS_Store is still reviewed.
+  "C18 preparation ignores untracked Finder metadata only in the disposable clone": () => {
+    const finder = (target: string): void => writeFileSync(target, Buffer.concat([FINDER_HEADER, Buffer.alloc(24)]));
+    const source = buildRepo();
+    const sourceExclude = path.join(source.dir, ".git", "info", "exclude");
+    const sourceExcludeBefore = existsSync(sourceExclude) ? readFileSync(sourceExclude) : null;
+    const before = sourceState(source.dir);
+    assert.ok(prepareModule, "the preparation logic is importable");
+    const prepared = prepareModule.prepareSubject({ source: source.dir, base: source.base, candidate: source.candidate, tempParent: mkdtempSync(path.join(work, "c18-parent-")) });
+    assert.equal(prepared.exitCode, 0, JSON.stringify(prepared.result));
+    const preparation = prepared.result;
+    const repoDir = preparation.repo as string;
+    assert.equal(preparation.candidateTree, git(source.dir, ["rev-parse", `${source.candidate}^{tree}`]), "C18: the candidate tree is the source's");
+    assert.deepEqual(sourceState(source.dir), before, "C18: the source is unchanged");
+    assert.deepEqual(existsSync(sourceExclude) ? readFileSync(sourceExclude) : null, sourceExcludeBefore, "C18: the source's exclude file is unchanged");
+    const exclude = path.join(repoDir, ".git", "info", "exclude");
+    assert.match(readFileSync(exclude, "utf8"), /^\.DS_Store$/m, "C18: the clone's own exclude file lists .DS_Store");
+
+    mkdirSync(path.join(repoDir, "nested"));
+    finder(path.join(repoDir, ".DS_Store"));
+    finder(path.join(repoDir, "nested", ".DS_Store"));
+    finder(path.join(preparation.temp as string, ".DS_Store"));
+    const observed = createGitSnapshotReader().observeWorkspace(repoDir);
+    assert.equal(observed.kind, "observed");
+    assert.equal(observed.kind === "observed" && observed.clean, true, `C18: the kernel sees the subject clean: ${JSON.stringify(observed)}`);
+    const { outcome } = reviewed(preparation, "prepare-only");
+    assert.ok(outcome.packetPath !== undefined, `C18: the kernel builds a packet: ${JSON.stringify(outcome.problem)}`);
+    assert.doesNotMatch(readFileSync(outcome.packetPath, "utf8"), /DS_Store/, "C18: untracked Finder metadata is not evidence");
+    assertRemoved(cleanup(preparation), preparation, "C18 cleanup");
+
+    // A .DS_Store the candidate tracks is in the tree, the packet diff and
+    // the kernel's status when it changes. The source's own ignore rules do
+    // not decide that, so it is force-added here.
+    const tracked = buildRepo();
+    finder(path.join(tracked.dir, ".DS_Store"));
+    git(tracked.dir, ["add", "-f", ".DS_Store"]);
+    git(tracked.dir, ["-c", "user.email=t@conformance", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "tracked Finder metadata"]);
+    tracked.base = tracked.candidate;
+    tracked.candidate = git(tracked.dir, ["rev-parse", "HEAD"]);
+    const trackedPrepared = prepareModule.prepareSubject({ source: tracked.dir, base: tracked.base, candidate: tracked.candidate, tempParent: mkdtempSync(path.join(work, "c18-parent-")) });
+    assert.equal(trackedPrepared.exitCode, 0, JSON.stringify(trackedPrepared.result));
+    const trackedPreparation = trackedPrepared.result;
+    const trackedRepo = trackedPreparation.repo as string;
+    assert.equal(git(trackedRepo, ["ls-files", "--", ".DS_Store"]), ".DS_Store", "C18: the tracked .DS_Store stays tracked");
+    const trackedReview = reviewed(trackedPreparation, "prepare-only").outcome;
+    assert.ok(trackedReview.packetPath !== undefined, JSON.stringify(trackedReview.problem));
+    assert.match((JSON.parse(readFileSync(trackedReview.packetPath, "utf8")) as { diff: string }).diff, /^diff --git a\/\.DS_Store b\/\.DS_Store$/m, "C18: the tracked .DS_Store is in the packet diff");
+    writeFileSync(path.join(trackedRepo, ".DS_Store"), "changed\n");
+    const changed = createGitSnapshotReader().observeWorkspace(trackedRepo);
+    assert.equal(changed.kind === "observed" && changed.clean, false, "C18: a change to a tracked .DS_Store is still observed");
+    assertRemoved(cleanup(trackedPreparation), trackedPreparation, "C18 tracked cleanup");
+
+    // --current keeps a tracked .DS_Store's working change as candidate
+    // content.
+    writeFileSync(path.join(tracked.dir, ".DS_Store"), Buffer.concat([FINDER_HEADER, Buffer.from("current")]));
+    const current = prepareModule.prepareSubject({ source: tracked.dir, base: tracked.base, current: true, tempParent: mkdtempSync(path.join(work, "c18-parent-")) });
+    assert.equal(current.exitCode, 0, JSON.stringify(current.result));
+    const currentRepo = current.result.repo as string;
+    assert.equal(spawnSync("git", ["show", `${current.result.candidate as string}:.DS_Store`], { cwd: currentRepo }).stdout.toString("latin1"), Buffer.concat([FINDER_HEADER, Buffer.from("current")]).toString("latin1"), "C18: --current carries the tracked .DS_Store change");
+    assertRemoved(cleanup(current.result), current.result, "C18 current cleanup");
   },
 
   // L1, composed lifecycle (I1, I3, I7, I9, I10, I11): APPROVED, LOOP and

@@ -10,7 +10,7 @@
 // that swaps paths between the checks and the removal is out of scope, and
 // Node's filesystem API offers no openat-style removal that would close
 // that window.
-import { lstatSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, unlinkSync, type Stats } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmdirSync, rmSync, unlinkSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { resolveDefaultArtifactRoot } from "./adapters/fs-artifact-store.ts";
@@ -28,10 +28,12 @@ preparation recorded and a directory you own; it is not the source or the
 default artifact root, and neither contains nor lies inside either; its
 torture-ownership.json is a regular file you own whose kind,
 preparationId, token, root, source and kernelVersion match the
-preparation result; and it holds nothing preparation did not create. Any
-failed check refuses the cleanup and removes nothing. An unmarked
-directory is never removed, whatever its name. The marker is removed last,
-so an interrupted cleanup can be finished by running it again.
+preparation result; and it holds nothing preparation did not create,
+apart from macOS Finder metadata: a .DS_Store that is a regular file you
+own and starts with Finder's header. Any failed check refuses the cleanup
+and removes nothing. An unmarked directory is never removed, whatever its
+name. The marker is removed last, so an interrupted cleanup can be
+finished by running it again.
 
 Cleanup needs no handoff, run result or verified receipt: when to dispose
 of the subject is the caller's decision. It invokes no critic, derives no
@@ -46,6 +48,13 @@ failure.`;
 
 /** What preparation creates in a subject root, and nothing else. */
 const PREPARED_ENTRIES = new Set([OWNERSHIP_MARKER, "preparation.json", "repo"]);
+// macOS Finder can write this into any directory it shows, including a
+// subject root under the temporary parent. It is removed with the subject
+// only when it is a regular file the current user owns whose first bytes
+// are Finder's header (version 1, "Bud1"); anything else by that name is
+// unexpected content.
+const FINDER_METADATA = ".DS_Store";
+const FINDER_METADATA_HEADER = Buffer.from([0x00, 0x00, 0x00, 0x01, 0x42, 0x75, 0x64, 0x31]);
 const MARKER_FIELDS = ["preparationId", "token", "root", "source", "kernelVersion"] as const;
 const DETAIL_LIMIT = 200;
 const LISTED_ENTRIES = 5;
@@ -229,15 +238,16 @@ function clean(input: CleanupSubjectInput, dependencies: CleanupSubjectDependenc
     throw new CleanupRefusal("marker-mismatch", `the ownership marker differs from the preparation result in: ${differing.join(", ")}`);
   }
 
-  // 9. Only what preparation created. Anything else, such as a run
-  // directory written there with --out, means the whole root cannot be
-  // asserted disposable. A subset is allowed so an interrupted cleanup can
-  // be finished.
+  // 9. Only what preparation created, and Finder metadata. Anything else,
+  // such as a run directory written there with --out, means the whole root
+  // cannot be asserted disposable. A subset is allowed so an interrupted
+  // cleanup can be finished.
   const entries = readdirSync(root);
-  const unexpected = entries.filter((entry) => !PREPARED_ENTRIES.has(entry));
+  const unexpected = entries.filter((entry) => !PREPARED_ENTRIES.has(entry) && !(entry === FINDER_METADATA && isFinderMetadata(path.join(root, entry), currentUid)));
   if (unexpected.length > 0) {
     const listed = unexpected.slice(0, LISTED_ENTRIES).map((entry) => JSON.stringify(entry.slice(0, 80))).join(", ");
-    throw new CleanupRefusal("unexpected-subject-content", `the subject root holds entries preparation did not create: ${listed}${unexpected.length > LISTED_ENTRIES ? ", ..." : ""}`);
+    const finderNote = unexpected.includes(FINDER_METADATA) ? `; a ${FINDER_METADATA} is removed only when it is a regular file you own that starts with Finder's header` : "";
+    throw new CleanupRefusal("unexpected-subject-content", `the subject root holds entries preparation did not create: ${listed}${unexpected.length > LISTED_ENTRIES ? ", ..." : ""}${finderNote}`);
   }
 
   // Removal. Recursive removal unlinks symlinks rather than following them.
@@ -250,6 +260,26 @@ function clean(input: CleanupSubjectInput, dependencies: CleanupSubjectDependenc
   unlinkSync(marker);
   rmdirSync(root);
   return outcome(0, "removed", known);
+}
+
+// Opened without following a symlink and without blocking on a FIFO, then
+// checked through the open descriptor, so the bytes read are the file's.
+function isFinderMetadata(file: string, currentUid: () => number | null): boolean {
+  if (!lstatSync(file).isFile()) return false;
+  let fd: number;
+  try {
+    fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  } catch {
+    return false;
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || !ownedByCurrentUser(stat, currentUid)) return false;
+    const header = Buffer.alloc(FINDER_METADATA_HEADER.length);
+    return readSync(fd, header, 0, header.length, 0) === header.length && header.equals(FINDER_METADATA_HEADER);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function ownedByCurrentUser(stat: Stats, currentUid: () => number | null): boolean {
