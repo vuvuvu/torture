@@ -1,0 +1,36 @@
+{
+  "mission": "Add support for hours (h) and decimal values like 1.5s to parseDuration, and update the tests.",
+  "acceptanceCriteria": [
+    "parseDuration accepts the h unit and returns the duration in milliseconds (1h = 3,600,000 ms)",
+    "parseDuration accepts decimal values such as 1.5s and returns the matching number of milliseconds",
+    "Inputs that parsed before the change (integer ms, s and m values) return the same results, and invalid input still throws",
+    "The tests are updated to cover the h unit and decimal values"
+  ],
+  "intentSource": "verbatim-request",
+  "callerRequest": "Add support for hours (h) and decimal values like 1.5s to parseDuration, and update the tests.",
+  "workerClaims": [
+    "Added h (3,600,000 ms) to the unit table and to the accepted unit pattern",
+    "The pattern accepts an optional fractional part after at least one digit, so 1.5s and 0.5h parse, while 1.s and .5s are rejected",
+    "Added tests for 2h, 1.5s, 0.5h and for rejecting 1.s; all three tests pass locally with npm test"
+  ],
+  "checks": [
+    {
+      "command": "npm test"
+    }
+  ],
+  "supportingFiles": [
+    {
+      "path": "duration.js"
+    },
+    {
+      "path": "duration.test.js"
+    },
+    {
+      "path": "package.json"
+    }
+  ],
+  "knownRisks": [
+    "Decimal values are accepted for every unit, including ms, so 1.5ms returns a fractional 1.5; the request does not say whether fractional milliseconds are wanted"
+  ],
+  "omittedEvidence": []
+}

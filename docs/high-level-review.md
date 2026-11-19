@@ -14,7 +14,7 @@ the prepared scope is the one you meant. TORTURE owns the mechanics and
 every lifecycle file. You do not save preparation results, write
 `intent.json`, sequence low-level commands or clean up by hand.
 
-This page describes the repository development candidate 0.2.0-rc.13.
+This page describes the repository development candidate 0.2.0-rc.14.
 Stable 0.2.0 is a future release.
 
 ## Two ways to run it
@@ -51,10 +51,10 @@ stdin and stdout and cannot be combined with `--json`.
 
 ```sh
 # 1. Prepare and show the actual scope. No checks, no critic. Exits 23.
-torture review --base main --reviewer claude --input review-input.json --json
+torture review --base main --reviewer claude --input /path/outside/repo/review-input.json --json
 
 # 2. After inspecting that scope, accept exactly it.
-torture review --base main --reviewer claude --input review-input.json \
+torture review --base main --reviewer claude --input /path/outside/repo/review-input.json \
   --accept-scope <token-from-call-1> --json
 ```
 
@@ -157,7 +157,9 @@ reported), and your review input: the mission, acceptance criteria, intent
 source, caller request, worker claims, checks, supporting files and known
 risks. It does not cover temporary paths, preparation ids or
 temporary-commit timestamps, so re-preparing unchanged work with unchanged
-input gives the same token. If anything it covers
+input gives the same token. A temporary commit is made again on each call,
+so its id usually differs between the two calls while the candidate tree
+stays the same: judge the tree, not the temporary commit id. If anything it covers
 changed, for example a new untracked file or an edited check, the call
 stops with needs-input (`scope-token-mismatch`) before any check runs, and
 you inspect the new scope. Comparing `inputSha256` between the two results
@@ -219,7 +221,10 @@ Key fields:
 
 - `route`, `routeReason`, `findings`: present only when TORTURE verified the
   persisted packet and receipt and the handoff matched them. Otherwise
-  `route` is `null`.
+  `route` is `null`. `findings` are what the critic recorded. Verification
+  shows they are recorded consistently, not that a finding, its examples or
+  its suggested tests are correct; the human output heads them as the
+  critic's claims and the `authority` statement says the same.
 - `checks`: each declared check's outcome, read from the verified packet.
 - `lifecycle.state` and `verification.state`: `verified` only when both
   were established. `verification.receiptPath` is the durable receipt.

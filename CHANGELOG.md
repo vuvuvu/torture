@@ -2,9 +2,10 @@
 
 ## 0.2.0 (planned)
 
-The current repository candidate is **0.2.0-rc.13**. RC13 carries the
-contract consistency corrections listed below, which change what callers of
-earlier candidates see. RC12 corrected the premature stable version metadata
+The current repository candidate is **0.2.0-rc.14**. RC14 combines
+first-use corrections, evidence integrity changes and guarded Finder metadata
+cleanup. RC13 carried contract consistency corrections, which change what
+callers of earlier candidates see. RC12 corrected the premature stable version metadata
 in the release-preparation branch without changing the implementation. This
 section describes the planned 0.2.0 release changes. Registry installation requires publication; use the [local package instructions](docs/getting-started.md) to
 test an unpublished candidate. Current validation and publication status are
@@ -48,6 +49,64 @@ Existing 0.1.3 integrations must adopt intent version `2`, explicit reviewer
 selection, and the documented artifact and lifecycle semantics. See
 [getting started](docs/getting-started.md) for the agent workflow and the
 [CLI contract](docs/calling-torture.md) for programmatic integration.
+
+### First-use corrections
+
+New in rc.14. They come from a first-user trial of rc.13. They change no
+route, receipt, packet or `torture review` exit code. Earlier candidates
+refused the invocations below as usage errors (exit 64): the two `--help`
+forms now exit 0, and `doctor --json` exits as `doctor` does without it (0
+ready, 21 not ready).
+
+- `torture run --help` and `torture verify --help` print that command's
+  usage on stdout and exit 0, as the other commands' help does. Earlier
+  candidates printed the general usage on stderr and exited 64.
+- `torture doctor` accepts `--json` once, as `review` does. The result is
+  JSON either way. Earlier candidates rejected the flag as a usage error.
+- A `torture review` readiness stop names doctor's problems in its
+  `detail`, so a mistyped `--reviewer` says that the name is not a bundled
+  runtime. `problem: "readiness-failed"` and exit 24 are unchanged. The
+  probe error for an unknown runtime, seen by `doctor` and `run`, now lists
+  the bundled runtimes.
+- `npm run check` does not test an agent activating the installed skill.
+  The [journey branch validation record](docs/maintainer/0.2.0-rc.14-journey-validation.md)
+  describes the manual activation test on that branch.
+
+### Evidence integrity
+
+New in rc.14. A verified receipt records what the critic claimed. In one
+live rc.13 review the critic found a real floating-point defect but gave a
+false example for it (`1.1s` gives exactly `1100`, not
+`1100.0000000000002`) and asked for a test that passed before any repair;
+the receipt verified and the false value was repeated as fact. No
+validator rule, packet, judgment or receipt format changed.
+
+- The critic prompt asks the critic to treat only recorded packet evidence
+  as observed, to mark values it derived as
+  `(derived, not recorded in the packet)`, to acknowledge recorded evidence
+  that bears against a finding or verdict, to name a repair test only if it
+  fails on the reviewed candidate, and to say when a verdict rests on a
+  criterion labelled `Inferred from the request:`. The effective prompt
+  identity recorded in new receipts (`effectiveCriticPromptSha256`) differs
+  from rc.13. Whether a critic follows these instructions is unmeasured.
+- The `authority` statement in `handoff` and `torture review` results adds:
+  a verified receipt does not show that a finding, its examples or its
+  suggested tests are correct. The `torture review` human output heads
+  findings as the critic's claims.
+- The skill reports findings as the critic's claims, labels each relayed
+  example as observed, critic-derived, corroborated, contradicted or
+  unresolved, and reports evidence against a finding as a dispute with its
+  provenance, apart from the unchanged route and receipt. A reproduction
+  after the review needs the human's or the surrounding task's authority
+  and stays bounded. A suggested test shows a repair only if it fails on
+  the reviewed candidate. Evidence that was not in the packet is reported
+  as new, not as ignored.
+- The skill labels a criterion the caller inferred from the request with
+  `Inferred from the request:` in its text, so it is not presented as one
+  the human asked for. The intent format is unchanged.
+- `tests/evidence-integrity.ts` pins what the kernel does and does not
+  establish about a finding's content, over the rc.13 case in
+  `fixtures/evidence-integrity/`.
 
 ### Contract consistency corrections
 
@@ -120,6 +179,26 @@ lists what was run.
   configuration. Architecture and the CLI contract describe `torture review`.
 - `torture run --max-packet-bytes` accepts digits only; `12abc` and `2e5`
   are usage errors.
+
+### macOS Finder metadata in prepared subjects
+
+New in rc.14.
+
+- `cleanup-subject` removes a `.DS_Store` in the subject root instead of
+  refusing with `unexpected-subject-content`, after every ownership check
+  has passed, and only when it is a regular file the current user owns that
+  starts with Finder's header. A symlink, directory, FIFO, another user's
+  file or other content under that name is still refused, as is anything
+  else preparation did not create.
+- `prepare-subject` adds `.DS_Store` to the review repository's own
+  `.git/info/exclude`, so untracked Finder metadata no longer makes the
+  subject unclean for preparation or `run`. The rule is not in the
+  candidate tree or packet and changes no user configuration. A `.DS_Store`
+  the candidate tracks is still reviewed; an untracked one written while the
+  critic runs is no longer observed as a critic-time change. The rule
+  matches only files by that name: it does not hide a directory named
+  `.DS_Store`, at any depth, or what it holds. Other ignore rules still
+  apply, and Git does not report an empty directory.
 
 ### Release preparation fixes
 

@@ -23,7 +23,7 @@ import type { ReviewerRuntimePort } from "./ports/reviewer-runtime.ts";
 import { readKernelVersion } from "./run.ts";
 
 export const DOCTOR_USAGE = `usage:
-  torture doctor [--reviewer <name>] [--expect-version <version>]
+  torture doctor [--reviewer <name>] [--expect-version <version>] [--json]
 
 Reports whether this environment can run a TORTURE review: the installed
 TORTURE version, Node and Git, the default artifact root and temporary
@@ -36,6 +36,9 @@ a live run still needs --reviewer and admits it again.
 --expect-version compares the installed version with the one the caller
 expects, exactly. What a mismatch means is the caller's decision; the
 bundled skill stops.
+
+Doctor always prints its result as JSON. --json is accepted, as review
+accepts it, and changes nothing.
 
 Doctor is read-only and optional. It reads no intent or repository,
 invokes no critic, derives no route and writes nothing. It runs only the
@@ -92,12 +95,20 @@ export type DoctorArgsParse = { ok: true; args: DoctorArgs } | { ok: false; mess
  * missing, empty or another option, a malformed --expect-version, a
  * repeated flag and an unknown flag are usage errors, found before any
  * probe runs. A well-formed but unknown runtime name is not: it is probed
- * by name and reported not admitted, as run reports it.
+ * by name and reported not admitted, as run reports it. --json changes
+ * nothing, because the result is always JSON; it is accepted once so the
+ * flag a caller passes to review does not make doctor a usage error.
  */
 export function parseDoctorArgs(argv: string[]): DoctorArgsParse {
   const args: DoctorArgs = {};
+  let json = false;
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index];
+    if (flag === "--json") {
+      if (json) return { ok: false, message: "torture doctor: --json may be given once." };
+      json = true;
+      continue;
+    }
     if (flag !== "--reviewer" && flag !== "--expect-version") return { ok: false };
     const key = flag === "--reviewer" ? "reviewer" : "expectVersion";
     if (args[key] !== undefined) return { ok: false, message: `torture doctor: ${flag} may be given once.` };

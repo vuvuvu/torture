@@ -151,10 +151,20 @@ try {
     assert.equal(outcome.exitCode, 24);
     assert.equal(stages(outcome).doctor.result.ready, false);
     assert.equal(stages(outcome).preparation, undefined); assert.equal(cycles, before);
+    // The exit code and problem are the established readiness contract; the
+    // detail names the doctor problem and that the name is not bundled.
+    assert.equal(outcome.result.problem, "readiness-failed");
+    assert.match(String(outcome.result.detail), /selected-reviewer-not-admitted \(no-such-reviewer: unknown reviewer runtime: no-such-reviewer; the bundled runtimes are claude, codex\)/);
+    assert.match(String(outcome.result.detail), /Inspect stages\.doctor\.result\.$/);
+  });
+  await test("a readiness stop without doctor problems keeps the plain detail", async () => {
+    const outcome = await run({}, { doctor: () => ({ exitCode: 21, result: { ready: false } }) });
+    assert.equal(outcome.exitCode, 24);
+    assert.equal(outcome.result.detail, "The selected reviewer or environment is not ready. Inspect stages.doctor.result.");
   });
   await test("doctor gets explicit reviewer/version and budget/timeout reach the one cycle", async () => {
-    const outcome = await accepted({ expectVersion: "0.2.0-rc.13", maxPacketBytes: 180001, reviewerTimeoutMs: 4567 }, {
-      doctor: (args) => { assert.deepEqual(args, { reviewer: "stub", expectVersion: "0.2.0-rc.13" }); return ready(args); },
+    const outcome = await accepted({ expectVersion: "0.2.0-rc.14", maxPacketBytes: 180001, reviewerTimeoutMs: 4567 }, {
+      doctor: (args) => { assert.deepEqual(args, { reviewer: "stub", expectVersion: "0.2.0-rc.14" }); return ready(args); },
       cycle: (options) => { assert.equal(options.maxPacketBytes, 180001); assert.equal(options.reviewerTimeoutMs, 4567); return cycle()(options); }
     });
     assert.equal(outcome.exitCode, 0); removed(outcome);
@@ -613,6 +623,25 @@ try {
     assert.equal(kernelThrow.exitCode, 1); assert.equal((kernelThrow.result.invocation as any).state, "indeterminate"); removed(kernelThrow);
     const handoffThrow = await accepted({}, { handoff: () => { throw new Error("fixture handoff throw"); } });
     assert.equal(handoffThrow.exitCode, 1); assert.equal(handoffThrow.result.route, null); removed(handoffThrow);
+  });
+  await test("Finder metadata does not change the reviewed tree, evidence or guarded cleanup", async () => {
+    const original = fingerprint();
+    const finderHeader = Buffer.from([0, 0, 0, 1, 0x42, 0x75, 0x64, 0x31]);
+    const outcome = await accepted({ candidate }, { prepare: (prepareRequest) => {
+      const preparation = prepareSubject(prepareRequest);
+      assert.equal(preparation.exitCode, 0);
+      writeFileSync(path.join(String(preparation.result.temp), ".DS_Store"), finderHeader);
+      writeFileSync(path.join(String(preparation.result.repo), ".DS_Store"), finderHeader);
+      return preparation;
+    } });
+    assert.equal(outcome.exitCode, 0, JSON.stringify(outcome.result));
+    assert.equal(outcome.result.route, "APPROVED");
+    const packet = json(artifacts(outcome).packet) as ReviewPacket;
+    assert.equal(scope(outcome).candidateTree, git(source, "rev-parse", `${candidate}^{tree}`));
+    assert.equal(packet.candidateTree, scope(outcome).candidateTree);
+    assert.deepEqual(packet.changedFiles, ["a.txt"]);
+    assert.deepEqual(fingerprint(), original);
+    removed(outcome);
   });
   await test("cleanup ownership refusal is separate from the verified route", async () => {
     const outcome = await accepted({}, { cleanup: (cleanupInput) => {

@@ -4,7 +4,7 @@
 // critic; it is not a review.
 import { spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { readKernelVersion } from "./run.ts";
@@ -175,6 +175,18 @@ export function prepareSubject(request: PrepareSubjectRequest, dependencies: Pre
     const repo = path.join(temp, "repo");
     git(parent, ["clone", "--quiet", "--no-hardlinks", "--", source, repo]);
     git(repo, ["checkout", "--quiet", "--detach", originalCandidate]);
+    // macOS Finder can write .DS_Store into any directory it shows. Ignore it
+    // in this disposable clone's own exclude file, so Finder metadata does
+    // not make the subject unclean. The file is not in the candidate tree or
+    // the packet and no user configuration changes. An exclude rule hides
+    // only untracked files, so a .DS_Store the candidate tracks is still
+    // reviewed, and --current force-stages the untracked paths the source
+    // selects. Finder writes .DS_Store only as a file, so the negated
+    // directory rule keeps a directory by that name, and what it holds,
+    // visible to every cleanliness check.
+    const exclude = path.resolve(repo, git(repo, ["rev-parse", "--git-path", "info/exclude"]).toString().trim());
+    mkdirSync(path.dirname(exclude), { recursive: true });
+    appendFileSync(exclude, "\n# Added by TORTURE preparation: macOS Finder metadata files, not directories\n.DS_Store\n!.DS_Store/\n");
     let candidate = originalCandidate;
     let includedUntracked: string[] = [];
     const omittedEvidence: string[] = [];

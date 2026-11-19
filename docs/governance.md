@@ -1,6 +1,6 @@
 # Governance
 
-This page describes TORTURE 0.2.0-rc.13. Stable 0.2.0 is a future release.
+This page describes TORTURE 0.2.0-rc.14. Stable 0.2.0 is a future release.
 
 TORTURE makes a small set of product guarantees. This document states each
 guarantee, what enforces it in this repository, and where its boundary lies.
@@ -98,7 +98,11 @@ Enforced by:
   invocation, and source invariants.
 
 Boundary: deterministic validation can establish protocol consistency. It
-cannot prove that the critic reasoned correctly.
+cannot prove that the critic reasoned correctly, or that a finding's
+example values or suggested tests are true. Contradictions decidable from
+recorded facts (a failed declared check, an unmet obligation) block
+approval; a contradiction between a finding's text and recorded output is
+not detected, and the result's authority statement says so.
 
 ### GOV-04: model-agnostic, honestly bounded reviewer isolation
 

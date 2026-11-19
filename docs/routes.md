@@ -1,6 +1,6 @@
 # Review routes
 
-This page describes TORTURE 0.2.0-rc.13. Stable 0.2.0 is a future release.
+This page describes TORTURE 0.2.0-rc.14. Stable 0.2.0 is a future release.
 
 TORTURE resolves a completed review to one of four routes.
 
@@ -58,7 +58,7 @@ An approval applies to the exact reviewed candidate. A changed candidate require
 
 A typical calling workflow may:
 
-1. inspect the findings;
+1. inspect the findings, which are the critic's claims: an example value the packet does not record is the critic's derivation, and a suggested test shows a repair only if it fails on the reviewed candidate;
 2. repair the implementation or evidence;
 3. create a new candidate commit;
 4. submit that candidate to a new TORTURE cycle.

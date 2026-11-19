@@ -291,9 +291,26 @@ const cases: Record<string, () => void> = {
     assert.ok(problems(json).includes("selected-reviewer-not-admitted"), JSON.stringify(json.problems));
     assert.deepEqual(json.reviewerRuntimes.map((probe) => probe.runtime), ["no-such-runtime"]);
     assert.deepEqual(bins.logged(), [], "no other runtime is probed");
+    assert.match(JSON.stringify(json.problems), /unknown reviewer runtime: no-such-runtime; the bundled runtimes are claude, codex/);
     const help = runCli(["--help"], env);
     assert.equal(help.status, 0);
     assert.match(help.stdout, /torture doctor/);
+    assert.match(help.stdout, /\[--json\]/);
+  },
+
+  "U12b --json is accepted once and changes nothing": () => {
+    const bins = fakePath({ claude: "ok", codex: "ok" });
+    const env = { ...process.env, PATH: bins.dir };
+    const plain = runCli(["--reviewer", "claude"], env);
+    for (const args of [["--json", "--reviewer", "claude"], ["--reviewer", "claude", "--json"]]) {
+      const flagged = runCli(args, env);
+      assert.equal(flagged.status, plain.status, JSON.stringify(args));
+      assert.deepEqual(JSON.parse(flagged.stdout), JSON.parse(plain.stdout), `${JSON.stringify(args)} gives the same result`);
+    }
+    const repeated = runCli(["--json", "--json"], env);
+    assert.equal(repeated.status, 64);
+    assert.equal(repeated.stdout, "");
+    assert.match(repeated.stderr, /--json may be given once/);
   },
 
   "U13 installed and admitted are explicit, sorted and distinct": () => {
