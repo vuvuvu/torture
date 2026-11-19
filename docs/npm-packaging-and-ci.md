@@ -158,8 +158,10 @@ checkout triggering revision
 
 The installed-consumer stage inside `npm run check` builds through `prepack`,
 packs the package, installs the tarball offline, and runs the installed binary.
-The workflow is configured for every push and pull request on Ubuntu 24.04 and
-macOS 15, each with Node 24 and 26. A configured job is not evidence it passed;
+The current check workflow is configured for pushes to `main`, pull requests
+targeting `main`, and manual dispatch, on Ubuntu 24.04 with Node 24 only.
+Actions are intentionally disabled due to cost, so this configuration does not
+establish a remote check result. A configured job is not evidence it passed;
 the release evidence must identify the actual results and any untested
 combinations. The publish job remains on Ubuntu with Node 24.
 
