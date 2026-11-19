@@ -3061,6 +3061,40 @@ const cases: Record<string, () => void> = {
     const { outcome } = reviewed(preparation, "prepare-only");
     assert.ok(outcome.packetPath !== undefined, `C18: the kernel builds a packet: ${JSON.stringify(outcome.problem)}`);
     assert.doesNotMatch(readFileSync(outcome.packetPath, "utf8"), /DS_Store/, "C18: untracked Finder metadata is not evidence");
+
+    // Finder writes .DS_Store only as a file. A directory by that name, at
+    // the root or nested, and its contents stay visible, so the rule cannot
+    // hide untracked content from preparation or the kernel. Git's default
+    // per-user ignore file is pointed at an empty directory so a host rule
+    // cannot decide the result.
+    const savedXdg = process.env.XDG_CONFIG_HOME;
+    process.env.XDG_CONFIG_HOME = mkdtempSync(path.join(work, "c18-xdg-"));
+    try {
+      const hidden = path.join(repoDir, ".DS_Store");
+      const finderBytes = readFileSync(hidden);
+      rmSync(hidden);
+      mkdirSync(hidden);
+      writeFileSync(path.join(hidden, "evil.js"), "export {};\n");
+      finder(path.join(hidden, ".DS_Store"));
+      mkdirSync(path.join(repoDir, "foo", ".DS_Store"), { recursive: true });
+      writeFileSync(path.join(repoDir, "foo", ".DS_Store", "payload.js"), "export {};\n");
+      const surfaced = createGitSnapshotReader().observeWorkspace(repoDir);
+      assert.equal(surfaced.kind, "observed");
+      const surfacedStatus = surfaced.kind === "observed" ? surfaced.status : "";
+      assert.equal(surfaced.kind === "observed" && surfaced.clean, false, `C18: a directory named .DS_Store makes the subject unclean: ${JSON.stringify(surfaced)}`);
+      assert.match(surfacedStatus, /^\?\? \.DS_Store\/evil\.js$/m, "C18: untracked content in a root .DS_Store directory is surfaced");
+      assert.match(surfacedStatus, /^\?\? foo\/\.DS_Store\/payload\.js$/m, "C18: untracked content in a nested .DS_Store directory is surfaced");
+      assert.doesNotMatch(surfacedStatus, /\.DS_Store\/\.DS_Store$|nested\/\.DS_Store$/m, "C18: Finder metadata files stay ignored, even inside such a directory");
+      rmSync(hidden, { recursive: true });
+      rmSync(path.join(repoDir, "foo"), { recursive: true });
+      writeFileSync(hidden, finderBytes);
+      const restored = createGitSnapshotReader().observeWorkspace(repoDir);
+      assert.equal(restored.kind === "observed" && restored.clean, true, `C18: with only Finder metadata files the subject is clean again: ${JSON.stringify(restored)}`);
+    } finally {
+      if (savedXdg === undefined) delete process.env.XDG_CONFIG_HOME;
+      else process.env.XDG_CONFIG_HOME = savedXdg;
+    }
+    assert.match(readFileSync(exclude, "utf8"), /^!\.DS_Store\/$/m, "C18: the clone's exclude file keeps directories named .DS_Store visible");
     assertRemoved(cleanup(preparation), preparation, "C18 cleanup");
 
     // A .DS_Store the candidate tracks is in the tree, the packet diff and

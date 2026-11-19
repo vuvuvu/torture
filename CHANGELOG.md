@@ -195,7 +195,10 @@ New in rc.14.
   subject unclean for preparation or `run`. The rule is not in the
   candidate tree or packet and changes no user configuration. A `.DS_Store`
   the candidate tracks is still reviewed; an untracked one written while the
-  critic runs is no longer observed as a critic-time change.
+  critic runs is no longer observed as a critic-time change. The rule
+  matches only files by that name: it does not hide a directory named
+  `.DS_Store`, at any depth, or what it holds. Other ignore rules still
+  apply, and Git does not report an empty directory.
 
 ### Release preparation fixes
 

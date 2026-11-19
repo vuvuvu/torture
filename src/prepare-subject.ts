@@ -181,10 +181,12 @@ export function prepareSubject(request: PrepareSubjectRequest, dependencies: Pre
     // the packet and no user configuration changes. An exclude rule hides
     // only untracked files, so a .DS_Store the candidate tracks is still
     // reviewed, and --current force-stages the untracked paths the source
-    // selects.
+    // selects. Finder writes .DS_Store only as a file, so the negated
+    // directory rule keeps a directory by that name, and what it holds,
+    // visible to every cleanliness check.
     const exclude = path.resolve(repo, git(repo, ["rev-parse", "--git-path", "info/exclude"]).toString().trim());
     mkdirSync(path.dirname(exclude), { recursive: true });
-    appendFileSync(exclude, "\n# Added by TORTURE preparation: macOS Finder metadata\n.DS_Store\n");
+    appendFileSync(exclude, "\n# Added by TORTURE preparation: macOS Finder metadata files, not directories\n.DS_Store\n!.DS_Store/\n");
     let candidate = originalCandidate;
     let includedUntracked: string[] = [];
     const omittedEvidence: string[] = [];
