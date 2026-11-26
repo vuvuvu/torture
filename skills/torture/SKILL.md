@@ -1,6 +1,6 @@
 ---
 name: torture
-skillVersion: "0.2.0-rc.14"
+skillVersion: "0.2.0"
 description: Review current or committed code through a disposable Git candidate, one evidence-bound critic cycle, and a verified receipt. Use when the user asks for a TORTURE review or invokes TORTURE without a review request.
 ---
 
