@@ -63,6 +63,7 @@ import { fileURLToPath } from "node:url";
 import { buildRunCommandOutput } from "../src/cli-output.ts";
 import { runCycle, type CycleOptions, type CycleOutcome } from "../src/run.ts";
 import { verifyReceipt } from "../src/verify.ts";
+import { canonicalize } from "../src/core/canonical.ts";
 import { validatePacket } from "../src/core/packet-schema.ts";
 import { createFsArtifactStore, resolveDefaultArtifactRoot } from "../src/adapters/fs-artifact-store.ts";
 import { createGitSnapshotReader } from "../src/adapters/git-snapshot-reader.ts";
@@ -830,8 +831,10 @@ const cases: Record<string, () => void> = {
   "R5 buildInvocation failure is not-invoked": () => {
     const outcome = cycle({ resolveRuntime: admitted(stubRuntime({ buildInvocation: () => { throw new Error("build failed"); } })) });
     assert.equal(outcome.reviewerInvocation, "not-invoked");
+    assert.equal(outcome.route, "BLOCKED");
     const isolation = cycle({ resolveRuntime: admitted(stubRuntime({ isolationEvidence: () => { throw new Error("isolation failed"); } })) });
     assert.equal(isolation.reviewerInvocation, "not-invoked");
+    assert.equal(isolation.route, "BLOCKED");
   },
 
   // R6, I7: a throw from inside runtime.invoke leaves the external
@@ -3541,8 +3544,23 @@ const cases: Record<string, () => void> = {
     assertAdmitted(admission("A7 LOOP with a finding", (judgment) => ({ ...judgment, status: "LOOP", findings: [finding], criticRouting: { returnTo: "Worker", reason: "r" } })), "LOOP", "A7 LOOP with a finding");
   },
 
-  // Compatibility: verify is unchanged, so every frozen receipt, including
-  // the prompt-unavailable skip receipt, still verifies.
+  "Canonical JSON binds every own key, including nested __proto__": () => {
+    assert.equal(canonicalize({ z: [{ b: 1, a: 2 }], a: true }), '{"a":true,"z":[{"a":2,"b":1}]}');
+    const extraField = JSON.parse('{"__proto__":{"label":"data"}}');
+    assert.equal(Object.hasOwn(extraField, "__proto__"), true);
+    assert.equal(canonicalize({ nested: [extraField] }), '{"nested":[{"__proto__":{"label":"data"}}]}');
+    const frozen = path.join(root, "fixtures", "receipt-compat", "v1.4", "blocked-before-review");
+    const packet = JSON.parse(readFileSync(path.join(frozen, "packet.json"), "utf8"));
+    const receipt = JSON.parse(readFileSync(path.join(frozen, "receipt.json"), "utf8"));
+    assert.equal(verifyReceipt({ receipt, packet }).verified, true);
+    const altered = { ...packet, reviewInstructions: { ...packet.reviewInstructions, ...extraField } };
+    const outcome = verifyReceipt({ receipt, packet: altered });
+    assert.equal(outcome.verified, false);
+    for (const field of ["packetSha256", "packetBytes"]) {
+      assert.ok(outcome.violations.some((entry) => entry.rule === "verify.packet.schema" && entry.detail.includes(`packet.binding.${field}`)));
+    }
+  },
+
   "Frozen receipts still verify": () => {
     const compat = path.join(root, "fixtures", "receipt-compat");
     let count = 0;

@@ -1,6 +1,6 @@
 # Walkthrough — the single review cycle, stage by stage
 
-This page describes TORTURE 0.2.0-rc.14. Stable 0.2.0 is a future release.
+This page describes TORTURE 0.2.0-rc.14.
 
 TORTURE is a trust kernel that answers one bounded question: **did a
 separate, fresh, non-editing critic find any material problem with this
@@ -460,11 +460,12 @@ flowchart TB
     REPO["Target repository —<br/>not present in the scratch dir"] -.->|"already reduced to<br/>the packet's evidence"| PK
 ```
 
-The packet is copied in **canonical form** (the same bytes the hash
-covers). The prompt appends the packet's hash and instructs the critic to
+The packet is copied in canonical JSON, including its hash and byte-count
+fields. The hash and byte count both exclude those two self-referential
+fields. The prompt appends the packet's hash and instructs the critic to
 echo it exactly — the answer must bind itself to the specific evidence it
-reviewed. The invocation uses only contract flags: `claude` runs in plan
-mode (analysis permitted, edits not) with no session persistence and an
+reviewed. The adapters request non-editing execution: `claude` uses plan
+mode with restricted tool access, no session persistence and an
 inline output schema; `codex` runs ephemeral, config-ignoring, in a
 read-only sandbox, writing its structured answer to a file. After the
 call, the scratch directory is deleted. The extraction step
@@ -509,7 +510,8 @@ supplied, not a strong operating-system or filesystem isolation
 guarantee: the non-editing flags govern what the runtime is asked to do,
 and depending on the selected runtime a reviewer process may still be
 able to read other accessible paths. The read-only flags are *defense in
-depth* for writes — Stage 10 independently detects edits — and the
+depth* for writes. Stage 10 independently checks for Git-visible changes
+at observation points. The
 isolation evidence recorded on the receipt is deliberately humble,
 `strongIsolationEquivalent: false` with named gaps, because a receipt
 must not overclaim what a CLI flag contract proves.
@@ -687,7 +689,7 @@ never the kernel's.
 **Source:** `deriveRoute` in `src/core/derive-route.ts` and the guard sites
 in `src/run.ts` listed below
 
-Refusals before the critic boundary (invalid range, the prepared-workspace
+Refusals before reviewer execution handling (invalid range, the prepared-workspace
 entry refusals, the preflight refusals for artifact placement, reviewer
 admission, schema and prompt, and the evidence and packet stops) are not in
 this family: they are operational failures with `route: null`, the stop
@@ -706,9 +708,9 @@ An operational failure is never itself a review route. Before route
 derivation it reports `route: null`; after a review route has already been
 derived, that `route` and `routeReason` are preserved, but the result stays
 non-actionable because the required durable receipt was not persisted and
-verified. Every stop before the critic boundary occurs before route
-derivation, so it always reports `route: null`. The stops before the critic
-boundary, each named in `problem`:
+verified. An adapter failure building the invocation can yield `BLOCKED`
+without entering `runtime.invoke`. The operational stops before reviewer
+execution handling are named in `problem`:
 
 | problem | guarded at | meaning |
 | --- | --- | --- |

@@ -1,6 +1,6 @@
 # npm packaging and CI protocol
 
-This page describes TORTURE 0.2.0-rc.14. Stable 0.2.0 is a future release.
+This page describes TORTURE 0.2.0-rc.14.
 
 Status: active release-engineering protocol.
 
@@ -160,10 +160,11 @@ The installed-consumer stage inside `npm run check` builds through `prepack`,
 packs the package, installs the tarball offline, and runs the installed binary.
 The current check workflow is configured for pushes to `main`, pull requests
 targeting `main`, and manual dispatch, on Ubuntu 24.04 with Node 24 only.
-Actions are intentionally disabled due to cost, so this configuration does not
-establish a remote check result. A configured job is not evidence it passed;
-the release evidence must identify the actual results and any untested
-combinations. The publish job remains on Ubuntu with Node 24.
+This configuration does not establish a remote check result. The
+[RC14 integration record](maintainer/0.2.0-rc.14-integration-validation.md)
+documents what ran and the Actions setting at the time. Record actual
+results and untested combinations for each candidate. The publish job is
+configured for Ubuntu with Node 24.
 
 Publishing must use the same source revision that passed the release gates. Do
 not publish from an unverified working tree or silently rebuild from a

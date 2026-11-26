@@ -15,8 +15,9 @@ export const PREPARE_SUBJECT_USAGE = `usage:
 
 Creates a disposable review repository outside the source, at the exact
 candidate. --current reproduces the source's current tracked and
-non-ignored untracked state there as a temporary candidate commit. The
-source branch, index, HEAD and working files are never changed. It reads no
+non-ignored untracked state there as a temporary candidate commit. It
+refuses tracked entries marked assume-unchanged or skip-worktree. The
+preparation code does not write to the source. It reads no
 intent, runs no declared checks and invokes no critic; that is
 \`torture run\` (\`--prepare-only\` builds the packet without a critic).
 
@@ -156,6 +157,13 @@ export function prepareSubject(request: PrepareSubjectRequest, dependencies: Pre
       : expect("invalid-candidate", "candidate does not resolve to a commit", () => readSource(source, ["rev-parse", "--verify", `${request.candidate}^{commit}`]).toString().trim());
     expect("invalid-range", "base is not an ancestor of the candidate", () => readSource(source, ["merge-base", "--is-ancestor", base, originalCandidate]));
     Object.assign(known, { base, originalCandidate, sourceHead });
+    if (request.current) {
+      const indexEntries = expect("source-index-unavailable", "cannot inspect tracked source index flags", () => readSource(source, ["ls-files", "-v", "-z"]));
+      const flagged = indexEntries.toString().split("\0").find((entry) => /^[a-zS] /.test(entry));
+      if (flagged !== undefined) {
+        throw new PreparationFailure("unsafe-current-index-flags", `Git marks ${JSON.stringify(flagged.slice(2))} assume-unchanged or skip-worktree. Use a checkout without these flags for --current, or review committed changes instead.`);
+      }
+    }
     // Require an existing parent so a rejected path can never create
     // directories in the source. realpath also resolves symlinked ancestors
     // before the check, and the subject is created under the resolved path.

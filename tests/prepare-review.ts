@@ -79,6 +79,26 @@ try {
   assert.equal(readFileSync(path.join(historical.repo, "tracked.txt"), "utf8"), "base\n");
   assert.equal(git(source, "status", "--porcelain", "--untracked-files=all"), beforeHistorical);
 
+  for (const flag of ["assume-unchanged", "skip-worktree"]) {
+    git(source, "update-index", `--${flag}`, "middle.txt");
+    const flaggedContent = `working edit under ${flag}\n`;
+    file("middle.txt", flaggedContent);
+    const indexBytes = readFileSync(path.join(source, ".git", "index"));
+    const flagged = spawnSync(process.execPath, [script, "--source", source, "--base", committed, "--current", "--temp-parent", work], { encoding: "utf8" });
+    assert.equal(flagged.status, 21, `${flag}: ${flagged.stdout || flagged.stderr}`);
+    const result = JSON.parse(flagged.stdout);
+    assert.equal(result.prepared, false);
+    assert.equal(result.problem, "unsafe-current-index-flags");
+    assert.match(result.detail, /middle\.txt/);
+    const committedWithFlag = prepare(base, "--candidate", committed);
+    assert.equal(committedWithFlag.candidate, committed);
+    assert.equal(committedWithFlag.temporaryCommit, false);
+    assert.equal(readFileSync(path.join(committedWithFlag.repo, "middle.txt"), "utf8"), "line1\nline2\nline3\nline4\nline5\n");
+    assert.deepEqual(readFileSync(path.join(source, ".git", "index")), indexBytes);
+    assert.equal(readFileSync(path.join(source, "middle.txt"), "utf8"), flaggedContent);
+    git(source, "update-index", `--no-${flag}`, "middle.txt");
+  }
+
   // Final working-file state includes both index and worktree, deletion,
   // rename, and non-ignored untracked content. Ignored content stays out.
   file("tracked.txt", "staged\n");

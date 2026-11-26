@@ -1,6 +1,6 @@
 # Review routes
 
-This page describes TORTURE 0.2.0-rc.14. Stable 0.2.0 is a future release.
+This page describes TORTURE 0.2.0-rc.14.
 
 TORTURE resolves a completed review to one of four routes.
 
@@ -71,13 +71,13 @@ TORTURE itself does not perform the repair or automatically start the next revie
 
 The causes a current kernel records, each as the receipt's `routeReason`:
 
-- reviewer execution failure or timeout (`reviewer-*`);
+- reviewer failure or timeout (`reviewer-*`), including adapter setup failure before `runtime.invoke`;
 - an invalid or contradictory judgment (`invalid-judgment`), which includes an approval recorded against a failed or timed-out declared check;
 - the critic's own valid `BLOCKED` judgment (`valid-judgment`), for example for evidence it needed and did not have;
 - the exit workspace observation unavailable (`workspace-observation-unavailable`);
 - a source change observed across the critic boundary, between the observation taken after evidence capture and the exit observation (`critic-time-source-mutation`). The name bounds a time window and attributes no actor. Receipts from kernels up to 0.2.0-rc.12 record it for the wider window from entry to exit, declared checks included.
 
-A stop before the critic boundary is not `BLOCKED` and not a route. An unadmitted reviewer, an unavailable prompt or schema, an invalid range, an unacceptable or unobservable review workspace at entry, a review workspace found changed or unobservable after evidence capture (`evidence-time-source-mutation`, for example a declared check that wrote into it), and evidence or packet failures are operational failures: `route: null`, the stop named in `problem`, no receipt. See [calling-torture.md](calling-torture.md). Receipts from earlier kernels can record some of these as `BLOCKED`; they still verify.
+Preparation, preflight, evidence, packet, and pre-critic workspace stops are operational failures: `route: null`, the stop named in `problem`, no receipt. An adapter failure building the invocation is different: it can yield `BLOCKED` with `reviewerInvocation: "not-invoked"`. Read [invocation state](calling-torture.md#operational-failures-and-invocation-state) separately from the route. Receipts from earlier kernels can record some operational stops as `BLOCKED`; they still verify.
 
 A blocked result should be read through its `routeReason`, validation violations, reviewer execution record, and critic findings where present.
 
