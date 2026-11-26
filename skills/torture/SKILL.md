@@ -8,7 +8,7 @@ description: Review current or committed code through a disposable Git candidate
 
 Use this skill when a human asks a coding agent to check work with TORTURE. The source workspace is the user's real repository. It may be dirty. The review workspace is a disposable Git repository prepared outside the source project. Only the review workspace must be Git-clean at the exact candidate before the kernel runs.
 
-The worker made or handles the change. You are the caller; you may also be the worker. The critic receives the admitted review packet in a fresh context, not your conversation or hidden reasoning. It cannot edit the candidate. With the Claude reviewer its file tools are confined to the scratch directory holding the packet and it has no shell; the Codex reviewer's reads are not confined. Neither is an operating-system isolation guarantee.
+The worker made or handles the change. You are the caller; you may also be the worker. The critic receives the admitted packet in a fresh context, not your conversation or hidden reasoning. The critic must work from the packet and must not edit. The adapters request non-editing execution; restrictions depend on the reviewer CLI and are not an OS isolation guarantee. Codex reads are not confined to the packet. A live review passes the packet to the selected CLI, which normally sends it to its vendor's hosted model. See the [reviewer boundary](https://github.com/vuvuvu/torture/blob/main/docs/trust-model.md#reviewer-boundary).
 
 ## Start with the request
 

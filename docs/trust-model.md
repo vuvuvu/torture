@@ -1,6 +1,6 @@
 # Trust model
 
-This page describes TORTURE 0.2.0-rc.14. Stable 0.2.0 is a future release.
+This page describes TORTURE 0.2.0-rc.14.
 
 TORTURE separates the work that produced a change from the review that judges the evidence for that change.
 
@@ -76,9 +76,10 @@ For current uncommitted work, the skill reproduces the requested source state in
 
 ## Evidence identity
 
-The packet is canonically represented and bound by `packetSha256`.
-
-The hash identifies the exact evidence packet presented for review.
+`packetSha256` binds the canonical JSON value of the packet. The hash and
+reported canonical byte count include own JSON object keys, including nested
+keys, and exclude the two self-referential fields. The hash does not bind
+the formatting or key order of a pretty-printed packet file.
 
 Declared checks are run by TORTURE and recorded as evidence; a worker statement that a check passed does not replace the recorded check result.
 
@@ -90,7 +91,7 @@ Evidence not present in the packet is not silently treated as if the critic saw 
 
 Before evidence collection and reviewer spend, TORTURE observes the Git review workspace.
 
-This is the caller-prepared temporary review repository, not the user's source workspace. The skill leaves the source branch, index, HEAD, and working files alone.
+This is the caller-prepared temporary review repository, not the user's source workspace. Preparation does not write to the source. Declared checks can write to accessible paths outside their extraction, including the user's source; observe and report source preservation rather than inferring it from the review.
 
 For the current review contract, the workspace must be:
 
@@ -110,7 +111,7 @@ Reviewer runtimes are adapters around installed coding-agent CLIs.
 
 The current adapters support Codex and Claude. The caller selects which one runs a live review; TORTURE never chooses or substitutes a runtime.
 
-TORTURE does not pass a model identifier or reasoning-effort override, and both adapters skip the reviewer CLI's user configuration files (Claude `--restricted`, Codex `--ignore-user-config`), so a model or effort set there does not reach the critic. The model that reviews is therefore the selected CLI's own default for the signed-in account, which TORTURE neither chooses nor attests. See [reviewer setup](reviewer-setup.md#model-and-effort). An explicitly logged-out runtime is not admitted; an unrecognized authentication state may still be admitted and fail at invocation.
+TORTURE does not pass a model identifier or reasoning-effort override. Both adapters request that the CLI skip user configuration files. The CLI's defaults and any other configuration it reads determine the model and effort; TORTURE does not attest either. See [reviewer setup](reviewer-setup.md#model-and-effort). An explicitly logged-out runtime is not admitted; an unrecognized authentication state may still be admitted and fail at invocation.
 
 The adapters request fresh, non-editing execution and record the runtime facts used for the review.
 
@@ -152,7 +153,14 @@ If the judgment contradicts those conditions, deterministic validation does not 
 
 These rules act on what the critic recorded, plus one fact the kernel reads from the packet itself: a failed or timed-out declared check blocks approval whatever the critic recorded. Deterministic validation cannot detect a material problem the critic failed to record, and it does not review source semantics.
 
-Nor does it check what a finding says. A finding, its example values and its suggested tests are the critic's claims, and the receipt records them as such. A valid judgment can carry a false example, and its receipt still verifies: in one live rc.13 review, a real floating-point defect came with the false example that `1.1s` gives `1100.0000000000002` (it gives exactly `1100`) and a suggested test that passed before any repair. Telling that free text contradicts recorded output is a semantic reading, and the kernel does not attempt it. The critic prompt asks the critic to mark values it derived without recorded execution and to acknowledge packet evidence against its findings; whether a critic does so is unmeasured. The bundled skill tells the caller to label what it relays as observed or critic-derived, and to report a contradiction as a dispute apart from the route and receipt. What does become mechanical is a declared check: a test that fails while the defect is present, declared in a later review of a repair, makes an approval of a no-op repair inadmissible. `tests/evidence-integrity.ts` pins these boundaries. Whether a critic searched hard enough is measured separately (`scripts/adversarial-probe.ts`) against the recorded reviewer configuration and provenance, and is not a guarantee of the kernel. The underlying model identity may be unknown; current measurements do not attest it, and results may depend on it even when it is not observable through the reviewer boundary (D2 in the [integration protocol](integration-protocol.md#d2-reviewer-and-policy-identity)).
+Treat findings, example values and suggested tests as the critic's claims.
+Compare them with the packet before acting. Report contradictions separately
+from the recorded route; a valid receipt can carry a false example. Before
+relying on a proposed regression, check that it fails when the defect is
+present. If that check is declared in a later review and fails, the kernel
+cannot admit approval. The [evidence-integrity changelog](../CHANGELOG.md#evidence-integrity)
+records an example from rc.13. [Critic diligence](integration-protocol.md#what-is-enforced-and-what-is-measured)
+is measured separately from admission.
 
 ## Routes
 
@@ -190,7 +198,7 @@ If receipt persistence fails after a completed review, the completed receipt val
 
 It can re-check supported structural and binding invariants, including packet identity, judgment validity under the supported receipt rules, and route derivation. For a receipt that records a critic judgment, judgment validity means the validity flag and the ordered rule ids of recorded violations, re-derived from that judgment and the packet, not their wording. For a receipt that records no judgment (a skipped review, or critic output that could not be read as a judgment), verify checks only that the receipt records `valid: false`; the recorded rule ids are not re-derived.
 
-It does not rerun the original critic.
+It does not rerun the original critic or authenticate the artifacts, reviewer, or model. Check provenance separately if you need to establish who produced an artifact.
 
 ## Scope of one review
 

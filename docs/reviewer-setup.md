@@ -1,6 +1,6 @@
 # Reviewer setup
 
-This page describes TORTURE 0.2.0-rc.14. Stable 0.2.0 is a future release.
+This page describes TORTURE 0.2.0-rc.14.
 
 TORTURE's critic is an installed coding-agent CLI that you have already
 logged in to. The two bundled adapters are this subscription-CLI family:
@@ -51,25 +51,20 @@ start a new review.
 
 ## Where the code goes
 
-The [trust model](trust-model.md#reviewer-boundary) states this once: a
-live review passes the packet to the reviewer CLI, which normally sends it
-to its vendor's hosted model, and the Codex adapter's reads are not
-confined to the packet.
+A live review passes the packet to the reviewer CLI, which normally sends
+it to its vendor's hosted model. Review the source selection, supporting
+files and check commands before authorizing that transfer. See the
+[trust model](trust-model.md#reviewer-boundary).
 
 ## Isolation
 
-- **Claude:** runs in plan mode with `--restricted`,
-  `--disallowedTools WebSearch` and `--strict-mcp-config`. Its file tools
-  are confined to the scratch directory holding the packet, it has no
-  shell, and WebFetch is removed. `--disallowedTools` is passed to remove
-  WebSearch. Saved adapter/control measurements on Claude Code 2.1.326
-  observed that removal; the file-tool and shell measurements on 2.1.284
-  were also repeated. These dated results do not establish behavior on your
-  installed version, and receipt metadata retains its earlier conservative
-  gaps. Network access is otherwise not constrained. These are permission flags, not an
-  operating-system sandbox.
-- **Codex:** runs with a read-only sandbox, which limits writes, not reads.
-  Its read isolation has not been measured.
+- **Claude:** requests plan mode with `--restricted`,
+  `--disallowedTools WebSearch` and `--strict-mcp-config` to limit file and
+  tool access. The [historical measurements](trust-model.md#reviewer-boundary)
+  describe observed file, shell and tool behavior on named CLI versions.
+  These flags are not an OS sandbox or a general network restriction.
+- **Codex:** requests a read-only sandbox. It restricts writes and does not
+  confine reads to the packet; the reviewer can access other readable paths.
 
 The receipt records the boundary each adapter used. The
 [trust model](trust-model.md#reviewer-boundary) has the measurements.

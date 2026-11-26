@@ -55,7 +55,7 @@ Verification confirms supported artifact invariants, not semantic correctness or
 
 ## Findings are the critic's claims
 
-Every finding, verdict, example value, reproduction and suggested test in the result is what the critic recorded. Verification shows the receipt records it consistently; it does not show that any of it is true, and a valid judgment is not a factual one. TORTURE admits no execution as evidence except the packet's declared checks: the Claude reviewer has no shell, and anything another reviewer runs is not part of the packet. So a concrete value or behaviour a finding states is the critic's derivation unless the finding cites the packet for it. The critic is asked to mark such values `(derived, not recorded in the packet)`, but an unmarked value is not thereby observed.
+Every finding, verdict, example value, reproduction and suggested test in the result is what the critic recorded. Verification shows the receipt records it consistently; it does not show that any of it is true, and a valid judgment is not a factual one. Only execution recorded by the packet's declared checks counts as execution evidence. Anything a reviewer runs is outside that evidence, regardless of the reviewer's tool access. A concrete value or behaviour a finding states is the critic's derivation unless the finding cites the packet for it. The critic is asked to mark such values `(derived, not recorded in the packet)`, but an unmarked value is not thereby observed.
 
 Before you repeat a finding's example, value or reproduction as fact, look for it in the packet (`artifacts.packet`): a declared check's recorded `stdout` or `stderr`, the `diff`, or `supportingContents`. Then label what you relay:
 

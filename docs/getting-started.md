@@ -6,20 +6,18 @@ terminal or through a coding agent that supports skills, such as Codex or
 Claude Code. Terminal users can skip copying and activating the agent skill
 in section 4; both paths need the same CLI and legitimate review inputs.
 
-Tested in CI on Linux (Ubuntu 24.04) with Node 24 and 26. The 0.2.0 CI
-configuration adds macOS 15 jobs; this page does not claim they have
-passed. Other platforms are not tested.
+The check workflow is configured for Ubuntu 24.04 with Node 24. See
+[packaging and CI](npm-packaging-and-ci.md#ci-protocol) for the distinction
+between configured jobs and recorded test runs.
 
 ## Which version this page describes
 
 This page describes the repository development candidate **0.2.0-rc.14**.
 Install it from its local package tarball
-([section 3a](#3a-before-publication-install-the-candidate-tarball)). Stable
-**0.2.0** remains a future release; section 3b applies only after its publication.
-Public npm `latest` is **0.1.3**, checked 4 November 2026. RC14 has not been
-published by this preparation. Version **0.1.3** has only `run` and `verify`,
-so it fails at the first command of the RC14 skill (`torture review`). An unpinned install can
-select an older release; do not continue with a 0.1.x CLI.
+([section 3a](#3a-before-publication-install-the-candidate-tarball)).
+The registry instructions in section 3b apply only after publication.
+Version **0.1.3** has only `run` and `verify` and cannot run the RC14
+skill. If you have it installed, see [upgrading from 0.1.3](#upgrading-from-013).
 
 ## 1. Prerequisites
 
@@ -316,6 +314,8 @@ to review a committed candidate.
 For either path, compare the changed paths, base and candidate, included
 untracked files and every omission with the requested review. Current mode
 includes all non-ignored untracked files, which can include unrelated work.
+It refuses tracked entries marked assume-unchanged or skip-worktree rather
+than presenting a scope that may omit tracked edits.
 Ignored untracked files are neither enumerated nor included; check for
 material missing evidence yourself. Reject or revise an unintended selection.
 A temporary commit is made again on each call, so its id can differ
@@ -347,7 +347,8 @@ handoff's lifecycle is incomplete, not `BLOCKED`.
 - **Run locally:** declared checks are commands in your review input. Each
   runs on your machine with your normal access, in its own fresh candidate
   extraction, with a scrubbed environment, and can execute the code under
-  review. The disposable candidate is not a sandbox.
+  review. The disposable candidate is not a sandbox; a check can modify files
+  outside its extraction, including your source repository.
 - **Calls:** apart from the reviewer CLI's readiness probe commands, each
   live review cycle makes at most one critic invocation, and TORTURE never
   retries it. TORTURE makes no claim about how many provider or model
@@ -383,7 +384,7 @@ Agent: TORTURE review, lifecycle verified.
 ```
 
 The four routes are `APPROVED`, `LOOP`, `BLOCKED` and `ESCALATE`; the
-[README](../README.md#what-the-result-means) gives their meanings and
+[README](../README.md#read-the-result) gives their meanings and
 [routes](routes.md) how they are derived. "Verified" means the receipt is
 consistent with its packet; it does not prove the software correct, or
 that the critic missed nothing. A changed candidate needs a fresh review.

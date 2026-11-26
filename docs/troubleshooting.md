@@ -1,6 +1,6 @@
 # Troubleshooting
 
-This page describes TORTURE 0.2.0-rc.14. Stable 0.2.0 is a future release.
+This page describes TORTURE 0.2.0-rc.14.
 
 Start with `torture doctor`, run in the environment your agent uses. Each
 entry in its `problems` has a code and a `detail`; the codes are listed
@@ -91,12 +91,10 @@ comes from, then ask the agent to run `command -v torture` to confirm. See
 
 ### `torture doctor` prints the usage text and exits 64
 
-The `torture` that ran is 0.1.x, which has only `run` and `verify`. Check
-`torture --version` and `type -a torture` from the agent. The npm `latest`
-tag points to 0.1.3 as checked on 4 November 2026. Install repository
-candidate 0.2.0-rc.14 from its local tarball. Stable 0.2.0 is a future
-release; `torture@0.2.0` applies only after that version is published. See
-[getting started](getting-started.md#3-install-the-cli-outside-your-project).
+Check the invocation for unsupported arguments and run `torture --version`
+and `type -a torture` from the agent. Version 0.1.3 has only `run` and
+`verify`; an older binary on the agent's `PATH` may be the cause. For the
+RC14 skill, install the matching [candidate tarball](getting-started.md#3-install-the-cli-outside-your-project).
 
 ### The skill does not appear in the agent
 
@@ -166,6 +164,14 @@ Preparation lists what it left out in `omittedEvidence`, and ignored files
 are never included automatically. If an omitted file matters to the review,
 incorporate it into the candidate or disclose it in the intent; do not
 present the review as covering it.
+
+### `unsafe-current-index-flags`
+
+Git reports a tracked entry marked assume-unchanged or skip-worktree. Those
+flags can hide worktree changes, so preparation refuses `--current` before
+creating a candidate. TORTURE does not modify the index. Use a checkout
+without flagged entries or review a committed candidate. For low-level
+callers this is preparation exit `21`, not a `BLOCKED` review route.
 
 ### A temporary review repository was left behind
 

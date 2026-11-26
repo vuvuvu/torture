@@ -9,11 +9,8 @@ function sortValue(value: unknown): unknown {
     return value.map(sortValue);
   }
   if (value !== null && typeof value === "object") {
-    const sorted: Record<string, unknown> = {};
-    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
-      sorted[key] = sortValue((value as Record<string, unknown>)[key]);
-    }
-    return sorted;
+    const object = value as Record<string, unknown>;
+    return Object.fromEntries(Object.keys(object).sort().map((key) => [key, sortValue(object[key])]));
   }
   return value;
 }

@@ -14,6 +14,18 @@ Each public document and the bundled skill references now state the version
 they describe, and the check suite fails when one differs from the package
 version.
 
+### Release preparation fixes
+
+- Current-state preparation now refuses tracked entries marked
+  assume-unchanged or skip-worktree. It leaves the source index unchanged
+  and does not restrict committed-candidate reviews.
+- Canonical packet hashing and byte counting preserve own JSON keys at
+  every depth, including `__proto__`. Ordinary packet encoding is unchanged;
+  the frozen receipt fixtures still verify. An artifact that relied on an
+  omitted key to match its recorded binding no longer verifies.
+- Refreshed the entry guide and review references to separate reviewer
+  judgment, deterministic admission, runtime access and receipt verification.
+
 ### Changes since 0.1.3
 
 - Added public `doctor`, `prepare-subject`, `handoff` and `cleanup-subject`

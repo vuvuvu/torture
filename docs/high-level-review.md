@@ -15,7 +15,6 @@ every lifecycle file. You do not save preparation results, write
 `intent.json`, sequence low-level commands or clean up by hand.
 
 This page describes the repository development candidate 0.2.0-rc.14.
-Stable 0.2.0 is a future release.
 
 ## Two ways to run it
 
@@ -128,6 +127,12 @@ to a committed review. `--source <dir>` selects the repository; the
 default is the Git repository containing the working directory. Your
 source branch, index, `HEAD` and working files are not changed by
 preparation.
+
+Current preparation stops with `unsafe-current-index-flags` if Git lists a
+tracked path marked assume-unchanged or skip-worktree. TORTURE does not clear
+the flags. Use a checkout without those flags or select committed changes.
+See the [source Git rules](calling-torture.md#preparing-the-subject) for how
+configuration affects the candidate.
 
 ## Accepting the scope
 
@@ -245,7 +250,7 @@ Key fields:
   finding that appears only in `stages` is unverified; never report it as
   the review outcome.
 
-## What it will not do
+## Runtime and caller boundaries
 
 - **Choose a reviewer.** `--reviewer` is required. TORTURE does not pick,
   substitute or fall back to another runtime. `--expect-version` is passed
@@ -258,9 +263,9 @@ Key fields:
   candidate is not an operating-system sandbox, and a declared check can
   write elsewhere. Report source preservation as an observation, never as
   a guarantee.
-- **Judge meaning.** Verification confirms that artifacts are consistent
-  under TORTURE's rules, not that the software is correct or that the
-  critic missed nothing.
+- **Interpretation.** The critic assesses the meaning of the evidence.
+  Verification checks artifact consistency, not authenticity or whether the
+  critic's assessment was correct.
 - **Grant authority.** A route is review information. It does not
   authorize repair, another review, commits, merges or deploys.
 

@@ -1,6 +1,6 @@
 # Governance
 
-This page describes TORTURE 0.2.0-rc.14. Stable 0.2.0 is a future release.
+This page describes TORTURE 0.2.0-rc.14.
 
 TORTURE makes a small set of product guarantees. This document states each
 guarantee, what enforces it in this repository, and where its boundary lies.
@@ -13,9 +13,9 @@ Nothing beyond the listed enforcement is promised.
 
 The [integration protocol](integration-protocol.md) is the normative baseline
 for every integration: actors, lifecycle, retry authority and invariants, from
-preparation to cleanup. It states requirements, including ones the current
-implementation does not yet meet, and lists that non-conformance. This
-document states what the repository enforces today.
+preparation to cleanup. It distinguishes requirements from what the commands
+enforce and states what callers must establish separately. This document
+describes the guarantees of this repository.
 
 ## Guarantees
 
@@ -87,11 +87,11 @@ Enforced by:
   derives the route;
 - `src/core/validate-judgment.ts` rejects contradictory route content;
 - `schemas/judgment.schema.json` defines the critic output contract. The
-  bundled reviewer CLIs enforce it on the critic's output; the kernel
-  validator checks the fields its admission rules read and does not refuse
-  an unknown key (a recorded gap, pinned by the judgment-schema parity
-  check, deferred to the next packet version so earlier receipts keep
-  verifying). The schema bounds a verdict `index` at the largest safe
+  adapters ask the reviewer CLIs to enforce it. The kernel validator
+  independently checks the fields its admission rules read. The schema
+  rejects unknown keys; the kernel validator does not, including when
+  verifying earlier receipts. The judgment-schema parity check records
+  this difference. The schema bounds a verdict `index` at the largest safe
   integer, the range the validator already required;
 - `prompts/critic.md` forbids edits and requires packet-hash binding; and
 - `fixtures/check-plan.json` covers fail-closed judgment rules, reviewer
@@ -108,9 +108,9 @@ not detected, and the result's authority statement says so.
 
 Reviewer CLIs sit behind `ReviewerRuntimePort`. Adapters must not pass a
 model identifier or reasoning override, and they skip the reviewer CLI's user
-configuration files (Claude `--restricted`, Codex `--ignore-user-config`), so
-the model is the installed CLI's own default for the signed-in account, not a
-model or effort the user configured. A runtime that explicitly reports it is logged out is not
+configuration files (Claude `--restricted`, Codex `--ignore-user-config`).
+The selected CLI's defaults and any other configuration it reads determine
+the model and effort. A runtime that explicitly reports it is logged out is not
 admitted; unknown auth status can still be admitted. Adapters request fresh,
 non-editing, structured execution and
 record the boundary they actually used. `strongIsolationEquivalent: false`
@@ -327,10 +327,10 @@ versions the verifier explicitly accepts.
 | Critic/validator separation | Runtime port, validator, route derivation | Judgment and reviewer fixtures | `architecture.md`, `trust-model.md` | Semantic correctness is not proven |
 | Model-agnostic, non-editing critic | Reviewer adapters | Source invariant and invocation fixture | `trust-model.md` | No strong isolation guarantee |
 | Fail-closed routing | `derive-route.ts`, `validate-judgment.ts` | Judgment and cycle fixtures | `routes.md` | No crash-proof receipt guarantee |
-| Prepared workspace | `run.ts`, Git adapter | Git and cycle scenarios | `calling-torture.md`, `trust-model.md` | Two-point Git observation only |
+| Prepared workspace | `run.ts`, Git adapter | Git and cycle scenarios | `calling-torture.md`, `trust-model.md` | Entry, pre-critic and exit observations for a live review; no continuous monitoring |
 | Create-only receipt persistence | Artifact store and `run.ts` | Source invariant, store cycle, concurrency test | `routes.md`, `trust-model.md` | Overwrite guard only; no immutable storage, transaction, or crash recovery |
 | Zero-model verification | `verify.ts`, receipt validator | Verify scenario and receipt corpus | CLI help, `trust-model.md` | Consistency, not authentication |
-| Core/ports/adapters boundary | Ports and composition | Recursive core-purity invariant | `architecture.md` | Non-Git state contract remains open |
+| Core/ports/adapters boundary | Ports and composition | Recursive core-purity invariant | `architecture.md` | The supported evidence adapter is Git |
 | Versioned compatibility | Receipt validator and verifier | Legacy/current receipt cases, installed consumer | Package engines and CLI | No broad v1 compatibility |
 
 ## Deliberate non-goals
@@ -371,9 +371,9 @@ work. Crossing one requires a new decision.
    of them needs a new decision.
 4. **Separate validation-policy versioning.** Receipt schema versions exist,
    and new or stricter judgment rules are gated to newer artifact versions,
-   so the installed kernel's current rules re-derive older receipts. A
-   second policy-version system is deferred until a rule change must apply
-   to artifact versions that already exist, which gating cannot express.
+   so the installed kernel's current rules re-derive older receipts. There
+   is no separate policy version. Applying a new rule to an existing artifact
+   version would require a separate compatibility decision.
 
 The integration protocol records further open owner decisions: intent
 provenance, reviewer and policy identity, and TORTURE reviewing TORTURE
