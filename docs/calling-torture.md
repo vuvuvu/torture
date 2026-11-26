@@ -1,6 +1,6 @@
 # Low-level CLI and kernel integration contract
 
-This page describes TORTURE 0.2.0-rc.14.
+This page describes TORTURE 0.2.0.
 
 This page is for harness authors and programmatic callers. The bundled [TORTURE skill](../skills/torture/SKILL.md) is the normal human-facing workflow. The skill uses the high-level `torture review` command, described in [high-level review](high-level-review.md), which composes the commands on this page. They report readiness (`doctor`), prepare the review subject (`prepare-subject`), run one bounded review cycle (`run`), verify its artifacts (`verify`), assemble the lifecycle handoff (`handoff`) and dispose of the subject (`cleanup-subject`); none decides what happens afterward.
 

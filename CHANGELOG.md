@@ -1,15 +1,14 @@
 # Changelog
 
-## 0.2.0 (planned)
+## 0.2.0
 
-The current repository candidate is **0.2.0-rc.14**. RC14 combines
-first-use corrections, evidence integrity changes and guarded Finder metadata
-cleanup. RC13 carried contract consistency corrections, which change what
-callers of earlier candidates see. RC12 corrected the premature stable version metadata
-in the release-preparation branch without changing the implementation. This
-section describes the planned 0.2.0 release changes. Registry installation requires publication; use the [local package instructions](docs/getting-started.md) to
-test an unpublished candidate. Current validation and publication status are
-recorded in the [release preparation record](docs/maintainer/0.2.0-release-readiness.md).
+This changelog describes TORTURE **0.2.0**. The version in source does not
+establish registry publication. Use the [local package instructions](docs/getting-started.md)
+before publication. The [prerelease preparation record](docs/maintainer/0.2.0-release-readiness.md)
+documents earlier validation and its limits. RC14 combined first-use
+corrections, evidence integrity changes and guarded Finder metadata cleanup.
+RC13 carried contract consistency corrections. RC12 corrected premature
+stable version metadata without changing the implementation.
 Each public document and the bundled skill references now state the version
 they describe, and the check suite fails when one differs from the package
 version.
@@ -218,8 +217,9 @@ New in rc.14.
   with Node, including on macOS.
 - Added installed-package regressions for repeated skill upgrades and npm's
   parent-project installation behavior.
-- Added macOS 15 to the CI matrix alongside Ubuntu 24.04, on Node 24 and 26.
-  New job definitions do not establish that remote CI has passed.
+- Earlier release preparation added macOS 15 and Node 26 jobs. The current
+  check workflow configures Ubuntu 24.04 with Node 24. Configuration alone
+  does not establish that remote CI has passed.
 - Reworked first-use, upgrade and troubleshooting guidance around the package
   version being installed and the environment the coding agent actually uses.
 
@@ -231,5 +231,5 @@ critic found every defect. Reviewer model identity is not attested, and
 readiness does not establish invocation-flag compatibility. Declared checks run
 local code; live reviews send their evidence through the selected reviewer CLI.
 
-Fresh validation results and pending release conditions belong in the
-[release preparation record](docs/maintainer/0.2.0-release-readiness.md).
+See the [prerelease preparation record](docs/maintainer/0.2.0-release-readiness.md)
+for historical validation. Release evidence must identify the exact tested revision.
