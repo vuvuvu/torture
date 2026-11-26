@@ -232,8 +232,10 @@ package configuration must register:
 - workflow filename `publish.yml`.
 
 The workflow grants `contents: read` and `id-token: write`. It does not use an
-`NPM_TOKEN`. npm attaches provenance when Trusted Publishing succeeds. No
-GitHub deployment environment is required by the current protocol.
+`NPM_TOKEN`. npm's [automatic provenance](https://docs.npmjs.com/trusted-publishers/#automatic-provenance-generation)
+requires a public source repository and a public package. Trusted Publishing
+from a private repository does not generate provenance. No GitHub deployment
+environment is required by the current protocol.
 
 Publication runs are serialized per tag and are never cancelled in progress.
 The workflow refuses a package version that npm already lists. A failed
