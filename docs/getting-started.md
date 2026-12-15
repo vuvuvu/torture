@@ -86,9 +86,10 @@ systems without `shasum`, use `sha256sum`. For a supplied tarball, compare
 its hash with the maintainer's handoff and obtain the matching source/guide;
 its filename and `--version` output cannot prove that relationship.
 
-The package includes `skills/torture` and its references, but does not include
-`docs/`. Keep the matching checkout for this guide and its documentation
-links. The installed semantic reference is
+The package includes `README.md`, `skills/torture` and its references, but
+not `docs/`. The packaged README carries the essential setup steps, and the
+skill's references carry the doctor remedies. Keep the matching checkout for
+this longer guide and its documentation links. The installed semantic reference is
 `$TOOLING_DIR/node_modules/torture/skills/torture/references/intent-preparation.md`.
 Then install the tarball:
 
@@ -235,7 +236,9 @@ First gather the caller's actual request and the author's explicit account
 of the change. Use the existing [intent-preparation reference](../skills/torture/references/intent-preparation.md#write-the-semantic-input)
 to prepare mission, criteria, truthful intent provenance, genuine worker
 claims, meaningful check commands and relevant evidence. It includes the
-semantic JSON example used by both paths. For `verbatim-request`, include
+semantic JSON example used by both paths. The shorter
+[evidence guide](../skills/torture/references/evidence-guide.md) helps choose
+checks whose output would differ if a claim were false. For `verbatim-request`, include
 the human's request word for word as `callerRequest`. Do not infer worker
 claims from code or invent missing requirements to get past validation.
 If the necessary account is unavailable, stop and obtain it.

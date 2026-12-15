@@ -41,15 +41,17 @@ intentVersion, repo, base or candidate, which TORTURE binds):
   --input <file>          read mission, acceptanceCriteria, intentSource,
                           optional callerRequest, workerClaims, checks and
                           optional supportingFiles, knownRisks, omittedEvidence
-  --input -               read that JSON from stdin (stdin is never read
-                          without this)
+  --input -               read that JSON from stdin (stdin is otherwise
+                          read only for --inspect-packet answers)
 
 scope authority:
   A first call prepares the candidate, shows the actual scope with a token,
   runs no checks or critic, cleans up and exits 23. Repeat the same command
   with --accept-scope <token> to review exactly that scope; a changed
-  source, base, candidate tree, untracked set or omission list invalidates
-  the token before any check runs. Ignored files are never enumerated or
+  source, base, candidate tree, untracked set, omission list or input
+  invalidates the token before any check runs. The token also binds
+  --inspect-packet: a token shown with it is refused without it, and the
+  reverse. Ignored files are never enumerated or
   included. The token is change detection, not authority or identity.
   --accept-scope <token>  accept the scope a previous call displayed
   --interactive           prompt for missing semantics and accept or reject
@@ -65,7 +67,16 @@ options:
   --expect-version <v>    forwarded to the readiness check
   --max-packet-bytes <n>  packet byte budget
   --reviewer-timeout-ms <n>  critic call timeout
-  --json                  print one JSON document; never prompts
+  --json                  print one JSON document; never prompts (with
+                          --inspect-packet it still waits for the answer)
+  --inspect-packet        after the packet is persisted and before the
+                          critic, write one JSONL event to stderr
+                          (event "torture.packet-inspection" with packetPath,
+                          packetSha256 and a fresh challenge) and wait for
+                          one stdin line: "<challenge> <packetSha256>" to
+                          accept, "reject" to decline. Needs --input <file>;
+                          not with --interactive
+  --inspect-packet-timeout-ms <n>  bound on that wait (default 600000)
   --help                  show this help
 
 Declared checks run with your normal machine access; the disposable
@@ -89,7 +100,7 @@ export interface ReviewCliDependencies {
   /** The core's semantic pre-validation; defaults to reviewInputViolations(). */
   reviewInputViolations?: (input: unknown) => readonly unknown[];
   /** Stage stubs or a writer seam forwarded to the core unchanged (tests). */
-  core?: Omit<ReviewDependencies, "acceptScope" | "signal">;
+  core?: Omit<ReviewDependencies, "acceptScope" | "inspectPacket" | "signal">;
   stdin?: Readable & { isTTY?: boolean };
   stdout?: Writable & { isTTY?: boolean };
   stderr?: Writable;
@@ -110,9 +121,13 @@ interface ReviewFlags {
   expectVersion?: string;
   maxPacketBytes?: number;
   reviewerTimeoutMs?: number;
+  inspectPacketTimeoutMs?: number;
   json: boolean;
   interactive: boolean;
+  inspectPacket: boolean;
 }
+
+const INSPECT_TIMEOUT_MAX_MS = 2_147_483_647;
 
 type ParseResult = { ok: true; flags: ReviewFlags } | { ok: false; message?: string; json: boolean; help?: boolean };
 
@@ -126,12 +141,14 @@ const VALUE_FLAGS: Record<string, keyof ReviewFlags> = {
   "--out": "out",
   "--expect-version": "expectVersion",
   "--max-packet-bytes": "maxPacketBytes",
-  "--reviewer-timeout-ms": "reviewerTimeoutMs"
+  "--reviewer-timeout-ms": "reviewerTimeoutMs",
+  "--inspect-packet-timeout-ms": "inspectPacketTimeoutMs"
 };
-const BOOLEAN_FLAGS: Record<string, "current" | "json" | "interactive"> = {
+const BOOLEAN_FLAGS: Record<string, "current" | "json" | "interactive" | "inspectPacket"> = {
   "--current": "current",
   "--json": "json",
-  "--interactive": "interactive"
+  "--interactive": "interactive",
+  "--inspect-packet": "inspectPacket"
 };
 
 /** Parse review arguments. Every refusal is a usage error found before any work. */
@@ -139,7 +156,7 @@ export function parseReviewArgs(argv: string[]): ParseResult {
   const json = argv.includes("--json");
   const fail = (message: string): ParseResult => ({ ok: false, message: `torture review: ${message}`, json });
   if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "help")) return { ok: false, json: false, help: true };
-  const flags: ReviewFlags = { current: false, json: false, interactive: false };
+  const flags: ReviewFlags = { current: false, json: false, interactive: false, inspectPacket: false };
   const seen = new Set<string>();
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index] as string;
@@ -159,9 +176,12 @@ export function parseReviewArgs(argv: string[]): ParseResult {
     if (value === undefined || value.length === 0 || (value.startsWith("-") && !stdinInput)) {
       return fail(`${arg} needs a value, not a missing, empty or option value.`);
     }
-    if (key === "maxPacketBytes" || key === "reviewerTimeoutMs") {
+    if (key === "maxPacketBytes" || key === "reviewerTimeoutMs" || key === "inspectPacketTimeoutMs") {
       if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) <= 0) {
         return fail(`${arg} needs a positive integer.`);
+      }
+      if (key === "inspectPacketTimeoutMs" && Number(value) > INSPECT_TIMEOUT_MAX_MS) {
+        return fail(`${arg} needs a positive integer of at most ${INSPECT_TIMEOUT_MAX_MS}.`);
       }
       flags[key] = Number(value);
     } else if (key === "expectVersion") {
@@ -181,6 +201,15 @@ export function parseReviewArgs(argv: string[]): ParseResult {
   }
   if (flags.interactive && flags.input === "-") {
     return fail("--input - reads stdin, which --interactive needs for prompts; pass --input <file> instead.");
+  }
+  if (flags.inspectPacket && flags.interactive) {
+    return fail("--inspect-packet reads its answer from stdin, which --interactive needs for prompts; choose one.");
+  }
+  if (flags.inspectPacket && (flags.input === undefined || flags.input === "-")) {
+    return fail("--inspect-packet reads its answer from stdin, so the semantic input must come from --input <file>.");
+  }
+  if (flags.inspectPacketTimeoutMs !== undefined && !flags.inspectPacket) {
+    return fail("--inspect-packet-timeout-ms bounds the --inspect-packet wait and needs --inspect-packet.");
   }
   return { ok: true, flags };
 }
@@ -300,6 +329,42 @@ class Prompter {
     if (!this.closed) this.rl.close();
   }
 }
+
+/**
+ * Machine answers for --inspect-packet: one line per request, null at end of
+ * input. It never prompts; the bounded wait is the core's.
+ */
+class LineReader {
+  private readonly rl: Interface;
+  private readonly buffered: string[] = [];
+  private readonly waiting: ((line: string | null) => void)[] = [];
+  private ended = false;
+
+  constructor(input: Readable) {
+    this.rl = createInterface({ input, terminal: false });
+    this.rl.on("line", (line) => {
+      const waiter = this.waiting.shift();
+      if (waiter === undefined) this.buffered.push(line);
+      else waiter(line);
+    });
+    this.rl.once("close", () => {
+      this.ended = true;
+      for (const waiter of this.waiting.splice(0)) waiter(null);
+    });
+  }
+
+  next(): Promise<string | null> {
+    if (this.buffered.length > 0) return Promise.resolve(this.buffered.shift() as string);
+    if (this.ended) return Promise.resolve(null);
+    return new Promise((resolve) => this.waiting.push(resolve));
+  }
+
+  close(): void {
+    if (!this.ended) this.rl.close();
+  }
+}
+
+export const PACKET_INSPECTION_EVENT = "torture.packet-inspection";
 
 const SEMANTIC_PROMPT_NOTE = "Answer from what the human required and what the worker actually claims. Leave a required answer blank to stop with needs-input; nothing is invented for you.";
 
@@ -533,6 +598,10 @@ export function renderHuman(result: Record<string, unknown>): string {
   const reviewer = verifiedReviewer(result);
   if (reviewer !== undefined) lines.push(`Reviewer runtime (verified handoff provenance): ${reviewer}`);
   lines.push(...scopeSummary(result.scope));
+  if (isRecord(result.packetInspection)) {
+    const packetPath = text(result.packetInspection.packetPath);
+    lines.push(`Packet inspection: ${stateOf(result.packetInspection) ?? "unknown"}${packetPath !== undefined ? ` (${packetPath})` : ""}`);
+  }
   if (isRecord(result.verification) && text(result.verification.receiptPath) !== undefined) {
     lines.push(`Receipt: ${result.verification.receiptPath as string}`);
   }
@@ -599,17 +668,22 @@ export async function runReviewCommand(argv: string[], dependencies: ReviewCliDe
   signals.on("SIGINT", onSigint);
   signals.on("SIGTERM", onSigterm);
   let prompter: Prompter | undefined;
+  let answers: LineReader | undefined;
 
   let outcome: ReviewOutcome;
   try {
     outcome = await execute(flags, { ...dependencies, stdin, stderr, cwd }, controller.signal, () => {
       prompter ??= new Prompter(stdin, stderr, controller.signal, onSigint);
       return prompter;
+    }, () => {
+      answers ??= new LineReader(stdin);
+      return answers;
     });
   } catch (error) {
     outcome = cliInternalError(error instanceof Error ? error.message : String(error));
   } finally {
     prompter?.close();
+    answers?.close();
     signals.off("SIGINT", onSigint);
     signals.off("SIGTERM", onSigterm);
   }
@@ -626,7 +700,8 @@ async function execute(
   flags: ReviewFlags,
   io: ReviewCliDependencies & { stdin: Readable; stderr: Writable; cwd: string },
   signal: AbortSignal,
-  prompter: () => Prompter
+  prompter: () => Prompter,
+  answers: () => LineReader
 ): Promise<ReviewOutcome> {
   let input: unknown;
   if (flags.input === "-") {
@@ -675,9 +750,31 @@ async function execute(
     outDir: flags.out === undefined ? undefined : path.resolve(io.cwd, flags.out),
     expectVersion: flags.expectVersion,
     maxPacketBytes: flags.maxPacketBytes,
-    reviewerTimeoutMs: flags.reviewerTimeoutMs
+    reviewerTimeoutMs: flags.reviewerTimeoutMs,
+    inspectPacketTimeoutMs: flags.inspectPacketTimeoutMs
   };
   const coreDependencies: ReviewDependencies = { ...io.core, signal };
+  if (flags.inspectPacket) {
+    // One JSONL event on stderr, one answer line on stdin. stdout keeps
+    // only the final result. A line that is not an exact echo is passed on
+    // as a non-matching answer, which the core refuses.
+    coreDependencies.inspectPacket = async (shown) => {
+      print(io.stderr, JSON.stringify({
+        event: PACKET_INSPECTION_EVENT, version: 1,
+        packetPath: shown.packetPath, packetSha256: shown.packetSha256,
+        challenge: shown.challenge, timeoutMs: shown.timeoutMs,
+        answer: "one stdin line: \"<challenge> <packetSha256>\" to accept, \"reject\" to decline"
+      }));
+      const line = await answers().next();
+      if (line === null) throw new Error("stdin ended before a packet inspection answer");
+      const answer = line.trim();
+      if (answer === "reject") return null;
+      const parts = answer.split(/\s+/);
+      return parts.length === 2
+        ? { challenge: parts[0] as string, packetSha256: parts[1] as string }
+        : { challenge: "", packetSha256: "" };
+    };
+  }
   if (flags.interactive) {
     coreDependencies.acceptScope = async (scope: ReviewScope): Promise<boolean> => {
       if (signal.aborted) return false;

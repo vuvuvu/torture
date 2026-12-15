@@ -1,6 +1,6 @@
 import type { DoctorArgs, DoctorOutcome } from "./doctor.ts";
 import type { PrepareSubjectRequest, PrepareSubjectOutcome } from "./prepare-subject.ts";
-import type { CycleOptions, CycleOutcome } from "./run.ts";
+import type { CycleOptions, CycleOutcome, PacketInspector } from "./run.ts";
 import type { HandoffInput, HandoffOutcome } from "./handoff.ts";
 import type { CleanupSubjectInput, CleanupSubjectOutcome } from "./cleanup-subject.ts";
 
@@ -17,6 +17,27 @@ export interface ReviewRequest {
   expectVersion?: string;
   maxPacketBytes?: number;
   reviewerTimeoutMs?: number;
+  /** Bound on the packet inspection wait; only read when inspectPacket is set. Default 600000. */
+  inspectPacketTimeoutMs?: number;
+}
+
+/**
+ * Opt-in packet inspection: shown once per attempt, after the packet is
+ * persisted and before the critic. `challenge` is fresh for every attempt,
+ * so an answer prepared before the packet existed, or kept from an earlier
+ * attempt, cannot accept this one.
+ */
+export interface PacketInspectionRequest {
+  packetPath: string;
+  packetSha256: string;
+  challenge: string;
+  timeoutMs: number;
+}
+
+/** Acceptance echoes both values exactly. Anything else is not acceptance. */
+export interface PacketInspectionAnswer {
+  challenge: string;
+  packetSha256: string;
 }
 
 /** The actual prepared scope, shown before any checks or critic invocation. */
@@ -44,6 +65,14 @@ export interface ReviewDependencies {
   handoff?: (input: HandoffInput) => HandoffOutcome;
   cleanup?: (input: CleanupSubjectInput) => CleanupSubjectOutcome;
   acceptScope?: (scope: ReviewScope) => boolean | Promise<boolean>;
+  /**
+   * Enables the packet inspection pause. Return the echoed answer to accept;
+   * null, undefined or false declines. Absent, the default flow is unchanged.
+   */
+  inspectPacket?: (request: PacketInspectionRequest) =>
+    PacketInspectionAnswer | null | undefined | false | Promise<PacketInspectionAnswer | null | undefined | false>;
+  /** The inspected cycle used only when inspectPacket is set (tests). */
+  inspectedCycle?: (options: CycleOptions, inspect: PacketInspector) => Promise<CycleOutcome>;
   writeJson?: (file: string, value: unknown) => void;
   signal?: AbortSignal;
 }

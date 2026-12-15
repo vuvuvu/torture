@@ -14,5 +14,5 @@
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*.ts", "check.ts", "scripts/**/*.ts", "tests/protocol-conformance.ts", "tests/adversarial-scenarios.ts", "tests/check-evidence.ts", "tests/review.ts", "tests/review-cli.ts", "tests/isolation-probe.ts"]
+  "include": ["src/**/*.ts", "check.ts", "scripts/**/*.ts", "tests/protocol-conformance.ts", "tests/adversarial-scenarios.ts", "tests/check-evidence.ts", "tests/review.ts", "tests/review-cli.ts", "tests/packet-inspection.ts","tests/isolation-probe.ts"]
 }

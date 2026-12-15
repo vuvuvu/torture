@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setImmediate } from "node:timers/promises";
@@ -14,7 +15,10 @@ import { runDoctor } from "./doctor.ts";
 import { assembleHandoff, authorityBoundary, type HandoffScope } from "./handoff.ts";
 import { prepareSubject, runGit } from "./prepare-subject.ts";
 import type { ReviewDependencies, ReviewOutcome, ReviewRequest, ReviewScope } from "./review-types.ts";
-import { resolveRealPath, runCycle, type CycleOutcome } from "./run.ts";
+import {
+  resolveRealPath, runCycle, runCycleWithPacketInspection,
+  type CycleOptions, type CycleOutcome, type PacketInspectionChallenge, type PacketInspectionVerdict
+} from "./run.ts";
 import { verifyReceipt } from "./verify.ts";
 
 const SEMANTIC_FIELDS = ["mission", "acceptanceCriteria", "intentSource", "callerRequest", "workerClaims", "checks", "supportingFiles", "knownRisks", "omittedEvidence"] as const;
@@ -70,11 +74,94 @@ export function reviewInputViolations(input: unknown): Violation[] {
 class ReviewStop extends Error {
   readonly code: number;
   readonly problem: string;
-  constructor(code: number, problem: string, detail: string) {
+  readonly nextAction?: string;
+  constructor(code: number, problem: string, detail: string, nextAction?: string) {
     super(detail);
     this.code = code;
     this.problem = problem;
+    this.nextAction = nextAction;
   }
+}
+
+// ------------------------------------------------------ packet inspection
+// Opt-in only (deps.inspectPacket). See docs/high-level-review.md "Packet
+// inspection". Without the callback none of this runs.
+const INSPECTION_TIMEOUT_DEFAULT_MS = 600_000;
+const INSPECTION_TIMEOUT_MAX_MS = 2_147_483_647;
+// Stops the caller can resolve by correcting its own preparation.
+const INSPECTION_NEEDS_INPUT = new Set(["packet-inspection-declined", "packet-inspection-mismatch", "packet-inspection-timeout"]);
+const INSPECTION_STOPS = new Set([...INSPECTION_NEEDS_INPUT, "packet-inspection-failed", "packet-changed-during-inspection"]);
+const INSPECTION_NEXT_ACTION = "No critic was invoked. Read the retained packet at packetInspection.packetPath. Correct the review input or selection that produced it, then invoke review again from the start: that prepares a new subject and packet and needs acceptance of the scope it shows. The retained packet is a record, not a resumable state; nothing continues it.";
+
+function firstLine(error: unknown): string {
+  return ((error instanceof Error ? error.message : String(error)).split("\n")[0] ?? "").slice(0, 200);
+}
+
+/**
+ * One bounded answer for one attempt. The challenge is fresh here, so only
+ * a caller that saw this attempt's request can echo it. The record is the
+ * caller-visible state; the verdict is what the kernel acts on.
+ */
+async function inspectPacketOnce(
+  callback: NonNullable<ReviewDependencies["inspectPacket"]>,
+  shown: PacketInspectionChallenge,
+  timeoutMs: number,
+  signal: AbortSignal,
+  record: Record<string, unknown>
+): Promise<PacketInspectionVerdict> {
+  const challenge = randomUUID();
+  Object.assign(record, { state: "pending", packetPath: shown.packetPath, packetSha256: shown.packetSha256, challenge, timeoutMs });
+  const refuse = (state: string, problem: string, detail: string): PacketInspectionVerdict => {
+    record.state = state;
+    record.detail = detail;
+    return { accepted: false, problem, detail };
+  };
+  if (signal.aborted) return refuse("aborted", "aborted", "Review cancelled before packet inspection; the critic was not invoked.");
+  // Monotonic deadline: a timer cannot preempt a callback that blocks the
+  // event loop, so elapsed time is checked again before any acceptance.
+  const started = performance.now();
+  const expired = () => performance.now() - started >= timeoutMs;
+  const timedOut = () => refuse("timed-out", "packet-inspection-timeout", `No packet inspection answer within ${timeoutMs} ms; the critic was not invoked.`);
+  type Settled = { kind: "answer"; value: unknown } | { kind: "failed"; error: unknown } | { kind: "timeout" } | { kind: "aborted" };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: () => void = () => {};
+  let settled: Settled;
+  try {
+    settled = await new Promise<Settled>((resolve) => {
+      timer = setTimeout(() => resolve({ kind: "timeout" }), timeoutMs);
+      onAbort = () => resolve({ kind: "aborted" });
+      signal.addEventListener("abort", onAbort, { once: true });
+      Promise.resolve()
+        .then(() => callback({ packetPath: shown.packetPath, packetSha256: shown.packetSha256, challenge, timeoutMs }))
+        .then((value) => resolve({ kind: "answer", value }), (error: unknown) => resolve({ kind: "failed", error }));
+    });
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", onAbort);
+  }
+  // An abort that lands with an answer still wins: no critic after cancellation.
+  if (settled.kind === "aborted" || signal.aborted) return refuse("aborted", "aborted", "Review cancelled during packet inspection; the critic was not invoked.");
+  if (settled.kind === "timeout" || expired()) return timedOut();
+  if (settled.kind === "failed") return refuse("failed", "packet-inspection-failed", `Packet inspection failed: ${firstLine(settled.error)}`);
+  const answer = settled.value;
+  if (answer === null || answer === undefined || answer === false) {
+    return refuse("declined", "packet-inspection-declined", "The caller declined the captured packet; the critic was not invoked.");
+  }
+  // Malformed answers (wrong type, throwing getters or proxies) never accept.
+  let matches: boolean;
+  try {
+    matches = isPlainObject(answer) && answer.challenge === challenge && answer.packetSha256 === shown.packetSha256;
+  } catch (error) {
+    return refuse("failed", "packet-inspection-failed", `The packet inspection answer could not be read: ${firstLine(error)}`);
+  }
+  // Getters can block or cancel too: recheck both before accepting.
+  if (signal.aborted) return refuse("aborted", "aborted", "Review cancelled during packet inspection; the critic was not invoked.");
+  if (expired()) return timedOut();
+  if (matches) {
+    record.state = "accepted";
+    return { accepted: true };
+  }
+  return refuse("mismatch", "packet-inspection-mismatch", "The answer did not echo this attempt's challenge and packetSha256 exactly; an answer for another attempt or packet is not acceptance. The critic was not invoked.");
 }
 
 // The readiness stop names doctor's problems, so a mistyped --reviewer
@@ -134,6 +221,10 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
       limits: "Synchronous kernel and subprocess work can delay signal handling. Cleanup waits for the active stage to return. SIGKILL and process crashes can leave an owned subject; retained preparation supports guarded manual cleanup."
     }
   };
+  // Present only when the caller opted into packet inspection.
+  const inspectCallback = deps.inspectPacket;
+  const inspection: Record<string, unknown> = { state: "not-reached" };
+  if (inspectCallback !== undefined) result.packetInspection = inspection;
   let exitCode = 23;
   let directory: string | undefined;
   let preparation: Record<string, unknown> | undefined;
@@ -175,7 +266,7 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
     result.problem = expected ? error.problem : "internal-error";
     result.detail = error instanceof Error ? error.message : String(error);
     result.failedStage = stage;
-    result.nextAction = exitCode === 23
+    result.nextAction = expected && error.nextAction !== undefined ? error.nextAction : exitCode === 23
       ? result.scope === null
         ? "Supply the missing caller semantics or an explicit reviewable selection, then invoke review again."
         : "Inspect the actual scope and omissions. If they satisfy the original obligation, repeat the same command with the same input, --accept-scope and the displayed token. Otherwise revise the selection or the input, disclose any revised claims honestly, and inspect the new scope."
@@ -190,6 +281,10 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
     if (!request.reviewer?.trim()) needsInput.push({ field: "reviewer", detail: "Select the reviewer explicitly; there is no fallback." });
     if (!request.current && !request.base?.trim()) needsInput.push({ field: "base", detail: "Supply a base for the committed candidate or explicitly select current mode." });
     if (request.current && request.candidate !== undefined) throw new ReviewStop(64, "usage", "current and candidate cannot both be selected");
+    const inspectTimeoutMs = request.inspectPacketTimeoutMs ?? INSPECTION_TIMEOUT_DEFAULT_MS;
+    if (!Number.isSafeInteger(inspectTimeoutMs) || inspectTimeoutMs <= 0 || inspectTimeoutMs > INSPECTION_TIMEOUT_MAX_MS) {
+      throw new ReviewStop(64, "usage", `inspectPacketTimeoutMs must be a positive integer of at most ${INSPECTION_TIMEOUT_MAX_MS}`);
+    }
     if (needsInput.length > 0) {
       result.needsInput = needsInput;
       throw new ReviewStop(23, "missing-or-invalid-input", "Supply valid caller semantics and command choices before preparing a subject.");
@@ -255,9 +350,15 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
       changedFiles, includedUntracked: [...preparation.includedUntracked as string[]].sort(), omittedEvidence,
       inputSha256: sha256Hex(canonicalize(input))
     };
+    // The token also binds whether packet inspection is on, so a token shown
+    // with the gate cannot be presented without it (a silent downgrade to an
+    // uninspected critic call) or the reverse. Without the gate the hashed
+    // value is exactly `identities`, so existing tokens are unchanged; the
+    // scope's fields and schema are unchanged either way.
+    const tokenBasis = inspectCallback === undefined ? identities : { ...identities, inspectPacket: true };
     const scope: ReviewScope = {
       ...identities, candidate: String(preparation.candidate),
-      token: sha256Hex(canonicalize(identities)), ignoredFiles: IGNORED_FILES
+      token: sha256Hex(canonicalize(tokenBasis)), ignoredFiles: IGNORED_FILES
     };
     result.scope = scope;
     save("scope", scope);
@@ -273,7 +374,7 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
       // does not match is not a decision about this scope: the gate was not
       // reached for it.
       disposition = request.acceptScope === undefined && deps.acceptScope !== undefined ? "rejected" : "not-reached";
-      result.needsInput = [{ field: "acceptScope", detail: request.acceptScope === undefined ? "Inspect the actual scope and omissions, then resubmit with this scope token and unchanged input." : "Scope token does not match this scope and input: the prepared scope or the review input changed since the token was issued. Inspect the new scope and omissions before accepting its token." }];
+      result.needsInput = [{ field: "acceptScope", detail: request.acceptScope === undefined ? "Inspect the actual scope and omissions, then resubmit with this scope token and unchanged input." : "Scope token does not match this scope and input: the prepared scope, the review input or the packet inspection setting changed since the token was issued. A token issued with packet inspection (--inspect-packet) is valid only with it, and one issued without it only without it. Inspect the new scope and omissions before accepting its token." }];
       throw new ReviewStop(23, request.acceptScope === undefined ? "scope-acceptance-required" : "scope-token-mismatch", "No checks or critic were invoked.");
     }
     disposition = "accepted";
@@ -293,12 +394,27 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
     stage = "run";
     // A throw can leave invocation indeterminate. Never turn that into retry authority.
     result.invocation = { state: "indeterminate" };
-    run = (deps.cycle ?? runCycle)({ intent, reviewerName: request.reviewer, outDir: directory, maxPacketBytes: request.maxPacketBytes, reviewerTimeoutMs: request.reviewerTimeoutMs });
+    const cycleOptions: CycleOptions = { intent, reviewerName: request.reviewer, outDir: directory, maxPacketBytes: request.maxPacketBytes, reviewerTimeoutMs: request.reviewerTimeoutMs };
+    if (inspectCallback === undefined) {
+      run = (deps.cycle ?? runCycle)(cycleOptions);
+    } else {
+      // Same single cycle, paused once after the packet is persisted. The
+      // kernel re-reads the persisted packet and re-observes the workspace
+      // after the pause; nothing is rebuilt.
+      run = await (deps.inspectedCycle ?? runCycleWithPacketInspection)(cycleOptions,
+        (shown) => inspectPacketOnce(inspectCallback, shown, inspectTimeoutMs, signal, inspection));
+      if (run.problem === "packet-changed-during-inspection") Object.assign(inspection, { state: "changed", detail: run.detail });
+    }
     stages.run = buildRunCommandOutput(run);
     result.invocation = { state: run.reviewerInvocation };
     save("run", stages.run);
     await safePoint();
     if (run.exitCode === 1) throw new ReviewStop(1, run.problem ?? "kernel-internal-error", run.detail ?? "The existing kernel reported an unexpected internal failure.");
+    if (inspectCallback !== undefined && run.reviewerInvocation === "not-invoked" && run.problem !== undefined && INSPECTION_STOPS.has(run.problem)) {
+      const needsInput = INSPECTION_NEEDS_INPUT.has(run.problem);
+      if (needsInput) result.needsInput = [{ field: "inspectPacket", detail: "Correct your preparation and review again from the start with a fresh scope acceptance; accept a packet only by echoing that attempt's challenge and packetSha256." }];
+      throw new ReviewStop(needsInput ? 23 : 24, run.problem, run.detail ?? "Packet inspection stopped the review before the critic.", INSPECTION_NEXT_ACTION);
+    }
     // Promotion happens below, through verified handoff continuity only.
     exitCode = 24;
     result.status = "operational-failure";

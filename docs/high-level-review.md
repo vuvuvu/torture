@@ -64,8 +64,8 @@ terminal. There is no `--yes` and no bare `--accept-scope`.
 
 The input file holds the caller-owned fields of the existing review intent
 (version 2). It is **your** file: write it anywhere outside the source
-repository, or pass it on stdin with `--input -`. Stdin is never read
-without `--input -`.
+repository, or pass it on stdin with `--input -`. Otherwise stdin is read
+only for the [packet inspection](#packet-inspection-opt-in) answer.
 
 ```json
 {
@@ -160,7 +160,10 @@ temporary commit was made, changed paths, included untracked files, the
 omissions (those you declared in `omittedEvidence` plus those preparation
 reported), and your review input: the mission, acceptance criteria, intent
 source, caller request, worker claims, checks, supporting files and known
-risks. It does not cover temporary paths, preparation ids or
+risks. It also covers whether [packet inspection](#packet-inspection-opt-in)
+is on: a token shown with `--inspect-packet` is refused without it, and a
+token shown without it is refused with it, so the two calls must agree on
+that flag. It does not cover temporary paths, preparation ids or
 temporary-commit timestamps, so re-preparing unchanged work with unchanged
 input gives the same token. A temporary commit is made again on each call,
 so its id usually differs between the two calls while the candidate tree
@@ -203,6 +206,57 @@ selection or the source state, and revise your own input truthfully:
 resupply the original obligation, keep the worker claims honest, and
 disclose the gap in `knownRisks` or `omittedEvidence`. Revised input needs
 a new token: a call with the old one stops and shows the scope again.
+
+## Packet inspection (opt-in)
+
+Use `--inspect-packet` when you want to read the actual packet before the
+critic call is spent. It requires `--input <file>` and cannot be combined
+with `--interactive`. Pass it on both the scope call and the accepting
+call. The scope token binds the setting, so if you leave it off the second
+call by mistake, that call stops with `scope-token-mismatch` before any
+check or critic runs. It does not silently run an uninspected review.
+After the packet is persisted and self-checked,
+TORTURE writes one JSONL line to stderr:
+
+```json
+{"event":"torture.packet-inspection","version":1,"packetPath":"…/packet.json","packetSha256":"…","challenge":"…","timeoutMs":600000,"answer":"…"}
+```
+
+It then waits for one line on stdin, for at most `timeoutMs`
+(`--inspect-packet-timeout-ms <n>`, default 600000). The `challenge` is new
+for every attempt, so to accept you must echo this attempt's values:
+`<challenge> <packetSha256>`. To decline, send `reject`. With `--json`
+there is still no human prompt, but the command waits for this answer.
+stdout still gets only the final result. A program calling `review()` passes an
+`inspectPacket` callback. It receives the same fields and accepts by
+returning `{ challenge, packetSha256 }`. `null` declines.
+
+On acceptance, nothing is rebuilt. Before the critic, TORTURE re-reads the
+persisted packet, which must still equal the packet captured in memory
+exactly. It also observes the review workspace again, after the pause. The
+critic receives that same packet. The packet does not change if your source
+changes during the pause.
+
+Any other answer means no critic is invoked, no route is recorded and no
+receipt is written. The packet is kept in the lifecycle directory, and
+`packetInspection` in the result records what happened:
+
+| Answer | `packetInspection.state` | `problem` | Exit |
+| --- | --- | --- | --- |
+| `reject` | `declined` | `packet-inspection-declined` | 23 |
+| a challenge or digest that does not match | `mismatch` | `packet-inspection-mismatch` | 23 |
+| no answer within `timeoutMs` | `timed-out` | `packet-inspection-timeout` | 23 |
+| stdin closed (EOF) | `failed` | `packet-inspection-failed` | 24 |
+| the callback threw an error | `failed` | `packet-inspection-failed` | 24 |
+| packet file changed during the pause | `changed` | `packet-changed-during-inspection` | 24 |
+| review workspace changed during the pause | `accepted` | `evidence-time-source-mutation` | 24 |
+| cancelled (SIGINT or SIGTERM) | `aborted` | `aborted` | 24 |
+
+To recover, correct your input or selection and run `torture review` again
+from the start. That run prepares a new subject and a new packet, and you
+accept the new scope it shows. TORTURE does not retry, and the kept packet
+cannot be resumed or edited. Without `--inspect-packet` the review runs as
+before, and the result has no `packetInspection` field.
 
 ## Results
 
