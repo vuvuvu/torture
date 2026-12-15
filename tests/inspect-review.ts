@@ -5,7 +5,9 @@
 // Pins: one decision per session, forwarded verbatim; zero critic calls on
 // every refusal and exactly one for an accepted corrected packet; fail-closed
 // on wrong digest, another attempt's challenge, timeout, a lost supervisor,
-// an exceeded runtime and duplicate decisions; no live process after a
+// an exceeded runtime and duplicate decisions; an identical start never
+// returns an older packet and never reaches the critic twice after an
+// acceptance unless it names that session; no live process after a
 // session ends; private session files without the caller's environment;
 // the source repository unchanged.
 import assert from "node:assert/strict";
@@ -174,7 +176,8 @@ try {
   await test("usage errors change nothing (exit 64), unknown session is refused (exit 69)", () => {
     for (const args of [
       [], ["start"], ["start", "--", "--json"], ["start", "--", "--inspect-packet"], ["start", "--", "--interactive"],
-      ["start", "--wait-ms", "x", "--", ...reviewArgs()], ["status"], ["status", "--session", "../x"],
+      ["start", "--wait-ms", "x", "--", ...reviewArgs()], ["start", "--supersede", "x", "--", ...reviewArgs()],
+      ["status"], ["status", "--session", "../x"],
       ["accept", "--session", "00000000-0000-0000-0000-000000000000", "--challenge", "a b", "--packet-sha256", "c"],
       ["accept", "--session", "00000000-0000-0000-0000-000000000000"], ["frobnicate"],
       // A runtime bound at or under the pause would stop the review while it waits for the decision.
@@ -199,7 +202,7 @@ try {
     assert.equal(criticCalls().length, 0);
   });
 
-  await test("cut-off start: the id is on stderr at once; the identical start attaches, no second review", async () => {
+  await test("cut-off start: recover by id; a repeat returns no old packet; a changed draft is declined and rescoped", async () => {
     const dirsBefore = sessionDirs().length;
     const runsBefore = runCount();
     // A host that kills the shell call before start returns.
@@ -213,20 +216,39 @@ try {
       });
       cut.on("close", () => reject(new Error(`start ended without announcing a session: ${stderr}`)));
     });
-    assert.equal(announced.attached, false);
+    const session = announced.session as string;
+    sessions.push(session);
+    // Deliberate recovery by id.
+    const recovered = step("status", "--session", session, "--wait-ms", "60000");
+    assert.equal(recovered.code, 75, show(recovered));
+    assert.equal(recovered.out.state, "awaiting-decision");
+    // The draft changes after that start captured it.
+    const original = readFileSync(inputFile);
+    writeInput([{ command: "test \"$(cat a.txt)\" = candidate" }, { command: "true" }]);
     const again = step("start", "--", ...reviewArgs("--accept-scope", token));
-    assert.equal(again.code, 75, show(again));
-    assert.equal(again.out.session, announced.session, "the identical start finds the running session");
-    assert.equal(again.out.attached, true);
-    assert.equal(again.out.state, "awaiting-decision");
-    sessions.push(announced.session);
-    assert.equal(sessionDirs().length, dirsBefore + 1, "only one session was created");
-    assert.equal(runCount(), runsBefore + 1, "only one review ran its checks");
-    const declined = step("decline", "--session", announced.session, "--wait-ms", "60000");
+    assert.equal(again.code, 69, show(again));
+    assert.equal(again.out.problem, "session-in-progress");
+    assert.equal(again.out.session, null, "a refused start names no session of its own");
+    assert.equal(again.out.previousSession.session, session);
+    assert.equal(again.out.previousSession.state, "awaiting-decision");
+    assert.equal(again.out.inspection, undefined, "a refused start shows no packet");
+    assert.ok(!again.stderr.includes("torture.inspect-review.session"), "a refused start announces nothing");
+    assert.equal(sessionDirs().length, dirsBefore + 1, "the repeat created no session");
+    assert.equal(runCount(), runsBefore + 1, "the repeat ran no checks");
+    const declined = step("decline", "--session", session, "--wait-ms", "60000");
     assert.equal(declined.code, 23, show(declined));
     assert.equal(declined.out.review.packetInspection.state, "declined");
     assert.equal(declined.out.decision.reviewOutcome, "declined");
-    await noOrphans(announced.session);
+    // After the decline the same start runs again, and the kernel refuses the changed draft.
+    const fresh = step("start", "--", ...reviewArgs("--accept-scope", token));
+    sessions.push(fresh.out.session);
+    assert.notEqual(fresh.out.session, session);
+    assert.equal(fresh.code, 23, show(fresh));
+    assert.equal(fresh.out.review.problem, "scope-token-mismatch");
+    assert.equal(fresh.out.review.invocation.state, "not-invoked");
+    writeFileSync(inputFile, original);
+    await noOrphans(session);
+    await noOrphans(fresh.out.session);
     assert.equal(criticCalls().length, 0);
   });
 
@@ -384,16 +406,55 @@ try {
     assert.equal(criticCalls().length, 1);
     await noOrphans(session);
     assert.ok(existsSync(finished.out.review.resultPath));
+
+    // The start's output was lost: repeating it starts nothing and names the accepted session.
+    const dirsBefore = sessionDirs().length;
+    const runsBefore = runCount();
+    const repeat = step("start", "--", ...reviewArgs("--accept-scope", corrected));
+    assert.equal(repeat.code, 69, show(repeat));
+    assert.equal(repeat.out.problem, "accepted-session-exists");
+    assert.equal(repeat.out.previousSession.session, session);
+    assert.equal(repeat.out.previousSession.decision.delivered, true);
+    assert.equal(sessionDirs().length, dirsBefore);
+    assert.equal(runCount(), runsBefore);
+    const recovered = step("status", "--session", session);
+    assert.equal(recovered.code, 0, show(recovered));
+    assert.equal(recovered.out.review.route, "APPROVED");
+    // Only the named session can be superseded; a wrong id still names the right one.
+    for (const wrong of [sessions[0]!, "00000000-0000-0000-0000-000000000000"]) {
+      const mismatch = step("start", "--supersede", wrong, "--", ...reviewArgs("--accept-scope", corrected));
+      assert.equal(mismatch.code, 69, show(mismatch));
+      assert.equal(mismatch.out.problem, "accepted-session-exists");
+      assert.equal(mismatch.out.previousSession.session, session);
+    }
+    assert.equal(sessionDirs().length, dirsBefore);
+    // A deliberate new cycle is not blocked; here it is declined.
+    const next = step("start", "--supersede", session, "--", ...reviewArgs("--accept-scope", corrected));
+    assert.equal(next.code, 75, show(next));
+    assert.equal(next.out.state, "awaiting-decision");
+    assert.equal(next.out.supersedes, session);
+    assert.notEqual(next.out.session, session);
+    sessions.push(next.out.session);
+    const nextDeclined = step("decline", "--session", next.out.session, "--wait-ms", "60000");
+    assert.equal(nextDeclined.code, 23, show(nextDeclined));
+    assert.equal(criticCalls().length, 1, "no second critic call");
+    await noOrphans(next.out.session);
+    // A superseded id is stale: reusing it starts nothing.
+    const superseded = step("start", "--supersede", session, "--", ...reviewArgs("--accept-scope", corrected));
+    assert.equal(superseded.code, 69, show(superseded));
+    assert.equal(superseded.out.problem, "supersede-mismatch");
+    assert.equal(sessionDirs().length, dirsBefore + 1);
   });
 
   await test("sessions are private, keep no environment, and leave nothing running; source unchanged", async () => {
     const root = path.join(home, "inspections");
     const locks = readdirSync(root).filter((name) => name.startsWith("active-"));
     for (const lock of locks) {
-      const holder = readFileSync(path.join(root, lock), "utf8").trim();
-      assert.equal(stateOf(holder).state, "awaiting-decision", `only a lost supervisor leaves its start lock (${lock})`);
+      const holder = stateOf(readFileSync(path.join(root, lock), "utf8").trim());
+      const accepted = holder.decision?.kind === "accept" && holder.decision.delivered === true;
+      assert.ok(accepted || holder.state === "awaiting-decision", `only an accepted session or a lost supervisor keeps its start lock (${lock})`);
     }
-    assert.ok(locks.length <= 1, `finished sessions release their start locks: ${locks.join(", ")}`);
+    assert.ok(locks.length <= 1, `sessions without an acceptance release their start locks: ${locks.join(", ")}`);
     for (const session of sessionDirs()) {
       const dir = path.join(root, session);
       assert.equal(statSync(dir).mode & 0o777, 0o700, dir);

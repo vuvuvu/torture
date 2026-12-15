@@ -11,11 +11,14 @@
 // pause's deadline.
 //
 // It always runs the `torture` executable found on PATH, the one the skill
-// checked, and reports which file that is. Repeating an identical `start`
-// while that review is still running attaches to the running session
-// instead of starting a second review. Each session lives in a private
-// directory under $TORTURE_HOME/inspections (else ~/.torture/inspections)
-// and is kept after it finishes; nothing resumes or prunes a session.
+// checked, and reports which file that is. A `start` never returns an older
+// session: an identical start (same directory, torture and review arguments)
+// is refused, naming the earlier session, while that session runs or after
+// it delivered an acceptance. Recovery is explicit, by `status --session`;
+// a deliberate new cycle after an acceptance names it with --supersede. Each
+// session lives in a private directory under $TORTURE_HOME/inspections (else
+// ~/.torture/inspections) and is kept after it finishes; nothing resumes or
+// prunes a session.
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -58,7 +61,7 @@ const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const HELPER_FLAGS = new Set(['--inspect-packet', '--json', '--interactive', '--help']);
 
 const USAGE = `usage:
-  inspect-review.mjs start [--wait-ms <n>] [--max-runtime-ms <n>] -- <torture review arguments>
+  inspect-review.mjs start [--wait-ms <n>] [--max-runtime-ms <n>] [--supersede <id>] -- <torture review arguments>
   inspect-review.mjs status --session <id> [--wait-ms <n>]
   inspect-review.mjs accept --session <id> --packet-sha256 <sha256> [--challenge <challenge>] [--wait-ms <n>]
   inspect-review.mjs decline --session <id> [--wait-ms <n>]
@@ -74,9 +77,13 @@ that timeout.
 
   start     launch the review and wait up to --wait-ms (default ${DEFAULT_START_WAIT_MS},
             at most ${MAX_WAIT_MS}) for the packet, a finished review or a stop.
-            It writes the session id to stderr at once. If that call is cut
-            off, run the identical start again: while the review runs it
-            attaches to the same session ("attached": true) and starts nothing
+            It writes the session id to stderr at once; if the call is cut
+            off, recover with status --session <id>. An identical start is
+            refused, starting nothing and naming the earlier session, while
+            that session runs (session-in-progress) or after it delivered an
+            acceptance (accepted-session-exists). --supersede <that id> starts
+            a deliberate new cycle after an acceptance; it never replaces a
+            running session (decline that one first)
   status    report the session; --wait-ms waits for the next decision point
             or the finished review (default 0)
   accept    attest the packet you read with its packetSha256. The helper
@@ -198,7 +205,7 @@ function torturePath() {
   return null;
 }
 
-/** Repeating an identical start must find the same running review. */
+/** An identical start is recognised by directory, torture and review arguments, never by source content. */
 function requestKey(cwd, cli, args) {
   return createHash('sha256').update(JSON.stringify([cwd, cli.realpath, args])).digest('hex');
 }
@@ -222,7 +229,12 @@ function observe(id) {
   const dir = sessionDir(id);
   if (!existsSync(dir)) return { missing: true };
   const state = readJson(path.join(dir, 'state.json'));
-  if (state === undefined) return { dir, state: undefined };
+  if (state === undefined) {
+    // The supervisor writes its first state shortly after start creates the session.
+    const created = Date.parse(readJson(path.join(dir, 'request.json'))?.createdAt ?? '');
+    const young = Number.isFinite(created) && Date.now() - created < SUPERVISOR_START_MS;
+    return { dir, state: undefined, starting: young };
+  }
   if (!TERMINAL.has(state.state)) {
     // A paused or overloaded supervisor is not lost; a dead one, or one far
     // past its own runtime bound (a reused pid), is.
@@ -241,6 +253,10 @@ function report(id, seen, extra = {}) {
     return { exitCode: EXIT_REFUSED, output: { helper: HELPER, session: id, state: null, problem: 'unknown-session', detail: 'No session with this id exists under this TORTURE_HOME.', ...extra } };
   }
   const state = seen.state;
+  if (state === undefined && seen.starting) {
+    return { exitCode: EXIT_PENDING, output: { helper: HELPER, helperVersion: HELPER_VERSION, session: id, sessionDir: seen.dir, state: 'starting', cli: null, inspection: null, decision: null,
+      nextAction: `Starting. Run status --session ${id} --wait-ms 60000.`, ...extra } };
+  }
   if (state === undefined) {
     return {
       exitCode: EXIT_REFUSED,
@@ -303,7 +319,9 @@ const atDecisionPoint = (state) => state.state === 'awaiting-decision' || TERMIN
 async function start(argv) {
   const separator = argv.indexOf('--');
   if (separator === -1) throw new UsageError('start needs -- followed by the torture review arguments');
-  const options = parseOptions(argv.slice(0, separator), ['--wait-ms', '--max-runtime-ms']);
+  const options = parseOptions(argv.slice(0, separator), ['--wait-ms', '--max-runtime-ms', '--supersede']);
+  const supersede = options['--supersede'];
+  if (supersede !== undefined && !SESSION_ID.test(supersede)) throw new UsageError('--supersede must be the session id that the refusal named');
   const reviewArgs = argv.slice(separator + 1);
   if (reviewArgs.length === 0) throw new UsageError('start needs the torture review arguments after --');
   for (const arg of reviewArgs) {
@@ -332,18 +350,27 @@ async function start(argv) {
     const holder = readLock(lock);
     if (holder !== undefined) {
       const seen = await settledStart(holder);
-      if (!seen.missing && !seen.lost && seen.state !== undefined && !TERMINAL.has(seen.state.state)) {
-        announce(holder, true);
-        return report(holder, await waitFor(holder, waitMs, atDecisionPoint), { attached: true });
+      if (running(seen)) {
+        return refuseStart('session-in-progress', holder, seen,
+          `An identical start is still running as session ${holder}. This call started nothing. That session's packet was captured when it started and does not reflect later edits to the input or source.`,
+          `To recover it, run status --session ${holder}. If the input or source changed since it started, or you cannot tell which packet it shows, run decline --session ${holder}, wait for it to finish, then start again from the scope call.`);
       }
-      // The previous identical review ended or its supervisor is gone.
+      if (acceptSent(seen) && supersede !== holder) {
+        return refuseStart('accepted-session-exists', holder, seen,
+          `An identical start already delivered an acceptance in session ${holder}, so its critic call has run or may still run. This call started nothing, so one acceptance never leads to a second critic call.`,
+          `Read that result with status --session ${holder}. A new review of the same request is a new cycle that needs its own authorization; only then repeat this start with --supersede ${holder}.`);
+      }
+      if (supersede !== undefined && supersede !== holder) return refuseSupersede(supersede, holder);
+      // The earlier identical review ended without an acceptance, its supervisor is gone, or it is superseded.
       try { if (readLock(lock) === holder) unlinkSync(lock); } catch {}
+    } else if (supersede !== undefined) {
+      return refuseSupersede(supersede, null);
     }
     const id = randomUUID();
     try {
       writeFileSync(lock, `${id}\n`, { flag: 'wx', mode: 0o600 });
     } catch (error) {
-      if (error?.code === 'EEXIST') continue; // a concurrent identical start won; attach to it
+      if (error?.code === 'EEXIST') continue; // a concurrent identical start won; the next pass refuses
       throw error;
     }
     const dir = path.join(root, id);
@@ -351,15 +378,51 @@ async function start(argv) {
     if (!lstatSync(dir).isDirectory()) throw new Error(`session directory ${dir} is not a directory`);
     writeJsonAtomic(path.join(dir, 'request.json'), {
       helper: HELPER, helperVersion: HELPER_VERSION, session: id, createdAt: new Date().toISOString(),
-      cwd, cli, command: cli.path, args, maxRuntimeMs, lock
+      cwd, cli, command: cli.path, args, maxRuntimeMs, lock, ...(supersede === undefined ? {} : { supersedes: supersede })
     });
     const supervisor = spawn(process.execPath, [SCRIPT, '__supervise', dir], { detached: true, stdio: 'ignore', cwd: dir });
     supervisor.unref();
-    announce(id, false);
+    announce(id);
     await settledStart(id);
-    return report(id, await waitFor(id, waitMs, atDecisionPoint));
+    return report(id, await waitFor(id, waitMs, atDecisionPoint), supersede === undefined ? {} : { supersedes: supersede });
   }
-  return { exitCode: EXIT_REFUSED, output: { helper: HELPER, state: null, problem: 'start-contended', detail: 'Identical starts kept replacing each other; nothing was started by this call. Run the same start again.' } };
+  return { exitCode: EXIT_REFUSED, output: { helper: HELPER, state: null, problem: 'start-contended', detail: 'Identical starts kept replacing each other; nothing was started by this call.' } };
+}
+
+/** The earlier session is still running: its supervisor lives and it has not finished. */
+function running(seen) {
+  return !seen.missing && !seen.lost && seen.state !== undefined && !TERMINAL.has(seen.state.state);
+}
+
+/** An accepting answer reached, or may have reached, the review's stdin. */
+function acceptSent(seen) {
+  if (seen.missing) return false;
+  const decision = seen.state?.decision;
+  if (decision != null) return decision.kind === 'accept' && decision.delivered === true;
+  // A supervisor lost between recording and saving: the answer may have been written.
+  return readJson(path.join(seen.dir, 'decision.json'))?.kind === 'accept';
+}
+
+function refuseStart(problem, holder, seen, detail, nextAction) {
+  return {
+    exitCode: EXIT_REFUSED,
+    output: {
+      helper: HELPER, session: null, state: null, problem, detail,
+      previousSession: { session: holder, sessionDir: sessionDir(holder), state: seen.lost ? 'supervisor-lost' : seen.state?.state ?? null, decision: seen.state?.decision ?? null },
+      nextAction
+    }
+  };
+}
+
+function refuseSupersede(supersede, holder) {
+  return {
+    exitCode: EXIT_REFUSED,
+    output: {
+      helper: HELPER, session: null, state: null, problem: 'supersede-mismatch',
+      detail: `--supersede ${supersede} does not name the latest session of this identical start (${holder ?? 'none'}). Nothing was started.`,
+      nextAction: holder === null ? 'Run the start without --supersede.' : `Read status --session ${holder}; pass --supersede only with the session a refusal named.`
+    }
+  };
 }
 
 function readLock(lock) {
@@ -372,8 +435,8 @@ function readLock(lock) {
 }
 
 /** The session id goes to stderr before any wait, so a cut-off start still names it. */
-function announce(id, attached) {
-  process.stderr.write(`${JSON.stringify({ event: 'torture.inspect-review.session', session: id, attached, sessionDir: sessionDir(id) })}\n`);
+function announce(id) {
+  process.stderr.write(`${JSON.stringify({ event: 'torture.inspect-review.session', session: id, sessionDir: sessionDir(id) })}\n`);
 }
 
 /** The supervisor's first state write may lag its spawn slightly. */
@@ -395,8 +458,8 @@ async function status(argv) {
   const id = sessionOption(options);
   const waitMs = options['--wait-ms'] === undefined ? 0 : parseWait(options['--wait-ms'], '--wait-ms');
   const first = observe(id);
-  if (first.missing || first.lost || first.state === undefined) return report(id, first);
-  const from = first.state.state;
+  if (first.missing || first.lost || (first.state === undefined && !first.starting)) return report(id, first);
+  const from = first.state?.state ?? 'starting';
   // Wait for a change: the next decision point, or the end.
   const seen = await waitFor(id, waitMs, (state) => TERMINAL.has(state.state) || (state.state !== from && atDecisionPoint(state)));
   return report(id, seen);
@@ -419,6 +482,7 @@ async function decide(argv, kind) {
     const out = report(id, seen, { refused: kind, recorded: false, delivered: false });
     return { exitCode: EXIT_REFUSED, output: { ...out.output, problem, detail } };
   };
+  if (seen.state === undefined && seen.starting) return refuse('not-awaiting-decision', 'The session is starting, not awaiting a decision; nothing was forwarded.');
   if (seen.missing || seen.lost || seen.state === undefined) return report(id, seen, { refused: kind, recorded: false, delivered: false });
   if (seen.state.decision != null || existsSync(path.join(seen.dir, 'decision.json'))) {
     return refuse('decision-already-recorded', 'This session already took its one decision; nothing was forwarded.');
@@ -475,9 +539,13 @@ async function supervise(dir) {
   const state = {
     helper: HELPER, helperVersion: HELPER_VERSION, session: request.session, state: 'starting',
     supervisorPid: process.pid, childPid: null, startedAt: new Date().toISOString(), heartbeatAt: Date.now(),
-    maxRuntimeMs: request.maxRuntimeMs, cli: request.cli, inspection: null, decision: null, review: null
+    maxRuntimeMs: request.maxRuntimeMs, cli: request.cli, ...(request.supersedes === undefined ? {} : { supersedes: request.supersedes }),
+    inspection: null, decision: null, review: null
   };
+  // After a delivered acceptance the lock stays, so an identical start cannot
+  // reach the critic a second time without --supersede.
   const releaseLock = () => {
+    if (state.decision?.kind === 'accept' && state.decision.delivered === true) return;
     try { if (readLock(request.lock) === request.session) unlinkSync(request.lock); } catch {}
   };
   const save = () => {

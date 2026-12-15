@@ -281,9 +281,21 @@ refuses with `torture-not-on-path` and starts nothing. Use it for the scope
 call too, so the token binds the gate. `start` writes the session id to
 stderr at once, then returns when the pause is reached, the review
 finishes, or `--wait-ms` (default 60000) passes. If the host cuts that call
-off, run the identical `start` again: while that review is still running
-it attaches to the same session (`"attached": true`) and starts no second
-review, so the checks do not run twice.
+off, recover the session with `status --session <id>` using the id from the
+call's stderr. A `start` never returns an older session's packet. An
+identical `start` (same directory, `torture` and review arguments) is
+refused with exit 69 and starts nothing in two cases. It gets
+`session-in-progress` while the earlier session runs, and
+`accepted-session-exists` after that session delivered an acceptance. Both
+name the earlier session in `previousSession`, so neither the checks nor the
+critic run twice. The packet a running session shows was captured when it
+started. If you changed the input or source since, decline it and begin
+again with a scope call; the kernel refuses the old token for the changed
+input. After an acceptance, a new cycle of the same request needs its own
+authority; then pass `--supersede <that session>` to `start`. Any other id
+is refused with `supersede-mismatch`, and `--supersede` never replaces a
+running session. A session that ended without an acceptance does not block
+the identical `start`.
 
 At the pause, `inspection` carries the event's `packetPath`,
 `packetSha256`, `challenge` and `deadline`. Read the packet, then `accept`
