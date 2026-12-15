@@ -258,6 +258,51 @@ accept the new scope it shows. TORTURE does not retry, and the kept packet
 cannot be resumed or edited. Without `--inspect-packet` the review runs as
 before, and the result has no `packetInspection` field.
 
+### From one-shot shell calls
+
+An agent whose shell calls each end with their command cannot keep the
+review's stdin open between reading the packet and answering. The skill
+ships `scripts/inspect-review.mjs` for that case, so the agent writes no
+background process or answer file:
+
+```sh
+node <skill>/scripts/inspect-review.mjs start -- --current --reviewer <name> --input <file> --expect-version <v>
+node <skill>/scripts/inspect-review.mjs start -- --current --reviewer <name> --input <file> --expect-version <v> --accept-scope <token>
+node <skill>/scripts/inspect-review.mjs status  --session <id> [--wait-ms <n>]
+node <skill>/scripts/inspect-review.mjs accept  --session <id> --challenge <challenge> --packet-sha256 <sha256>
+node <skill>/scripts/inspect-review.mjs decline --session <id>
+```
+
+`start` runs `torture review <arguments> --inspect-packet --json` under a
+short-lived supervisor, which owns the child's stdin and stderr. Use it for
+the scope call too, so the token binds the gate. `start` returns when the
+pause is reached, the review finishes, or `--wait-ms` (default 60000)
+passes. At the pause, `inspection` carries the event's `packetPath`,
+`packetSha256`, `challenge` and `deadline`. Read the packet, then `accept`
+with the values you inspected or `decline`. The helper forwards that one
+answer verbatim as the line described above, and the kernel judges it:
+a wrong digest or another attempt's challenge is still
+`packet-inspection-mismatch`, and a late answer still finds
+`packet-inspection-timeout`. A session takes one decision. A second
+`accept` or `decline`, a decision when the session is not at the pause,
+and any decision after the supervisor stopped are refused with exit 69 and
+deliver nothing.
+
+Each command prints one JSON document. A finished session exits with the
+review's exit code and carries the review result (without `stages`; the
+full document is at `review.resultPath`). Exit 75 means the session is still
+running; exit 69 means the helper refused or lost the session (`problem`);
+exit 64 is a helper usage error. The supervisor stops the review after
+`--max-runtime-ms` (default two hours) and reports
+`helper-runtime-exceeded`. If the supervisor itself is lost, `status`
+reports `supervisor-lost` with the invocation `unknown`; a review still at
+the pause then sees its stdin close and stops before the critic.
+
+Sessions are private directories under `$TORTURE_HOME/inspections`, else
+`~/.torture/inspections`. They hold the request arguments, state, the
+review's stdout and stderr, and no environment. The helper never edits the
+packet or any run artifact, reruns checks, retries or resumes.
+
 ## Results
 
 `--json` prints exactly one JSON document on stdout; prompts and notices

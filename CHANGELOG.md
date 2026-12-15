@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+Not part of any version yet; the package version stays 0.2.0.
+
+- `torture review --inspect-packet` (opt-in, needs `--input <file>`) pauses
+  after the checks and before the critic. The review prints a
+  `torture.packet-inspection` event with the packet path, its SHA-256 and a
+  challenge, and reads one answer from stdin. A wrong digest or challenge, a
+  timeout or a closed stdin stops before the critic with `not-invoked`.
+- The skill ships `scripts/inspect-review.mjs`, which runs that pause from
+  one-shot shell calls (`start`, `status`, `accept`, `decline`). A bounded
+  supervisor owns the review process; each session takes one decision and
+  forwards it unchanged, so the review still decides whether it matches.
+- The skill's evidence guide adds a packet inspection checklist.
+
 ## 0.2.0
 
 This changelog describes TORTURE **0.2.0**. The version in source does not

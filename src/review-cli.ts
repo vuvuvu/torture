@@ -75,7 +75,9 @@ options:
                           packetSha256 and a fresh challenge) and wait for
                           one stdin line: "<challenge> <packetSha256>" to
                           accept, "reject" to decline. Needs --input <file>;
-                          not with --interactive
+                          not with --interactive. From one-shot shell
+                          calls, use the skill's scripts/inspect-review.mjs
+                          (start, status, accept, decline) instead
   --inspect-packet-timeout-ms <n>  bound on that wait (default 600000)
   --help                  show this help
 

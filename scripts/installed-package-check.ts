@@ -196,7 +196,7 @@ try {
   // always included by npm; README.md and LICENSE are asserted so a future
   // files-array regression cannot silently drop them.
   const environmentReference = "skills/torture/references/environment-and-diagnostics.md";
-  for (const required of ["dist/cli.js", "prompts/critic.md", "schemas/judgment.schema.json", "skills/torture/SKILL.md", "skills/torture/scripts/prepare-review.mjs", "skills/torture/references/intent-preparation.md", "skills/torture/references/results-and-follow-up.md", "skills/torture/references/evidence-guide.md", environmentReference, "package.json", "README.md", "LICENSE"]) {
+  for (const required of ["dist/cli.js", "prompts/critic.md", "schemas/judgment.schema.json", "skills/torture/SKILL.md", "skills/torture/scripts/prepare-review.mjs", "skills/torture/scripts/inspect-review.mjs", "skills/torture/references/intent-preparation.md", "skills/torture/references/results-and-follow-up.md", "skills/torture/references/evidence-guide.md", environmentReference, "package.json", "README.md", "LICENSE"]) {
     assert.ok(entries.includes(required), `tarball must include ${required}`);
   }
 
@@ -728,6 +728,31 @@ try {
   assert.equal(mismatchedReview.result.invocation.state, "not-invoked");
   assert.equal(mismatchedReview.result.cleanup.cleanup, "removed");
 
+  // 18b. The packet inspection helper from the installed package and from
+  // the copied-out skill: --help, and a critic-free scope call through
+  // `start`. The helper adds --inspect-packet, which the scope token binds,
+  // so its token differs from the plain review's. The copied-out helper
+  // finds the installed CLI on PATH.
+  const helperArgs = reviewArgs.filter((arg) => arg !== "review" && arg !== "--json");
+  const helpers: Array<[string, string, NodeJS.ProcessEnv]> = [
+    ["installed inspection helper", path.join(installedPackage, "skills", "torture", "scripts", "inspect-review.mjs"), highLevelEnv],
+    ["copied-out inspection helper", path.join(copiedSkill, "scripts", "inspect-review.mjs"), { ...highLevelEnv, PATH: `${path.dirname(installedBin)}${path.delimiter}${highLevelEnv.PATH}` }]
+  ];
+  for (const [label, helper, env] of helpers) {
+    const help = runCommand(process.execPath, [helper, "--help"], { cwd: consumerDir, env });
+    assert.equal(help.status, 0, `${label} --help failed: ${help.stdout}${help.stderr}`);
+    assert.match(help.stdout, /accept/, `${label} --help must name accept`);
+    const started = runCommand(process.execPath, [helper, "start", "--wait-ms", "120000", "--", ...helperArgs], { cwd: consumerDir, env });
+    assert.equal(started.status, 23, `${label} scope call must finish with the review's exit 23: ${started.stdout}${started.stderr}`);
+    const session = JSON.parse(started.stdout) as { state?: string; review?: Record<string, any> };
+    assert.equal(session.state, "finished", `${label} scope call must finish`);
+    assert.equal(session.review?.problem, "scope-acceptance-required", `${label} must stop at scope acceptance`);
+    assert.match(session.review?.scope?.token ?? "", /^[0-9a-f]{64}$/, `${label} must return a scope token`);
+    assert.notEqual(session.review?.scope?.token, scopedReview.result.scope.token, `${label} token must bind --inspect-packet`);
+    assert.equal(session.review?.invocation?.state, "not-invoked", `${label} scope call invokes no critic`);
+  }
+  assert.equal(existsSync(criticMarker), false, "the inspection helper's scope calls must not reach the critic");
+
   // 19. The documented install with --prefix inside a directory whose parent
   // has a package.json. Without --prefix npm installs into that parent; with
   // it, the CLI and skill stay in the chosen tooling directory and the
@@ -792,4 +817,4 @@ try {
   rmSync(work, { recursive: true, force: true });
 }
 
-console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, shipped skill and README setup links resolve in the package, prepare-only asset resolution, default artifact root, prepare-subject via bin, packaged and copied-out skill script, handoff via bin, cleanup-subject via bin, critic-free installed lifecycle: prepare-only, pre-critic stop, verify, handoff, cleanup; installed doctor and metadata-based skill version templates with drift rejection; --prefix install under a parent package.json; repeated skill copy upgrades an old copy in place)");
+console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, shipped skill and README setup links resolve in the package, prepare-only asset resolution, default artifact root, prepare-subject via bin, packaged and copied-out skill script, packaged and copied-out inspection helper scope call, handoff via bin, cleanup-subject via bin, critic-free installed lifecycle: prepare-only, pre-critic stop, verify, handoff, cleanup; installed doctor and metadata-based skill version templates with drift rejection; --prefix install under a parent package.json; repeated skill copy upgrades an old copy in place)");
