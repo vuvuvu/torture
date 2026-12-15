@@ -10,7 +10,7 @@
 // the source repository unchanged.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,9 +28,14 @@ const SECRET = `canary-${process.pid}-do-not-persist`;
 
 const gitPath = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
 assert.ok(gitPath, "git is required");
+// Git alone, so no other torture beside it (for example a global install) is on PATH.
+const gitBin = path.join(work, "git-bin");
+mkdirSync(gitBin);
+symlinkSync(gitPath, path.join(gitBin, "git"));
+const basePath = [gitBin, "/usr/bin", "/bin"].join(path.delimiter);
 const env: NodeJS.ProcessEnv = {
   HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, LANG: "C",
-  PATH: [fakeBin, path.dirname(gitPath), "/usr/bin", "/bin"].join(path.delimiter),
+  PATH: [fakeBin, basePath].join(path.delimiter),
   TORTURE_HOME: home, TORTURE_TEST_SECRET: SECRET
 };
 
@@ -57,6 +62,11 @@ const judgment = {
 process.stdout.write(JSON.stringify({ type: "result", result: JSON.stringify(judgment) }));
 `, { mode: 0o755 });
 
+// The helper runs only the torture on PATH; here that is this checkout's CLI.
+const cliSource = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+const tortureShim = path.join(fakeBin, "torture");
+writeFileSync(tortureShim, `#!/bin/sh\nexec "${process.execPath}" "${cliSource}" "$@"\n`, { mode: 0o755 });
+
 const git = (...args: string[]) => {
   const result = spawnSync("git", args, { cwd: source, encoding: "utf8", env });
   assert.equal(result.status, 0, result.stderr);
@@ -75,16 +85,22 @@ const head = commit("candidate");
 const sourceBefore = { head, status: git("status", "--porcelain=v1", "--untracked-files=all"), a: readFileSync(path.join(source, "a.txt"), "utf8") };
 
 const inputFile = path.join(work, "input.json");
-const writeInput = (checks: Array<{ command: string }>) => writeFileSync(inputFile, JSON.stringify({
+const slowInputFile = path.join(work, "slow-input.json");
+const writeInput = (checks: Array<{ command: string }>, file = inputFile) => writeFileSync(file, JSON.stringify({
   mission: "Update a.txt to the candidate content.", acceptanceCriteria: ["a.txt contains candidate"],
   intentSource: "harness", workerClaims: ["I changed a.txt to candidate"], checks
 }));
 writeInput([{ command: "test \"$(cat a.txt)\" = candidate" }]);
-const reviewArgs = (...extra: string[]) => ["--source", source, "--base", base, "--reviewer", "claude", "--input", inputFile, ...extra];
+writeInput([{ command: "sleep 6" }], slowInputFile);
+const reviewArgsFor = (file: string, ...extra: string[]) => ["--source", source, "--base", base, "--reviewer", "claude", "--input", file, ...extra];
+const reviewArgs = (...extra: string[]) => reviewArgsFor(inputFile, ...extra);
 
 interface Step { code: number | null; out: any; stderr: string }
 function step(...args: string[]): Step {
-  const result = spawnSync(process.execPath, [helper, ...args], { cwd: work, env, encoding: "utf8", timeout: 180_000 });
+  return stepWith(env, ...args);
+}
+function stepWith(stepEnv: NodeJS.ProcessEnv, ...args: string[]): Step {
+  const result = spawnSync(process.execPath, [helper, ...args], { cwd: work, env: stepEnv, encoding: "utf8", timeout: 180_000 });
   let out: any;
   try { out = JSON.parse(result.stdout); } catch { out = { unparsed: result.stdout }; }
   return { code: result.status, out, stderr: result.stderr };
@@ -125,8 +141,8 @@ async function noOrphans(session: string): Promise<void> {
 const sessions: string[] = [];
 
 /** Prepare-only scope call through the helper (it adds --inspect-packet, which the token binds). */
-function scopeToken(): string {
-  const scoped = step("start", "--", ...reviewArgs());
+function scopeToken(file = inputFile): string {
+  const scoped = step("start", "--", ...reviewArgsFor(file));
   assert.equal(scoped.code, 23, show(scoped));
   assert.equal(scoped.out.state, "finished");
   assert.equal(scoped.out.review.problem, "scope-acceptance-required");
@@ -141,9 +157,13 @@ function awaiting(token: string, ...extra: string[]): Step {
   assert.equal(started.out.state, "awaiting-decision");
   assert.match(started.out.inspection.challenge, /^[0-9a-f-]{36}$/);
   assert.match(started.out.inspection.packetSha256, /^[0-9a-f]{64}$/);
+  assert.equal(started.out.cli.path, tortureShim, "the helper runs the torture on PATH and says so");
   sessions.push(started.out.session);
   return started;
 }
+const sessionDirs = (): string[] => existsSync(path.join(home, "inspections"))
+  ? readdirSync(path.join(home, "inspections")).filter((name) => !name.startsWith("active-")) : [];
+const runCount = (): number => existsSync(path.join(home, "runs")) ? readdirSync(path.join(home, "runs")).length : 0;
 
 let completed = 0;
 async function test(name: string, body: () => void | Promise<void>): Promise<void> {
@@ -156,8 +176,14 @@ try {
       [], ["start"], ["start", "--", "--json"], ["start", "--", "--inspect-packet"], ["start", "--", "--interactive"],
       ["start", "--wait-ms", "x", "--", ...reviewArgs()], ["status"], ["status", "--session", "../x"],
       ["accept", "--session", "00000000-0000-0000-0000-000000000000", "--challenge", "a b", "--packet-sha256", "c"],
-      ["accept", "--session", "00000000-0000-0000-0000-000000000000"], ["frobnicate"]
+      ["accept", "--session", "00000000-0000-0000-0000-000000000000"], ["frobnicate"],
+      // A runtime bound at or under the pause would stop the review while it waits for the decision.
+      ["start", "--max-runtime-ms", "600000", "--", ...reviewArgs()],
+      ["start", "--max-runtime-ms", "5000", "--", ...reviewArgs("--inspect-packet-timeout-ms", "5000")]
     ]) assert.equal(step(...args).code, 64, args.join(" "));
+    const noCli = stepWith({ ...env, PATH: basePath }, "start", "--", ...reviewArgs());
+    assert.equal(noCli.code, 69, show(noCli));
+    assert.equal(noCli.out.problem, "torture-not-on-path");
     const unknown = step("status", "--session", "00000000-0000-0000-0000-000000000000");
     assert.equal(unknown.code, 69);
     assert.equal(unknown.out.problem, "unknown-session");
@@ -170,6 +196,37 @@ try {
     token = scopeToken();
     assert.match(token, /^[0-9a-f]{64}$/);
     await noOrphans(sessions.at(-1)!);
+    assert.equal(criticCalls().length, 0);
+  });
+
+  await test("cut-off start: the id is on stderr at once; the identical start attaches, no second review", async () => {
+    const dirsBefore = sessionDirs().length;
+    const runsBefore = runCount();
+    // A host that kills the shell call before start returns.
+    const announced = await new Promise<any>((resolve, reject) => {
+      const cut = spawn(process.execPath, [helper, "start", "--", ...reviewArgs("--accept-scope", token)], { cwd: work, env });
+      let stderr = "";
+      cut.stderr.on("data", (chunk) => {
+        stderr += chunk;
+        const line = stderr.split("\n").find((entry) => entry.includes("torture.inspect-review.session"));
+        if (line !== undefined) { cut.kill("SIGKILL"); resolve(JSON.parse(line)); }
+      });
+      cut.on("close", () => reject(new Error(`start ended without announcing a session: ${stderr}`)));
+    });
+    assert.equal(announced.attached, false);
+    const again = step("start", "--", ...reviewArgs("--accept-scope", token));
+    assert.equal(again.code, 75, show(again));
+    assert.equal(again.out.session, announced.session, "the identical start finds the running session");
+    assert.equal(again.out.attached, true);
+    assert.equal(again.out.state, "awaiting-decision");
+    sessions.push(announced.session);
+    assert.equal(sessionDirs().length, dirsBefore + 1, "only one session was created");
+    assert.equal(runCount(), runsBefore + 1, "only one review ran its checks");
+    const declined = step("decline", "--session", announced.session, "--wait-ms", "60000");
+    assert.equal(declined.code, 23, show(declined));
+    assert.equal(declined.out.review.packetInspection.state, "declined");
+    assert.equal(declined.out.decision.reviewOutcome, "declined");
+    await noOrphans(announced.session);
     assert.equal(criticCalls().length, 0);
   });
 
@@ -200,24 +257,25 @@ try {
     await noOrphans(session);
   });
 
-  await test("wrong digest is a kernel mismatch: exit 23, no critic", async () => {
-    const started = awaiting(token);
-    const session = started.out.session;
-    const accepted = step("accept", "--session", session, "--challenge", started.out.inspection.challenge, "--packet-sha256", "0".repeat(64), "--wait-ms", "60000");
-    assert.equal(accepted.code, 23, show(accepted));
-    assert.equal(accepted.out.review.problem, "packet-inspection-mismatch");
-    assert.equal(accepted.out.review.invocation.state, "not-invoked");
-    assert.equal(criticCalls().length, 0);
-    await noOrphans(session);
-  });
-
-  await test("another attempt's challenge is a kernel mismatch: exit 23, no critic", async () => {
+  await test("wrong digest or another attempt's challenge: refused, nothing recorded, the decision stays open", async () => {
     const started = awaiting(token);
     const session = started.out.session;
     assert.notEqual(started.out.inspection.challenge, declinedChallenge);
-    const accepted = step("accept", "--session", session, "--challenge", declinedChallenge, "--packet-sha256", started.out.inspection.packetSha256, "--wait-ms", "60000");
-    assert.equal(accepted.code, 23, show(accepted));
-    assert.equal(accepted.out.review.problem, "packet-inspection-mismatch");
+    const typo = step("accept", "--session", session, "--packet-sha256", started.out.inspection.packetSha256.slice(0, 63));
+    assert.equal(typo.code, 69, show(typo));
+    assert.equal(typo.out.problem, "packet-sha256-mismatch");
+    assert.equal(typo.out.recorded, false);
+    assert.equal(typo.out.delivered, false);
+    const stale = step("accept", "--session", session, "--challenge", declinedChallenge, "--packet-sha256", started.out.inspection.packetSha256);
+    assert.equal(stale.code, 69, show(stale));
+    assert.equal(stale.out.problem, "challenge-mismatch");
+    assert.equal(existsSync(path.join(home, "inspections", session, "decision.json")), false, "a refused accept records nothing");
+    const still = step("status", "--session", session);
+    assert.equal(still.code, 75);
+    assert.equal(still.out.state, "awaiting-decision");
+    const declined = step("decline", "--session", session, "--wait-ms", "60000");
+    assert.equal(declined.code, 23, show(declined));
+    assert.equal(declined.out.review.packetInspection.state, "declined");
     assert.equal(criticCalls().length, 0);
     await noOrphans(session);
   });
@@ -228,10 +286,15 @@ try {
     sessions.push(session);
     // The token binds the gate, not its timeout: the same token still applies.
     assert.ok(started.code === 75 || started.code === 23, show(started));
+    // Inside the safety margin before the deadline the helper sends nothing.
+    const early = step("accept", "--session", session, "--packet-sha256", started.out.inspection?.packetSha256 ?? "0".repeat(64));
+    assert.equal(early.code, 69, show(early));
+    assert.ok(["inspection-deadline-passed", "not-awaiting-decision"].includes(early.out.problem), show(early));
+    assert.equal(early.out.delivered, false);
     const finished = step("status", "--session", session, "--wait-ms", "60000");
     assert.equal(finished.code, 23, show(finished));
     assert.equal(finished.out.review.problem, "packet-inspection-timeout");
-    const late = step("accept", "--session", session, "--challenge", finished.out.inspection.challenge, "--packet-sha256", finished.out.inspection.packetSha256);
+    const late = step("accept", "--session", session, "--packet-sha256", finished.out.inspection.packetSha256);
     assert.equal(late.code, 69);
     assert.equal(late.out.problem, "not-awaiting-decision");
     assert.equal(late.out.delivered, false);
@@ -243,13 +306,22 @@ try {
     const started = awaiting(token);
     const session = started.out.session;
     const state = stateOf(session);
+    // A paused supervisor with a stale heartbeat is not lost.
+    process.kill(state.supervisorPid, "SIGSTOP");
+    const statePath = path.join(home, "inspections", session, "state.json");
+    writeFileSync(statePath, JSON.stringify({ ...stateOf(session), heartbeatAt: Date.now() - 60_000 }), { mode: 0o600 });
+    const paused = step("status", "--session", session);
+    assert.equal(paused.code, 75, show(paused));
+    assert.equal(paused.out.state, "awaiting-decision");
+    assert.equal(paused.out.heartbeatStale, true);
+    process.kill(state.supervisorPid, "SIGCONT");
     process.kill(state.supervisorPid, "SIGKILL");
     assert.ok(await gone(state.supervisorPid));
     const lost = step("status", "--session", session);
     assert.equal(lost.code, 69, show(lost));
     assert.equal(lost.out.state, "supervisor-lost");
     assert.equal(lost.out.invocation.state, "unknown");
-    const accept = step("accept", "--session", session, "--challenge", started.out.inspection.challenge, "--packet-sha256", started.out.inspection.packetSha256);
+    const accept = step("accept", "--session", session, "--packet-sha256", started.out.inspection.packetSha256);
     assert.equal(accept.code, 69);
     assert.equal(accept.out.delivered, false);
     assert.ok(await gone(state.childPid), "the review child must not outlive its supervisor at the pause");
@@ -257,13 +329,20 @@ try {
   });
 
   await test("runtime bound: the supervisor stops the review, exit 69, no critic, nothing left running", async () => {
-    const started = awaiting(token, "--max-runtime-ms", "4000");
+    const slowToken = scopeToken(slowInputFile);
+    // Stopped mid-check: TORTURE finishes the running check, then cleans up.
+    const started = step("start", "--max-runtime-ms", "2000", "--wait-ms", "0", "--", ...reviewArgsFor(slowInputFile, "--accept-scope", slowToken, "--inspect-packet-timeout-ms", "1500"));
+    assert.equal(started.code, 75, show(started));
     const session = started.out.session;
+    sessions.push(session);
     const stopped = step("status", "--session", session, "--wait-ms", "60000");
     assert.equal(stopped.code, 69, show(stopped));
     assert.equal(stopped.out.state, "finished");
     assert.equal(stopped.out.problem, "helper-runtime-exceeded");
     assert.equal(stopped.out.review.invocation.state, "not-invoked");
+    // The review stopped at a safe point: its own result, with guarded cleanup done.
+    assert.equal(typeof stopped.out.review.status, "string", show(stopped));
+    assert.equal(stopped.out.review.cleanup.cleanup, "removed", show(stopped));
     assert.equal(criticCalls().length, 0);
     await noOrphans(session);
   });
@@ -281,7 +360,10 @@ try {
     const packet = JSON.parse(readFileSync(started.out.inspection.packetPath, "utf8"));
     assert.deepEqual(packet.checkEvidence.map((entry: any) => entry.command), ["test \"$(cat a.txt)\" = candidate", "test -f a.txt"]);
     const { challenge, packetSha256 } = started.out.inspection;
-    const both = await Promise.all([0, 1].map(() => stepAsync("accept", "--session", session, "--challenge", challenge, "--packet-sha256", packetSha256)));
+    const both = await Promise.all([
+      stepAsync("accept", "--session", session, "--packet-sha256", packetSha256),
+      stepAsync("accept", "--session", session, "--challenge", challenge, "--packet-sha256", packetSha256)
+    ]);
     const winners = both.filter((s) => s.out.recorded === "accept");
     const losers = both.filter((s) => s.out.problem === "decision-already-recorded");
     assert.equal(winners.length, 1, both.map(show).join("\n"));
@@ -293,8 +375,10 @@ try {
     assert.equal(finished.out.review.route, "APPROVED");
     assert.equal(finished.out.review.invocation.state, "invoked");
     assert.equal(finished.out.review.packetInspection.state, "accepted");
+    assert.equal(finished.out.decision.delivered, true);
+    assert.equal(finished.out.decision.reviewOutcome, "accepted");
     assert.deepEqual(criticCalls(), [{ packetSha256 }], "exactly one critic call, on the inspected packet");
-    const after = step("accept", "--session", session, "--challenge", challenge, "--packet-sha256", packetSha256);
+    const after = step("accept", "--session", session, "--packet-sha256", packetSha256);
     assert.equal(after.code, 69);
     assert.equal(after.out.delivered, false);
     assert.equal(criticCalls().length, 1);
@@ -304,7 +388,13 @@ try {
 
   await test("sessions are private, keep no environment, and leave nothing running; source unchanged", async () => {
     const root = path.join(home, "inspections");
-    for (const session of readdirSync(root)) {
+    const locks = readdirSync(root).filter((name) => name.startsWith("active-"));
+    for (const lock of locks) {
+      const holder = readFileSync(path.join(root, lock), "utf8").trim();
+      assert.equal(stateOf(holder).state, "awaiting-decision", `only a lost supervisor leaves its start lock (${lock})`);
+    }
+    assert.ok(locks.length <= 1, `finished sessions release their start locks: ${locks.join(", ")}`);
+    for (const session of sessionDirs()) {
       const dir = path.join(root, session);
       assert.equal(statSync(dir).mode & 0o777, 0o700, dir);
       for (const name of readdirSync(dir)) {

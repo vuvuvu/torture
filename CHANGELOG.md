@@ -11,8 +11,11 @@ Not part of any version yet; the package version stays 0.2.0.
   timeout or a closed stdin stops before the critic with `not-invoked`.
 - The skill ships `scripts/inspect-review.mjs`, which runs that pause from
   one-shot shell calls (`start`, `status`, `accept`, `decline`). A bounded
-  supervisor owns the review process; each session takes one decision and
-  forwards it unchanged, so the review still decides whether it matches.
+  supervisor owns the review process and runs the `torture` on PATH. An
+  identical `start` attaches to a running session instead of starting a
+  second review. `accept` takes the digest of the packet you read and is
+  refused, without using the one decision, when it differs from the shown
+  packet or the deadline is near; the review checks the answer again.
 - The skill's evidence guide adds a packet inspection checklist.
 
 ## 0.2.0

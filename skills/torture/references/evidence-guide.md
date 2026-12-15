@@ -32,7 +32,7 @@ This applies only to an opt-in `--inspect-packet` review (see step 5 of the skil
 - **Sensitivity.** The packet goes to the reviewer's hosted model. Decline if it holds secrets or unrelated private files.
 - **Counterevidence.** Anything that cuts against a claim should be in the packet or disclosed in `knownRisks` or `omittedEvidence`.
 
-If any of these fails, decline with the helper's `decline --session <session>`. Nothing restarts on its own: report the result, or correct your input and make a fresh preview and acceptance as step 5 allows. If the human reserved acceptance, give them these findings and let them decide. Accepting with the challenge and `packetSha256` is your judgment that the packet is fit to send. It does not mean any claim is true.
+If any of these fails, decline with the helper's `decline --session <session>`. Nothing restarts on its own: report the result, or correct your input and make a fresh preview and acceptance as step 5 allows. If the human reserved acceptance, give them these findings and let them decide. Accepting with the `packetSha256` of the packet you read is your judgment that the packet is fit to send. It does not mean any claim is true.
 
 ## After a stop or a route
 

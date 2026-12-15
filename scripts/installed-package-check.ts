@@ -7,7 +7,7 @@
 // version load and packet preparation works. Prompt and judgment-schema
 // assets are inspected separately below; prepare-only skips their admission.
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -731,21 +731,27 @@ try {
   // 18b. The packet inspection helper from the installed package and from
   // the copied-out skill: --help, and a critic-free scope call through
   // `start`. The helper adds --inspect-packet, which the scope token binds,
-  // so its token differs from the plain review's. The copied-out helper
-  // finds the installed CLI on PATH.
+  // so its token differs from the plain review's. Both run the torture on
+  // PATH, the one doctor checked, and name it; without one they start nothing.
   const helperArgs = reviewArgs.filter((arg) => arg !== "review" && arg !== "--json");
+  const helperEnv = { ...highLevelEnv, PATH: `${path.dirname(installedBin)}${path.delimiter}${highLevelEnv.PATH}` };
   const helpers: Array<[string, string, NodeJS.ProcessEnv]> = [
-    ["installed inspection helper", path.join(installedPackage, "skills", "torture", "scripts", "inspect-review.mjs"), highLevelEnv],
-    ["copied-out inspection helper", path.join(copiedSkill, "scripts", "inspect-review.mjs"), { ...highLevelEnv, PATH: `${path.dirname(installedBin)}${path.delimiter}${highLevelEnv.PATH}` }]
+    ["installed inspection helper", path.join(installedPackage, "skills", "torture", "scripts", "inspect-review.mjs"), helperEnv],
+    ["copied-out inspection helper", path.join(copiedSkill, "scripts", "inspect-review.mjs"), helperEnv]
   ];
+  const noTorture = runCommand(process.execPath, [helpers[0]![1], "start", "--", ...helperArgs], { cwd: consumerDir, env: highLevelEnv });
+  assert.equal(noTorture.status, 69, `the helper must refuse without torture on PATH: ${noTorture.stdout}${noTorture.stderr}`);
+  assert.equal((JSON.parse(noTorture.stdout) as { problem?: string }).problem, "torture-not-on-path");
   for (const [label, helper, env] of helpers) {
     const help = runCommand(process.execPath, [helper, "--help"], { cwd: consumerDir, env });
     assert.equal(help.status, 0, `${label} --help failed: ${help.stdout}${help.stderr}`);
     assert.match(help.stdout, /accept/, `${label} --help must name accept`);
     const started = runCommand(process.execPath, [helper, "start", "--wait-ms", "120000", "--", ...helperArgs], { cwd: consumerDir, env });
     assert.equal(started.status, 23, `${label} scope call must finish with the review's exit 23: ${started.stdout}${started.stderr}`);
-    const session = JSON.parse(started.stdout) as { state?: string; review?: Record<string, any> };
+    const session = JSON.parse(started.stdout) as { state?: string; cli?: { path?: string; realpath?: string }; review?: Record<string, any> };
     assert.equal(session.state, "finished", `${label} scope call must finish`);
+    assert.equal(session.cli?.path, installedBin, `${label} must run the torture on PATH`);
+    assert.equal(session.cli?.realpath, realpathSync(installedBin), `${label} must name the file it ran`);
     assert.equal(session.review?.problem, "scope-acceptance-required", `${label} must stop at scope acceptance`);
     assert.match(session.review?.scope?.token ?? "", /^[0-9a-f]{64}$/, `${label} must return a scope token`);
     assert.notEqual(session.review?.scope?.token, scopedReview.result.scope.token, `${label} token must bind --inspect-packet`);

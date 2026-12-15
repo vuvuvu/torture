@@ -269,39 +269,61 @@ background process or answer file:
 node <skill>/scripts/inspect-review.mjs start -- --current --reviewer <name> --input <file> --expect-version <v>
 node <skill>/scripts/inspect-review.mjs start -- --current --reviewer <name> --input <file> --expect-version <v> --accept-scope <token>
 node <skill>/scripts/inspect-review.mjs status  --session <id> [--wait-ms <n>]
-node <skill>/scripts/inspect-review.mjs accept  --session <id> --challenge <challenge> --packet-sha256 <sha256>
+node <skill>/scripts/inspect-review.mjs accept  --session <id> --packet-sha256 <sha256>
 node <skill>/scripts/inspect-review.mjs decline --session <id>
 ```
 
 `start` runs `torture review <arguments> --inspect-packet --json` under a
-short-lived supervisor, which owns the child's stdin and stderr. Use it for
-the scope call too, so the token binds the gate. `start` returns when the
-pause is reached, the review finishes, or `--wait-ms` (default 60000)
-passes. At the pause, `inspection` carries the event's `packetPath`,
+short-lived supervisor, which owns the child's stdin and stderr. It always
+runs the `torture` that `PATH` resolves, the one `doctor` and
+`torture review --help` checked, and reports it as `cli`; without one it
+refuses with `torture-not-on-path` and starts nothing. Use it for the scope
+call too, so the token binds the gate. `start` writes the session id to
+stderr at once, then returns when the pause is reached, the review
+finishes, or `--wait-ms` (default 60000) passes. If the host cuts that call
+off, run the identical `start` again: while that review is still running
+it attaches to the same session (`"attached": true`) and starts no second
+review, so the checks do not run twice.
+
+At the pause, `inspection` carries the event's `packetPath`,
 `packetSha256`, `challenge` and `deadline`. Read the packet, then `accept`
-with the values you inspected or `decline`. The helper forwards that one
-answer verbatim as the line described above, and the kernel judges it:
-a wrong digest or another attempt's challenge is still
-`packet-inspection-mismatch`, and a late answer still finds
-`packet-inspection-timeout`. A session takes one decision. A second
-`accept` or `decline`, a decision when the session is not at the pause,
-and any decision after the supervisor stopped are refused with exit 69 and
-deliver nothing.
+with the `packetSha256` of the packet you read, or `decline`. The helper
+refuses, with exit 69 and without using the decision, a digest that is not
+the shown one, a `--challenge` (optional) from another attempt, and a
+decision within two seconds of the deadline or after it. Otherwise it
+forwards this attempt's challenge and your digest once, and the kernel
+checks them again. A session takes one decision. A second `accept` or
+`decline`, a decision when the session is not at the pause, and any
+decision after the supervisor stopped are refused with exit 69 and deliver
+nothing. `delivered: true` means the answer was written to the review's
+stdin; the finished result's `packetInspection.state`, copied to
+`decision.reviewOutcome`, says what the review did with it.
+
+The pause waits 600000 ms by default. When a human keeps the decision,
+pass a longer `--inspect-packet-timeout-ms` among the review arguments and
+tell them the deadline. The helper's runtime bound (`--max-runtime-ms`,
+default two hours plus that timeout) must exceed it.
 
 Each command prints one JSON document. A finished session exits with the
 review's exit code and carries the review result (without `stages`; the
 full document is at `review.resultPath`). Exit 75 means the session is still
 running; exit 69 means the helper refused or lost the session (`problem`);
-exit 64 is a helper usage error. The supervisor stops the review after
-`--max-runtime-ms` (default two hours) and reports
-`helper-runtime-exceeded`. If the supervisor itself is lost, `status`
-reports `supervisor-lost` with the invocation `unknown`; a review still at
-the pause then sees its stdin close and stops before the critic.
+exit 64 is a helper usage error. At the runtime bound the supervisor sends
+the review SIGTERM; TORTURE finishes any running check or critic call,
+cleans up, and the session reports `helper-runtime-exceeded`. If the review
+ends without a readable result, the invocation is `not-invoked` when no
+accepting answer was delivered and `unknown` otherwise. `status` reports
+`supervisor-lost`, with the invocation `unknown`, only when the supervisor
+process is gone or far past its runtime bound; a merely late heartbeat is
+reported as `heartbeatStale`. A review still at the pause whose supervisor
+is gone sees its stdin close and stops before the critic.
 
 Sessions are private directories under `$TORTURE_HOME/inspections`, else
 `~/.torture/inspections`. They hold the request arguments, state, the
-review's stdout and stderr, and no environment. The helper never edits the
-packet or any run artifact, reruns checks, retries or resumes.
+review's stdout and stderr, and no environment. Like runs, they are kept
+until you delete them; delete a finished session's directory when you no
+longer need it. The helper never edits the packet or any run artifact,
+reruns checks, retries or resumes.
 
 ## Results
 

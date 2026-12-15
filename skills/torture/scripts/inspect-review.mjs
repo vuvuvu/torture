@@ -3,19 +3,23 @@
 // stdin open between calls. `start` launches a short-lived supervisor that
 // runs `torture review <your args> --inspect-packet --json` and owns that
 // child's stdin and stderr. `status`, `accept` and `decline` are separate,
-// one-shot calls. The helper adds no review semantics: it forwards exactly
-// the challenge and packetSha256 you pass (or "reject") on the child's
-// stdin, and the review kernel decides acceptance, mismatch and timeout.
+// one-shot calls. The helper adds no review semantics: `accept` forwards
+// this attempt's challenge with the packetSha256 you attest (or "reject")
+// on the child's stdin, and the review kernel still decides acceptance,
+// mismatch and timeout. The helper refuses, without using the decision, an
+// attestation that differs from the shown packet or arrives after the
+// pause's deadline.
 //
-// Each session lives in a private directory under $TORTURE_HOME/inspections
-// (else ~/.torture/inspections). The supervisor exits when the review
-// exits; nothing resumes a session. Inside the TORTURE package it runs that
-// package's own CLI; a skill directory copied out of the package uses the
-// `torture` executable on PATH.
+// It always runs the `torture` executable found on PATH, the one the skill
+// checked, and reports which file that is. Repeating an identical `start`
+// while that review is still running attaches to the running session
+// instead of starting a second review. Each session lives in a private
+// directory under $TORTURE_HOME/inspections (else ~/.torture/inspections)
+// and is kept after it finishes; nothing resumes or prunes a session.
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
-  appendFileSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync
+  accessSync, appendFileSync, constants, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync
 } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -32,10 +36,16 @@ const EXIT_USAGE = 64;
 
 const POLL_MS = 100;
 const HEARTBEAT_MS = 1_000;
-const STALE_MS = 15_000;
+const STALE_MS = 15_000;          // a stale heartbeat is reported, not treated as loss
+const LOST_GRACE_MS = 60_000;     // past its runtime bound plus this, a session is lost
+const DEADLINE_MARGIN_MS = 2_000; // the kernel's timer starts just before the helper sees the pause
+const KERNEL_INSPECT_TIMEOUT_MS = 600_000;
 const SUPERVISOR_START_MS = 15_000;
 const DELIVERY_ACK_MS = 15_000;
-const KILL_GRACE_MS = 10_000;
+// After SIGTERM, torture review finishes a running check or critic call and
+// runs guarded cleanup before it exits; SIGKILL would skip that cleanup. The
+// supervisor escalates only after this long last-resort grace.
+const KILL_GRACE_MS = 30 * 60 * 1000;
 const MAX_WAIT_MS = 600_000;
 const DEFAULT_START_WAIT_MS = 60_000;
 const DEFAULT_MAX_RUNTIME_MS = 2 * 60 * 60 * 1000;
@@ -50,21 +60,30 @@ const HELPER_FLAGS = new Set(['--inspect-packet', '--json', '--interactive', '--
 const USAGE = `usage:
   inspect-review.mjs start [--wait-ms <n>] [--max-runtime-ms <n>] -- <torture review arguments>
   inspect-review.mjs status --session <id> [--wait-ms <n>]
-  inspect-review.mjs accept --session <id> --challenge <challenge> --packet-sha256 <sha256> [--wait-ms <n>]
+  inspect-review.mjs accept --session <id> --packet-sha256 <sha256> [--challenge <challenge>] [--wait-ms <n>]
   inspect-review.mjs decline --session <id> [--wait-ms <n>]
 
-Runs \`torture review <arguments> --inspect-packet --json\` under a short-lived
-supervisor, so each step is a separate one-shot command. Pass the review
-arguments exactly as for torture review, including --input <file> and, on
-the accepting call, --accept-scope <token>; the helper adds --inspect-packet
-and --json and refuses --interactive.
+Runs \`torture review <arguments> --inspect-packet --json\` with the torture
+on PATH under a short-lived supervisor, so each step is a separate one-shot
+command. Pass the review arguments exactly as for torture review, including
+--input <file> and, on the accepting call, --accept-scope <token>; the helper
+adds --inspect-packet and --json and refuses --interactive. To give a human
+longer than the default ${KERNEL_INSPECT_TIMEOUT_MS} ms to decide, pass --inspect-packet-timeout-ms
+among the review arguments; the default --max-runtime-ms (${DEFAULT_MAX_RUNTIME_MS} ms) grows by
+that timeout.
 
   start     launch the review and wait up to --wait-ms (default ${DEFAULT_START_WAIT_MS},
-            at most ${MAX_WAIT_MS}) for the packet, a finished review or a stop
+            at most ${MAX_WAIT_MS}) for the packet, a finished review or a stop.
+            It writes the session id to stderr at once. If that call is cut
+            off, run the identical start again: while the review runs it
+            attaches to the same session ("attached": true) and starts nothing
   status    report the session; --wait-ms waits for the next decision point
             or the finished review (default 0)
-  accept    forward "<challenge> <packetSha256>" once; the kernel compares it
-            with this attempt's challenge and digest and refuses a mismatch
+  accept    attest the packet you read with its packetSha256. The helper
+            refuses, without using the decision, a digest or --challenge that
+            differs from the shown pause, or a decision after its deadline;
+            otherwise it forwards "<challenge> <packetSha256>" once and the
+            review checks it again
   decline   forward "reject" once; the critic is not invoked
 
 Every command prints one JSON document. Exit codes: a finished session exits
@@ -73,9 +92,11 @@ with the review's own exit code (0 APPROVED, 20 LOOP, 21 BLOCKED, 22 ESCALATE,
 session is still running (read state); ${EXIT_REFUSED} means the helper refused or lost
 the session and delivered nothing (read problem); ${EXIT_USAGE} is a helper usage error.
 
-A session takes one decision. It never retries, resumes, reruns checks or
-changes the packet; after a stop, correct your input and start again from
-the scope call.`;
+A session takes one decision. "delivered" means the answer was written to
+the review's stdin; only review.packetInspection in the finished result says
+what the review did with it. The helper never retries, resumes, reruns checks
+or changes the packet; after a stop, correct your input and start again from
+the scope call. Finished sessions stay on disk until you delete them.`;
 
 // ------------------------------------------------------------------ helpers
 
@@ -161,17 +182,31 @@ function sessionOption(options) {
   return id;
 }
 
-function packagedCli() {
-  const packageRoot = fileURLToPath(new URL('../../../', import.meta.url));
-  try {
-    if (JSON.parse(readFileSync(`${packageRoot}package.json`, 'utf8')).name !== 'torture') return null;
-  } catch {
-    return null;
-  }
-  for (const relative of ['src/cli.ts', 'dist/cli.js']) {
-    if (existsSync(`${packageRoot}${relative}`)) return `${packageRoot}${relative}`;
+/** The `torture` a shell would run from PATH: the one the skill checked with --help and doctor. */
+function torturePath() {
+  for (const entry of (process.env.PATH ?? '').split(path.delimiter)) {
+    if (entry.length === 0 || !path.isAbsolute(entry)) continue;
+    const candidate = path.join(entry, 'torture');
+    try {
+      if (!statSync(candidate).isFile()) continue;
+      accessSync(candidate, constants.X_OK);
+      return { path: candidate, realpath: realpathSync(candidate) };
+    } catch {
+      // not here
+    }
   }
   return null;
+}
+
+/** Repeating an identical start must find the same running review. */
+function requestKey(cwd, cli, args) {
+  return createHash('sha256').update(JSON.stringify([cwd, cli.realpath, args])).digest('hex');
+}
+
+function reviewTimeoutMs(args) {
+  const index = args.indexOf('--inspect-packet-timeout-ms');
+  const value = index === -1 ? undefined : args[index + 1];
+  return /^\d+$/.test(value ?? '') && Number.isSafeInteger(Number(value)) ? Number(value) : KERNEL_INSPECT_TIMEOUT_MS;
 }
 
 // ------------------------------------------------------------------ report
@@ -189,8 +224,14 @@ function observe(id) {
   const state = readJson(path.join(dir, 'state.json'));
   if (state === undefined) return { dir, state: undefined };
   if (!TERMINAL.has(state.state)) {
+    // A paused or overloaded supervisor is not lost; a dead one, or one far
+    // past its own runtime bound (a reused pid), is.
+    const started = Date.parse(state.startedAt ?? '');
+    const overdue = Number.isFinite(started) && Number.isSafeInteger(state.maxRuntimeMs) &&
+      Date.now() > started + state.maxRuntimeMs + KILL_GRACE_MS + LOST_GRACE_MS;
+    if (!alive(state.supervisorPid) || overdue) return { dir, state, lost: true };
     const stale = typeof state.heartbeatAt !== 'number' || Date.now() - state.heartbeatAt > STALE_MS;
-    if (stale || !alive(state.supervisorPid)) return { dir, state, lost: true };
+    if (stale) return { dir, state, heartbeatStale: true };
   }
   return { dir, state };
 }
@@ -211,8 +252,10 @@ function report(id, seen, extra = {}) {
   const base = {
     helper: HELPER, helperVersion: HELPER_VERSION, session: id, sessionDir: seen.dir,
     state: seen.lost ? 'supervisor-lost' : state.state,
+    cli: state.cli ?? null,
     inspection: state.inspection ?? null,
-    decision: state.decision ?? null
+    decision: state.decision ?? null,
+    ...(seen.heartbeatStale ? { heartbeatStale: true } : {})
   };
   if (seen.lost) {
     return {
@@ -235,9 +278,9 @@ function report(id, seen, extra = {}) {
   const next = {
     starting: `Starting. Run status --session ${id} --wait-ms 60000.`,
     preparing: `Preparation and declared checks are running. Run status --session ${id} --wait-ms 60000.`,
-    'awaiting-decision': `Read the packet at inspection.packetPath before deciding. If it is acceptable, run accept --session ${id} --challenge <inspection.challenge> --packet-sha256 <inspection.packetSha256>; otherwise run decline --session ${id}. Decide before inspection.deadline; one decision only.`,
-    'decision-delivered': `The decision reached the review. Run status --session ${id} --wait-ms 60000 until the state is finished. Do not decide again.`,
-    stopping: `The supervisor is stopping the review. Run status --session ${id} --wait-ms 60000.`
+    'awaiting-decision': `Read the packet at inspection.packetPath before deciding. If it is acceptable, run accept --session ${id} --packet-sha256 <the packetSha256 of the packet you read>; otherwise run decline --session ${id}. Decide before inspection.deadline; one decision only.`,
+    'decision-recorded': `The decision is recorded${state.decision?.delivered === true ? ' and was written to the review\'s stdin' : ' and was not delivered'}. Run status --session ${id} --wait-ms 60000 until the state is finished; review.packetInspection then says what the review did with it. Do not decide again.`,
+    stopping: `The supervisor sent the review SIGTERM. It finishes any running check or critic call, then cleans up and exits. Run status --session ${id} --wait-ms 60000.`
   }[state.state] ?? `Run status --session ${id}.`;
   return { exitCode: EXIT_PENDING, output: { ...base, nextAction: next, ...extra } };
 }
@@ -267,31 +310,84 @@ async function start(argv) {
     if (HELPER_FLAGS.has(arg)) throw new UsageError(`${arg} is not accepted after --: the helper adds --inspect-packet and --json itself and never uses --interactive`);
   }
   const waitMs = options['--wait-ms'] === undefined ? DEFAULT_START_WAIT_MS : parseWait(options['--wait-ms'], '--wait-ms');
-  const maxRuntimeMs = options['--max-runtime-ms'] === undefined ? DEFAULT_MAX_RUNTIME_MS : parseWait(options['--max-runtime-ms'], '--max-runtime-ms', MAX_RUNTIME_LIMIT_MS);
+  const pauseMs = reviewTimeoutMs(reviewArgs);
+  const maxRuntimeMs = options['--max-runtime-ms'] === undefined
+    ? Math.min(DEFAULT_MAX_RUNTIME_MS + pauseMs, MAX_RUNTIME_LIMIT_MS)
+    : parseWait(options['--max-runtime-ms'], '--max-runtime-ms', MAX_RUNTIME_LIMIT_MS);
   if (maxRuntimeMs === 0) throw new UsageError('--max-runtime-ms must be positive');
-
+  if (maxRuntimeMs <= pauseMs) {
+    throw new UsageError(`--max-runtime-ms (${maxRuntimeMs}) must exceed the inspection timeout (${pauseMs}), or the helper would stop the review while it waits for the decision`);
+  }
+  const cli = torturePath();
+  if (cli === null) {
+    return { exitCode: EXIT_REFUSED, output: { helper: HELPER, state: null, problem: 'torture-not-on-path', detail: 'No executable torture on PATH. The helper runs only the torture that PATH resolves, the one the skill checked; nothing was started.' } };
+  }
+  const cwd = process.cwd();
+  const args = ['review', ...reviewArgs, '--inspect-packet', '--json'];
   const root = sessionsRoot();
   mkdirSync(root, { recursive: true, mode: 0o700 });
-  const id = randomUUID();
-  const dir = path.join(root, id);
-  mkdirSync(dir, { mode: 0o700 });
-  if (!lstatSync(dir).isDirectory()) throw new Error(`session directory ${dir} is not a directory`);
-  const cli = packagedCli();
-  writeJsonAtomic(path.join(dir, 'request.json'), {
-    helper: HELPER, helperVersion: HELPER_VERSION, session: id, createdAt: new Date().toISOString(),
-    cwd: process.cwd(),
-    command: cli === null ? 'torture' : process.execPath,
-    args: [...(cli === null ? [] : [cli]), 'review', ...reviewArgs, '--inspect-packet', '--json'],
-    maxRuntimeMs
-  });
-  const supervisor = spawn(process.execPath, [SCRIPT, '__supervise', dir], { detached: true, stdio: 'ignore', cwd: dir });
-  supervisor.unref();
+  const lock = path.join(root, `active-${requestKey(cwd, cli, args)}`);
 
-  // The supervisor's first state write may lag the spawn slightly.
-  const firstDeadline = Date.now() + SUPERVISOR_START_MS;
-  while (readJson(path.join(dir, 'state.json')) === undefined && Date.now() < firstDeadline) await sleep(POLL_MS);
-  const seen = await waitFor(id, waitMs, atDecisionPoint);
-  return report(id, seen);
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const holder = readLock(lock);
+    if (holder !== undefined) {
+      const seen = await settledStart(holder);
+      if (!seen.missing && !seen.lost && seen.state !== undefined && !TERMINAL.has(seen.state.state)) {
+        announce(holder, true);
+        return report(holder, await waitFor(holder, waitMs, atDecisionPoint), { attached: true });
+      }
+      // The previous identical review ended or its supervisor is gone.
+      try { if (readLock(lock) === holder) unlinkSync(lock); } catch {}
+    }
+    const id = randomUUID();
+    try {
+      writeFileSync(lock, `${id}\n`, { flag: 'wx', mode: 0o600 });
+    } catch (error) {
+      if (error?.code === 'EEXIST') continue; // a concurrent identical start won; attach to it
+      throw error;
+    }
+    const dir = path.join(root, id);
+    mkdirSync(dir, { mode: 0o700 });
+    if (!lstatSync(dir).isDirectory()) throw new Error(`session directory ${dir} is not a directory`);
+    writeJsonAtomic(path.join(dir, 'request.json'), {
+      helper: HELPER, helperVersion: HELPER_VERSION, session: id, createdAt: new Date().toISOString(),
+      cwd, cli, command: cli.path, args, maxRuntimeMs, lock
+    });
+    const supervisor = spawn(process.execPath, [SCRIPT, '__supervise', dir], { detached: true, stdio: 'ignore', cwd: dir });
+    supervisor.unref();
+    announce(id, false);
+    await settledStart(id);
+    return report(id, await waitFor(id, waitMs, atDecisionPoint));
+  }
+  return { exitCode: EXIT_REFUSED, output: { helper: HELPER, state: null, problem: 'start-contended', detail: 'Identical starts kept replacing each other; nothing was started by this call. Run the same start again.' } };
+}
+
+function readLock(lock) {
+  try {
+    const id = readFileSync(lock, 'utf8').trim();
+    return SESSION_ID.test(id) ? id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The session id goes to stderr before any wait, so a cut-off start still names it. */
+function announce(id, attached) {
+  process.stderr.write(`${JSON.stringify({ event: 'torture.inspect-review.session', session: id, attached, sessionDir: sessionDir(id) })}\n`);
+}
+
+/** The supervisor's first state write may lag its spawn slightly. */
+async function settledStart(id) {
+  const deadline = Date.now() + SUPERVISOR_START_MS;
+  for (;;) {
+    const seen = observe(id);
+    if (seen.missing && !existsSync(sessionDir(id))) {
+      if (Date.now() >= deadline) return seen;
+    } else if (seen.state !== undefined || Date.now() >= deadline) {
+      return seen;
+    }
+    await sleep(POLL_MS);
+  }
 }
 
 async function status(argv) {
@@ -311,24 +407,43 @@ async function decide(argv, kind) {
   const options = parseOptions(argv, allowed);
   const id = sessionOption(options);
   const waitMs = options['--wait-ms'] === undefined ? 0 : parseWait(options['--wait-ms'], '--wait-ms');
-  let line = 'reject';
+  const challenge = options['--challenge'];
+  const digest = options['--packet-sha256'];
   if (kind === 'accept') {
-    const challenge = options['--challenge'];
-    const digest = options['--packet-sha256'];
-    if (challenge === undefined || digest === undefined) throw new UsageError('accept needs --challenge and --packet-sha256 copied from inspection');
+    if (digest === undefined) throw new UsageError('accept needs --packet-sha256: the packetSha256 of the packet you read');
     // The answer is one line of two fields; whitespace cannot be forwarded faithfully.
-    if (/\s/.test(challenge) || /\s/.test(digest)) throw new UsageError('--challenge and --packet-sha256 cannot contain whitespace');
-    line = `${challenge} ${digest}`;
+    if (/\s/.test(digest) || (challenge !== undefined && /\s/.test(challenge))) throw new UsageError('--challenge and --packet-sha256 cannot contain whitespace');
   }
   const seen = observe(id);
-  if (seen.missing || seen.lost || seen.state === undefined) return report(id, seen, { refused: kind, delivered: false });
+  const refuse = (problem, detail) => {
+    const out = report(id, seen, { refused: kind, recorded: false, delivered: false });
+    return { exitCode: EXIT_REFUSED, output: { ...out.output, problem, detail } };
+  };
+  if (seen.missing || seen.lost || seen.state === undefined) return report(id, seen, { refused: kind, recorded: false, delivered: false });
   if (seen.state.decision != null || existsSync(path.join(seen.dir, 'decision.json'))) {
-    const out = report(id, seen, { refused: kind, delivered: false });
-    return { exitCode: EXIT_REFUSED, output: { ...out.output, problem: 'decision-already-recorded', detail: 'This session already took its one decision; nothing was forwarded.' } };
+    return refuse('decision-already-recorded', 'This session already took its one decision; nothing was forwarded.');
   }
   if (seen.state.state !== 'awaiting-decision') {
-    const out = report(id, seen, { refused: kind, delivered: false });
-    return { exitCode: EXIT_REFUSED, output: { ...out.output, problem: 'not-awaiting-decision', detail: `The session is ${seen.state.state}, not awaiting a decision; nothing was forwarded.` } };
+    return refuse('not-awaiting-decision', `The session is ${seen.state.state}, not awaiting a decision; nothing was forwarded.`);
+  }
+  const inspection = seen.state.inspection ?? {};
+  const deadline = Date.parse(inspection.deadline ?? '');
+  if (Number.isFinite(deadline) && Date.now() > deadline - DEADLINE_MARGIN_MS) {
+    return refuse('inspection-deadline-passed', 'The pause is at or past its deadline, so the review may already have timed out; nothing was recorded or forwarded.');
+  }
+  let line = 'reject';
+  if (kind === 'accept') {
+    // Refused here without using the decision; the review compares both again.
+    if (typeof inspection.packetSha256 !== 'string' || typeof inspection.challenge !== 'string') {
+      return refuse('inspection-incomplete', 'The pause did not name a packet digest and challenge; nothing was recorded or forwarded. Decline instead.');
+    }
+    if (digest !== inspection.packetSha256) {
+      return refuse('packet-sha256-mismatch', 'The --packet-sha256 you gave is not the digest of the packet this pause shows. Nothing was recorded or forwarded; the decision is still open. Check the packet you read.');
+    }
+    if (challenge !== undefined && challenge !== inspection.challenge) {
+      return refuse('challenge-mismatch', 'The --challenge you gave is not this pause\'s challenge (another attempt?). Nothing was recorded or forwarded; the decision is still open.');
+    }
+    line = `${inspection.challenge} ${digest}`;
   }
   // Exclusive creation: of two concurrent deciders exactly one records.
   const decisionFile = path.join(seen.dir, 'decision.json');
@@ -360,7 +475,10 @@ async function supervise(dir) {
   const state = {
     helper: HELPER, helperVersion: HELPER_VERSION, session: request.session, state: 'starting',
     supervisorPid: process.pid, childPid: null, startedAt: new Date().toISOString(), heartbeatAt: Date.now(),
-    inspection: null, decision: null, review: null
+    maxRuntimeMs: request.maxRuntimeMs, cli: request.cli, inspection: null, decision: null, review: null
+  };
+  const releaseLock = () => {
+    try { if (readLock(request.lock) === request.session) unlinkSync(request.lock); } catch {}
   };
   const save = () => {
     state.heartbeatAt = Date.now();
@@ -382,6 +500,7 @@ async function supervise(dir) {
   } catch (error) {
     Object.assign(state, { state: 'finished', problem: 'torture-executable-unavailable', detail: String(error?.message ?? error).slice(0, 300) });
     save();
+    releaseLock();
     return;
   }
   state.childPid = child.pid ?? null;
@@ -392,6 +511,7 @@ async function supervise(dir) {
   process.on('uncaughtException', (error) => {
     try { appendFileSync(path.join(dir, 'supervisor.log'), `${String(error?.stack ?? error).slice(0, 2000)}\n`, { mode: 0o600 }); } catch {}
     try { child.kill('SIGTERM'); } catch {}
+    releaseLock();
     process.exit(70);
   });
 
@@ -442,15 +562,17 @@ async function supervise(dir) {
     const decision = readJson(decisionPath);
     const valid = decision !== undefined && (decision.kind === 'accept' || decision.kind === 'decline') &&
       typeof decision.line === 'string' && !/[\r\n]/.test(decision.line) && decision.line.length > 0;
-    if (!valid) {
-      // Fail closed: no answer is invented; end of input stops before the critic.
-      state.decision = { kind: 'invalid', delivered: false, at: new Date().toISOString() };
+    const deadline = Date.parse(state.inspection?.deadline ?? '');
+    const late = Number.isFinite(deadline) && Date.now() > deadline - DEADLINE_MARGIN_MS;
+    if (!valid || late) {
+      // Fail closed: no answer is invented or sent late; end of input stops before the critic.
+      state.decision = { kind: valid ? decision.kind : 'invalid', delivered: false, reason: valid ? 'deadline-passed' : 'invalid-decision', at: new Date().toISOString() };
       child.stdin.end();
     } else {
       child.stdin.end(`${decision.line}\n`);
       state.decision = { kind: decision.kind, delivered: true, at: new Date().toISOString() };
     }
-    state.state = 'decision-delivered';
+    state.state = 'decision-recorded';
     save();
   }, POLL_MS);
   const heartbeat = setInterval(save, HEARTBEAT_MS);
@@ -461,11 +583,14 @@ async function supervise(dir) {
     Object.assign(state, { state: 'stopping', problem, detail });
     save();
     child.kill('SIGTERM');
-    killTimer = setTimeout(() => child.kill('SIGKILL'), KILL_GRACE_MS);
+    killTimer = setTimeout(() => {
+      Object.assign(state, { detail: `${detail} It did not stop within ${KILL_GRACE_MS} ms of SIGTERM, so the supervisor sent SIGKILL: guarded cleanup did not run.` });
+      child.kill('SIGKILL');
+    }, KILL_GRACE_MS);
   };
-  const runtime = setTimeout(() => stopChild('helper-runtime-exceeded', `The review did not finish within ${request.maxRuntimeMs} ms; the supervisor stopped it.`), request.maxRuntimeMs);
+  const runtime = setTimeout(() => stopChild('helper-runtime-exceeded', `The review did not finish within ${request.maxRuntimeMs} ms; the supervisor sent SIGTERM, and the review stopped at its next safe point.`), request.maxRuntimeMs);
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
-    process.on(signal, () => stopChild('helper-stopped', `The supervisor received ${signal} and stopped the review.`));
+    process.on(signal, () => stopChild('helper-stopped', `The supervisor received ${signal} and sent the review SIGTERM; it stopped at its next safe point.`));
   }
 
   const [code, signal] = await new Promise((resolve) => {
@@ -488,14 +613,23 @@ async function supervise(dir) {
   if (result !== undefined && result !== null && typeof result === 'object') {
     state.review = { ...stripStages(result), exitCode: Number.isSafeInteger(result.exitCode) ? result.exitCode : code, resultPath: stdoutPath };
   } else {
-    state.review = { exitCode: code, signal, resultPath: bytes.length > 0 ? stdoutPath : null, invocation: { state: 'unknown' } };
+    // With --inspect-packet the critic runs only after an accepting answer
+    // reaches the review's stdin, and this supervisor wrote every byte of it.
+    const acceptSent = state.decision?.kind === 'accept' && state.decision.delivered === true;
+    const invocation = acceptSent
+      ? { state: 'unknown', basis: 'An accepting answer was delivered, then the review ended without a readable result.' }
+      : { state: 'not-invoked', basis: 'No accepting answer was delivered at the inspection pause, so the review could not reach the critic.' };
+    state.review = { exitCode: code, signal, resultPath: bytes.length > 0 ? stdoutPath : null, invocation };
     if (state.problem === undefined) {
-      Object.assign(state, { problem: 'review-output-unreadable', detail: `torture review exited with ${signal ?? code} without a readable JSON result; whether the critic ran is unknown.` });
+      Object.assign(state, { problem: 'review-output-unreadable', detail: `torture review exited with ${signal ?? code} without a readable JSON result; invocation is ${invocation.state}.` });
     }
   }
+  // What the review did with the decision, from its own record.
+  if (state.decision !== null) state.decision.reviewOutcome = state.review?.packetInspection?.state ?? 'unknown';
   state.state = 'finished';
   state.finishedAt = new Date().toISOString();
   save();
+  releaseLock();
 }
 
 // ------------------------------------------------------------------ main
