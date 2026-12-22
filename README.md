@@ -43,6 +43,7 @@ An operational stop can have no route. Read `status`, `route`, check outcomes, a
 
 ## Further reading
 
+- [Claude cloud sessions](docs/claude-cloud.md) for running reviews in Claude Code on the web.
 - [Routes](docs/routes.md) and [troubleshooting](docs/troubleshooting.md) for interpreting results and stops.
 - [CLI contract](docs/calling-torture.md) and [integration protocol](docs/integration-protocol.md) for callers that own individual stages.
 - [Governance](docs/governance.md), [architecture](docs/architecture.md), and [packaging and CI](docs/npm-packaging-and-ci.md) for maintainers.

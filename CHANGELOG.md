@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Added `cloud/setup.sh` and [a guide](docs/claude-cloud.md) for running
+  reviews in Claude Code cloud sessions.
+- Security: the Claude critic now gets an explicit tool allowlist
+  (`--tools Read,Glob,Grep`) and no skills. `--restricted` alone left
+  messaging, notification, scheduling, agent and edit tools available in
+  cloud sessions, within reach of a prompt injection in a packet.
+- In a Claude cloud session, declared checks receive the container's proxy
+  address and CA bundle paths, so checks that install dependencies work.
+  A proxy URL that carries a login is withheld. Other environments are
+  unchanged.
+
 ## 0.2.0
 
 This changelog describes TORTURE **0.2.0**. The version in source does not

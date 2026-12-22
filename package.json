@@ -30,6 +30,7 @@
     "prompts",
     "schemas",
     "skills/torture",
+    "cloud",
     "LICENSE"
   ],
   "scripts": {

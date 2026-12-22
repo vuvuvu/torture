@@ -59,6 +59,7 @@ files and check commands before authorizing that transfer. See the
 ## Isolation
 
 - **Claude:** requests plan mode with `--restricted`,
+  `--tools Read,Glob,Grep`, `--disable-slash-commands`,
   `--disallowedTools WebSearch` and `--strict-mcp-config` to limit file and
   tool access. The [historical measurements](trust-model.md#reviewer-boundary)
   describe observed file, shell and tool behavior on named CLI versions.

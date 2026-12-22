@@ -50,6 +50,13 @@ A human who runs TORTURE at their own terminal uses `torture review ... --intera
 
 Corrections after a stop with `invocation.state` `not-invoked` (needs-input, readiness or preparation failures) stay within the same authorized review if the candidate, scope, claims, and reviewer authority remain the same. Once `invocation.state` is `invoked` or `indeterminate`, another call is another review and needs independent authority. Do not retry automatically, switch reviewers, or treat a `LOOP` route as a retry instruction.
 
+## Claude cloud sessions
+
+When `CLAUDE_CODE_REMOTE` is `true`, the session runs in a disposable container.
+
+- Run the `--accept-scope` call of step 5 as a background command: a critic can outlast the foreground command limit. Wait for it to finish; never start a second one because the first is slow.
+- Run records are lost when the container is reclaimed. When you report, say so and offer to attach the packet and receipt to the conversation. Never commit or push them unasked: the packet holds source, diffs and check output.
+
 ## Boundaries
 
 The source branch, index, HEAD, and working files must remain untouched by review preparation. Never commit to the source project merely to make it reviewable. The temporary review commit is an internal artifact; never push it or write it back to source.

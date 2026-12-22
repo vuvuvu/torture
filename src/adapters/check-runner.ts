@@ -67,8 +67,46 @@ function extractCandidateTree({ repo, indexPath, targetDir }: { repo: string; in
   return { ok: true };
 }
 
+// A Claude cloud container reaches the network only through a local proxy
+// that re-terminates TLS, so without these a check such as `npm ci` hangs
+// until its timeout. They are forwarded only there; elsewhere the scrubbed
+// environment is unchanged. They hold a proxy address, host lists and CA
+// bundle paths, not credentials.
+const CLOUD_PROXY_VARS = ["HTTPS_PROXY", "https_proxy"];
+const CLOUD_NETWORK_VARS = [
+  "NO_PROXY", "no_proxy",
+  "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "PIP_CERT", "CARGO_HTTP_CAINFO", "GIT_SSL_CAINFO"
+];
+
+export function cloudNetworkEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  if (source.CLAUDE_CODE_REMOTE !== "true") return {};
+  const env: NodeJS.ProcessEnv = {};
+  for (const name of CLOUD_PROXY_VARS) {
+    const value = source[name];
+    if (value !== undefined && isCredentialFreeUrl(value)) env[name] = value;
+  }
+  for (const name of CLOUD_NETWORK_VARS) {
+    if (source[name] !== undefined) env[name] = source[name];
+  }
+  return env;
+}
+
+// Check output goes into the packet, so a proxy URL that carries a login is
+// withheld rather than handed to repository-controlled code.
+function isCredentialFreeUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    // Without a scheme, "user:secret@host" parses as scheme "user:" with no
+    // username, so the scheme and host are required too.
+    return /^https?:$/.test(url.protocol) && url.hostname !== "" && !value.includes("@");
+  } catch {
+    return false;
+  }
+}
+
 function buildScrubbedEnv(): NodeJS.ProcessEnv {
   return {
+    ...cloudNetworkEnv(process.env),
     PATH: process.env.PATH,
     HOME: process.env.HOME,
     TMPDIR: tmpdir(),
