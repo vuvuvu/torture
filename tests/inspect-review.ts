@@ -375,6 +375,36 @@ try {
     await noOrphans(session);
   });
 
+  await test("a pause that arrives after the stop signal offers no decision and gets no answer", async () => {
+    // A stand-in torture that emits its pause only once SIGTERM arrives, the
+    // order a busy review can produce, then reports what its stdin received.
+    const raceBin = path.join(work, "race-bin");
+    mkdirSync(raceBin);
+    writeFileSync(path.join(raceBin, "torture"), `#!${process.execPath}
+let input = "";
+process.stdin.on("data", (chunk) => { input += chunk; });
+process.stdin.on("end", () => finish("ended"));
+const finish = (how) => { console.log(JSON.stringify({ status: "STOPPED", stdin: how, input, invocation: { state: "not-invoked" } })); process.exit(1); };
+process.on("SIGTERM", () => {
+  console.error(JSON.stringify({ event: "torture.packet-inspection", packetPath: "/nonexistent/packet.json", packetSha256: "0".repeat(64), challenge: "late", timeoutMs: 1500 }));
+  setTimeout(() => finish("open"), 5000);
+});
+`, { mode: 0o755 });
+    const raceEnv = { ...env, PATH: [raceBin, env.PATH].join(path.delimiter) };
+    const started = stepWith(raceEnv, "start", "--max-runtime-ms", "2000", "--wait-ms", "0", "--", ...reviewArgs("--accept-scope", "race", "--inspect-packet-timeout-ms", "1500"));
+    assert.equal(started.code, 75, show(started));
+    const session = started.out.session;
+    sessions.push(session);
+    const stopped = stepWith(raceEnv, "status", "--session", session, "--wait-ms", "60000");
+    assert.equal(stopped.code, 69, show(stopped));
+    assert.equal(stopped.out.state, "finished");
+    assert.equal(stopped.out.problem, "helper-runtime-exceeded");
+    assert.equal(stopped.out.review.stdin, "ended", show(stopped));
+    assert.equal(stopped.out.review.input, "", show(stopped));
+    assert.equal(stateOf(session).decision, null);
+    await noOrphans(session);
+  });
+
   await test("corrected input: new scope, the corrected packet, concurrent accepts deliver once, one critic call", async () => {
     writeInput([{ command: "test \"$(cat a.txt)\" = candidate" }, { command: "test -f a.txt" }]);
     const stale = step("start", "--", ...reviewArgs("--accept-scope", token));

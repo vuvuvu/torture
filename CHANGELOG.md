@@ -18,6 +18,9 @@ Not part of any version yet; the package version stays 0.2.0.
   acceptance names it with `--supersede`. `accept` takes the digest of the packet you read and is
   refused, without using the one decision, when it differs from the shown
   packet or the deadline is near; the review checks the answer again.
+- `inspect-review.mjs` no longer offers a decision when the review's pause
+  arrives after the helper has begun stopping it. The session stays
+  `stopping` and then finishes with exit 69.
 - The skill's evidence guide adds a packet inspection checklist.
 - The skill tells agents to check sandbox limits before doctor and request
   native approval for commands that need it, without bypassing a denial.

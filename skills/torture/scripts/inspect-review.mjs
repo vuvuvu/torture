@@ -613,6 +613,13 @@ async function supervise(dir) {
         child.stdin.end();
         continue;
       }
+      if (state.state === 'stopping') {
+        // The pause raced the stop signal. Offer no decision on a review that
+        // is being stopped; end of input also stops it before the critic.
+        logStderr(`[${HELPER}] inspection request after the stop signal; ending stdin\n`);
+        child.stdin.end();
+        continue;
+      }
       const timeoutMs = Number.isSafeInteger(event.timeoutMs) ? event.timeoutMs : null;
       state.inspection = {
         packetPath: event.packetPath, packetSha256: event.packetSha256, challenge: event.challenge, timeoutMs,
