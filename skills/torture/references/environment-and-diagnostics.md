@@ -56,6 +56,15 @@ A real reviewer is an optional, separate stage. Before any live call, state the 
 
 For each attempted stage, report its actual status, evidence path and whether it ran a declared check or crossed a critic boundary. State stages not reached, packet/receipt presence, verification state, subject cleanup outcome and any remaining synthetic source. Follow [retention and diagnostic failures](results-and-follow-up.md#retention-and-diagnostic-failures) for missing records, failure/correction evidence and path lifetime. A blocked or packet-only diagnosis can be an accurate diagnostic result without being a completed review or proof of provider access.
 
+## Native approval for a review
+
+For an authorized review, distinguish the **calling agent's sandbox** from the **critic's restrictions**. The caller must write the packet and receipt and create a temporary repository. A hosted reviewer also needs provider access. Doctor probes local readiness, not live connectivity.
+
+1. Run step 0 with the resolved CLI and expected skill version. For `review` reporting `readiness-failed`, read `stages.doctor.result`. Compare the failing path and `detail` with the caller's writable roots. A relative `TORTURE_HOME`, version mismatch or missing login is not fixed by broader permissions.
+2. If the sandbox appears to deny an otherwise valid location, use the host's native approval prompt to run the same doctor command with the needed access. Explain which location failed and that doctor invokes no critic. If approval is denied or unavailable, stop and report the exact restriction. If doctor still fails, report the remaining problems; do not loop or change global permissions.
+3. Request native approval separately where needed for the scope command and **before starting** the command that can dispatch the critic (including the accepting `start` when using the inspection helper). Explain the artifact writes, declared checks, selected provider and one-call limit. Do not launch a doomed live call to test network access. If broader access would expose unapproved checks or target code to new privileges, stop for that decision. Keep the same executable, reviewer, scope and inspection gates. Native permission does not authorize a review or accept evidence.
+4. Read the structured result, not the exit code alone. Doctor exit 21 means not ready; a verified `review-completed` with route `BLOCKED` is a completed review. Only a confirmed `invocation.state: not-invoked` permits same-review correction under the skill's existing conditions. Recover an interrupted helper with `status`, not a new `start`. For unknown, `indeterminate` or `invoked` dispatch, never retry automatically or switch providers.
+
 ## Doctor problems
 
 Report each `problems` entry with its `detail` and the remedy below. A remedy is for the human, or for a task that already has that authority. Readiness alone does not authorize you to install, upgrade, log in or change `PATH`.
@@ -65,8 +74,8 @@ Report each `problems` entry with its `detail` and the remedy below. A remedy is
 | `node-unsupported` | Put Node 24 or 26 first on the agent's `PATH`. `torture` runs on the first `node` it finds. |
 | `git-unavailable` | Install Git, or add it to the agent's `PATH`. |
 | `git-unsupported` | Use Git 2.42 or newer. TORTURE needs `git --attr-source`. |
-| `artifact-root-invalid` | Set `TORTURE_HOME` to an absolute, writable directory, or make `~/.torture/runs` writable. |
-| `temp-parent-invalid` | Point `TMPDIR` at a writable directory. |
+| `artifact-root-invalid` | Check for a [caller sandbox restriction](#native-approval-for-a-review) first. Otherwise use an absolute, writable `TORTURE_HOME` or restore access to `~/.torture/runs`. |
+| `temp-parent-invalid` | Check for a [caller sandbox restriction](#native-approval-for-a-review) first. Otherwise point `TMPDIR` at a writable directory. |
 | `version-mismatch` | The skill copy and the `torture` on the agent's `PATH` come from different releases. Compare `type -a torture` and `torture --version` with `skillVersion`. Then re-copy the skill from the installed package, or put the matching CLI first on `PATH`, and start a new agent session. |
 | `no-admitted-reviewer` | Install or log in to the Codex or Claude CLI where the agent runs. A runtime's probe `errors` say why it was not admitted. |
 | `selected-reviewer-not-admitted` | Read that runtime's probe `errors`. Doctor never substitutes another reviewer, and choosing one is the human's decision. |

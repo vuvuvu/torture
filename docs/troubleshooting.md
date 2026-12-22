@@ -32,6 +32,12 @@ during evidence capture.
 
 ### `artifact-root-invalid`
 
+For a sandboxed agent, first compare the reported path with the agent's
+writable roots. If the sandbox excludes the normal artifact directory, use
+[native approval for a review](../skills/torture/references/environment-and-diagnostics.md#native-approval-for-a-review)
+before changing permissions or moving artifacts. A ready doctor does not
+test provider access or grant permission to run a live review.
+
 The default artifact root cannot be used. Usually `TORTURE_HOME` is set to
 a relative path (it must be absolute), the home directory cannot be
 determined, or the nearest existing directory on the way to

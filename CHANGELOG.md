@@ -19,6 +19,10 @@ Not part of any version yet; the package version stays 0.2.0.
   refused, without using the one decision, when it differs from the shown
   packet or the deadline is near; the review checks the answer again.
 - The skill's evidence guide adds a packet inspection checklist.
+- The skill tells agents to check sandbox limits before doctor and request
+  native approval for commands that need it, without bypassing a denial.
+  It sets a 4-hour inspection limit when a person may have to
+  act during the pause. The CLI default stays 10 minutes.
 
 ## 0.2.0
 

@@ -143,8 +143,8 @@ async function noOrphans(session: string): Promise<void> {
 const sessions: string[] = [];
 
 /** Prepare-only scope call through the helper (it adds --inspect-packet, which the token binds). */
-function scopeToken(file = inputFile): string {
-  const scoped = step("start", "--", ...reviewArgsFor(file));
+function scopeToken(file = inputFile, ...extra: string[]): string {
+  const scoped = step("start", "--", ...reviewArgsFor(file, ...extra));
   assert.equal(scoped.code, 23, show(scoped));
   assert.equal(scoped.out.state, "finished");
   assert.equal(scoped.out.review.problem, "scope-acceptance-required");
@@ -254,7 +254,13 @@ try {
 
   let declinedChallenge = "";
   await test("decline: the actual packet is readable first; review stops declined; no critic; duplicate refused", async () => {
-    const started = awaiting(token);
+    const humanPause = ["--inspect-packet-timeout-ms", "14400000"];
+    const humanToken = scopeToken(inputFile, ...humanPause);
+    const started = step("start", "--", ...reviewArgs(...humanPause, "--accept-scope", humanToken));
+    assert.equal(started.code, 75, show(started));
+    assert.equal(started.out.state, "awaiting-decision");
+    assert.equal(started.out.inspection.timeoutMs, 14_400_000);
+    sessions.push(started.out.session);
     const session = started.out.session;
     declinedChallenge = started.out.inspection.challenge;
     const packet = JSON.parse(readFileSync(started.out.inspection.packetPath, "utf8"));

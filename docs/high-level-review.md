@@ -343,9 +343,11 @@ nothing. `delivered: true` means the answer was written to the review's
 stdin; the finished result's `packetInspection.state`, copied to
 `decision.reviewOutcome`, says what the review did with it.
 
-The pause waits 600000 ms by default. When a human keeps the decision,
-pass a longer `--inspect-packet-timeout-ms` among the review arguments and
-tell them the deadline. The helper's runtime bound (`--max-runtime-ms`,
+The pause waits 600000 ms by default. When a person may have to act during
+it, because they keep the decision or the agent's host asks them to approve
+the `accept` command, pass a longer `--inspect-packet-timeout-ms` among the
+review arguments and tell them the deadline. The skill uses 14400000 (4
+hours). The helper's runtime bound (`--max-runtime-ms`,
 default two hours plus that timeout) must exceed it.
 
 Each command prints one JSON document. A finished session exits with the
