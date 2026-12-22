@@ -11,6 +11,7 @@ judgment, so every case records a known route and a known list of violations.
 
 | Cases | Receipt / packet | Written by |
 |---|---|---|
+| `v1.5/snapshot-missing-location` | 1.5 / 1.2 | local snapshot kernel based on 641c1dd (reports 0.2.0), inspected stub cycle with an uncited claim PASS |
 | `v1.3/released-0.1.3-*` | 1.3 / 1.0 | the released kernel 0.1.3 (commit 3044215) |
 | `v1.3/approved`, `v1.3/invalid-judgment` | 1.3 / 1.0 | a pre-release repair kernel that still reported 0.1.3 (commit 52d7aa5 in the history of PR #1) |
 | `v1.4/loop-with-truncated-check-output` | 1.4 / 1.1 | kernel 0.2.0-rc.7 (commit 54e8f41), which kept only the first 8000 bytes of a check's output |

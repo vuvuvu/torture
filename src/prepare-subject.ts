@@ -32,7 +32,8 @@ export const OWNERSHIP_MARKER = "torture-ownership.json";
 
 export interface PrepareSubjectRequest {
   source: string;
-  base: string;
+  base?: string;
+  snapshot?: boolean;
   candidate?: string;
   current?: boolean;
   tempParent?: string;
@@ -150,13 +151,17 @@ export function prepareSubject(request: PrepareSubjectRequest, dependencies: Pre
     if (source !== sourceRoot) throw new PreparationFailure("source-not-repository-root", `source must be the Git repository root (${sourceRoot})`);
     const objectFormat = readSource(source, ["rev-parse", "--show-object-format"]).toString().trim();
     attrSource = EMPTY_TREE[objectFormat === "sha256" ? "sha256" : "sha1"];
-    const base = expect("invalid-base", "base does not resolve to a commit", () => readSource(source, ["rev-parse", "--verify", `${request.base}^{commit}`]).toString().trim());
+    if (request.snapshot && (request.base !== undefined || request.current || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(request.candidate ?? ""))) {
+      throw new PreparationFailure("invalid-snapshot", "Snapshot requires a full commit and no base or working state");
+    }
+    const base = request.snapshot ? undefined : expect("invalid-base", "base does not resolve to a commit", () => readSource(source, ["rev-parse", "--verify", `${request.base}^{commit}`]).toString().trim());
     const sourceHead = expect("source-head-unavailable", "source HEAD does not resolve to a commit", () => readSource(source, ["rev-parse", "--verify", "HEAD^{commit}"]).toString().trim());
     const originalCandidate = request.current
       ? sourceHead
       : expect("invalid-candidate", "candidate does not resolve to a commit", () => readSource(source, ["rev-parse", "--verify", `${request.candidate}^{commit}`]).toString().trim());
-    expect("invalid-range", "base is not an ancestor of the candidate", () => readSource(source, ["merge-base", "--is-ancestor", base, originalCandidate]));
-    Object.assign(known, { base, originalCandidate, sourceHead });
+    if (base !== undefined) expect("invalid-range", "base is not an ancestor of the candidate", () => readSource(source, ["merge-base", "--is-ancestor", base, originalCandidate]));
+    else if (originalCandidate !== request.candidate) throw new PreparationFailure("invalid-snapshot", "Expected a commit object");
+    Object.assign(known, base === undefined ? { mode: "snapshot", originalCandidate, sourceHead } : { base, originalCandidate, sourceHead });
     if (request.current) {
       const indexEntries = expect("source-index-unavailable", "cannot inspect tracked source index flags", () => readSource(source, ["ls-files", "-v", "-z"]));
       const flagged = indexEntries.toString().split("\0").find((entry) => /^[a-zS] /.test(entry));

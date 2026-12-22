@@ -30,7 +30,7 @@ import type {
 import type { SnapshotReaderPort } from "./ports/snapshot-reader.ts";
 import type { ArtifactStorePort, WriteOutcome } from "./ports/artifact-store.ts";
 import type { CriticRequest, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "./ports/reviewer-runtime.ts";
-import { createGitSnapshotReader } from "./adapters/git-snapshot-reader.ts";
+import { createGitSnapshotReader, readSnapshotEvidence } from "./adapters/git-snapshot-reader.ts";
 import { createFsArtifactStore, resolveDefaultArtifactRoot } from "./adapters/fs-artifact-store.ts";
 import { resolveReviewer, type RuntimeResolution } from "./adapters/reviewer/resolve.ts";
 import { boundedStderr } from "./adapters/reviewer/shared.ts";
@@ -374,7 +374,7 @@ export interface PacketInspectionChallenge {
 
 /** The caller's decision. A refusal names its own problem; the kernel invents none. */
 export type PacketInspectionVerdict =
-  | { accepted: true }
+  | { accepted: true; packetSha256?: string }
   | { accepted: false; problem: string; detail: string };
 
 export type PacketInspector = (challenge: PacketInspectionChallenge) => Promise<PacketInspectionVerdict>;
@@ -392,7 +392,7 @@ export async function runCycleWithPacketInspection(options: CycleOptions, inspec
   const progress: CycleProgress = { reviewerInvocation: "not-invoked", prepared: false };
   const prepareOnly = options.prepareOnly === true;
   try {
-    const staged = prepareCycleSteps(options, progress);
+    const staged = prepareCycleSteps(options, progress, true);
     if (!("readyForCritic" in staged)) return withMode(staged, prepareOnly);
     const { packet, packetPath } = staged;
     const stop = (problem: string, detail: string) => withMode(operationalFailure({
@@ -412,6 +412,9 @@ export async function runCycleWithPacketInspection(options: CycleOptions, inspec
         typeof refusal.problem === "string" && refusal.problem.length > 0 ? refusal.problem : "packet-inspection-failed",
         typeof refusal.detail === "string" ? refusal.detail : "the packet inspection returned no acceptance"
       );
+    }
+    if (packet.snapshot && (!verdict.accepted || verdict.packetSha256 !== packet.packetSha256)) {
+      return stop("packet-inspection-mismatch", "Snapshot acceptance must echo the exact packet digest");
     }
     const changed = persistedPacketChange(staged);
     if (changed !== null) return stop("packet-changed-during-inspection", changed);
@@ -478,14 +481,16 @@ interface ReadyCycle {
   liveReview: LiveReview;
 }
 
-function prepareCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOutcome | ReadyCycle {
+function prepareCycleSteps(options: CycleOptions, progress: CycleProgress, inspected = false): CycleOutcome | ReadyCycle {
   const now = options.now ?? (() => new Date().toISOString());
 
   const intentViolations = validateIntent(options.intent);
   if (intentViolations.length > 0) {
     return operationalFailure({ problem: "invalid-intent", violations: intentViolations });
   }
-  const intent = options.intent as ReviewIntent;
+  const validated = options.intent as ReviewIntent;
+  const intent = validated.snapshot ? structuredClone(validated) : validated;
+  if (intent.snapshot && !options.prepareOnly && !inspected) return operationalFailure({ problem: "snapshot-inspection-required" });
 
   // Receipt provenance is resolved before any evidence capture: an
   // installation that cannot state its own version emits no artifacts
@@ -545,9 +550,9 @@ function prepareCycleSteps(options: CycleOptions, progress: CycleProgress): Cycl
   }
   const reader = options.snapshotReader ?? createGitSnapshotReader();
 
-  const range = reader.validateRange({ repo: intent.repo, base: intent.base, candidate: intent.candidate });
-  if (!range.ok) {
-    return operationalFailure({ problem: "invalid-range", detail: JSON.stringify(range.problems) });
+  if (!intent.snapshot) {
+    const range = reader.validateRange({ repo: intent.repo, base: intent.base!, candidate: intent.candidate });
+    if (!range.ok) return operationalFailure({ problem: "invalid-range", detail: JSON.stringify(range.problems) });
   }
 
   // Entry gate: the review workspace must be observed Git-clean at
@@ -597,9 +602,9 @@ function prepareCycleSteps(options: CycleOptions, progress: CycleProgress): Cycl
     liveReview = admission.review;
   }
 
-  const evidenceOutcome = reader.readEvidence({
+  const evidenceOutcome = intent.snapshot ? readSnapshotEvidence(entry.repoRoot, intent.snapshot, intent.checks) : reader.readEvidence({
     repo: intent.repo,
-    base: intent.base,
+    base: intent.base!,
     candidate: intent.candidate,
     checks: intent.checks,
     supportingFiles: intent.supportingFiles ?? []
@@ -612,6 +617,7 @@ function prepareCycleSteps(options: CycleOptions, progress: CycleProgress): Cycl
     subject: {
       repo: intent.repo,
       base: intent.base,
+      snapshot: intent.snapshot,
       candidate: intent.candidate,
       mission: intent.mission,
       acceptanceCriteria: intent.acceptanceCriteria,
@@ -622,7 +628,7 @@ function prepareCycleSteps(options: CycleOptions, progress: CycleProgress): Cycl
       omittedEvidence: intent.omittedEvidence ?? []
     },
     evidence: evidenceOutcome.evidence,
-    maxPacketBytes,
+    maxPacketBytes: intent.snapshot ? Math.min(maxPacketBytes, 180000) : maxPacketBytes,
     createdAt: now()
   });
   if (!assembled.ok) {

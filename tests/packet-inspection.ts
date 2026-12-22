@@ -18,6 +18,9 @@ import { review } from "../src/review.ts";
 import { parseReviewArgs, runReviewCommand } from "../src/review-cli.ts";
 import type { PacketInspectionRequest, ReviewDependencies, ReviewOutcome, ReviewRequest, ReviewScope } from "../src/review-types.ts";
 import { runCycle, runCycleWithPacketInspection } from "../src/run.ts";
+import { verifyReceipt } from "../src/verify.ts";
+import { validateJudgment } from "../src/core/validate-judgment.ts";
+import { assemblePacket } from "../src/core/build-packet.ts";
 
 const work = mkdtempSync(path.join(tmpdir(), "torture-packet-inspection-"));
 const source = path.join(work, "source");
@@ -55,8 +58,8 @@ function judgment(req: CriticRequest): CriticJudgment {
     evidenceChecked: packet.checkEvidence.map((entry) => ({ label: entry.command, result: entry.exitStatus === 0 ? "PASS" : "FAIL", notes: `exit ${entry.exitStatus}` })),
     unsupportedOrAmbiguousClaims: [],
     obligationVerdicts: [
-      ...packet.acceptanceCriteria.map((_entry, index) => ({ obligation: "criterion" as const, index, result: "PASS" as const, evidence: "Fixture." })),
-      ...packet.workerClaims.map((_entry, index) => ({ obligation: "claim" as const, index, result: "PASS" as const, evidence: "Fixture." }))
+      ...packet.acceptanceCriteria.map((_entry, index) => ({ obligation: "criterion" as const, index, result: "PASS" as const, evidence: "a.txt:1" })),
+      ...(packet.snapshot?.claims ?? packet.workerClaims).map((_entry, index) => ({ obligation: "claim" as const, index, result: "PASS" as const, evidence: "a.txt:1" }))
     ],
     criticRouting: { returnTo: "Landing", reason: "Fixture route." }
   };
@@ -121,6 +124,79 @@ class Capture extends Writable {
 }
 
 try {
+  await test("snapshot: pinned evidence, no diff, mandatory exact inspection and verified stub receipt", async () => {
+    const candidate = git(source, "rev-parse", "HEAD");
+    const snapshot = {
+      repository: "fixture", commit: candidate, tree: git(source, "rev-parse", "HEAD^{tree}"),
+      claims: [{ speaker: "fixture", path: "a.txt", line: 1, quote: "candidate", qualifications: "one line", criterion: 0 }],
+      requiredByCriterion: [["a.txt"]],
+      files: [{ path: "a.txt", startLine: 1, endLine: 1, commit: candidate, blob: git(source, "rev-parse", "HEAD:a.txt"), includedContentSha256: sha256Hex("candidate") }]
+    };
+    const semantic = { ...input, mission: "Check the existing statement", workerClaims: [], snapshot };
+    const options = { base: undefined, input: semantic };
+    const intent = { ...semantic, intentVersion: "3", repo: source, candidate };
+    const prepared = runCycle({ intent, outDir, prepareOnly: true, resolveRuntime: () => { throw Error("unexpected resolution"); } });
+    assert.equal(prepared.prepared, true, JSON.stringify(prepared));
+    assert.equal(prepared.reviewerInvocation, "not-invoked");
+    const same = runCycle({ intent: { ...input, intentVersion: "2", repo: source, base: candidate, candidate }, outDir, prepareOnly: true });
+    assert.equal(same.problem, "empty-diff");
+    const sample = json(prepared.packetPath!);
+    const atSize = (size: number) => assemblePacket({
+      subject: { ...sample, mission: sample.mission + "x".repeat(size - sample.packetBytes) },
+      evidence: sample, createdAt: sample.createdAt, maxPacketBytes: 180000
+    });
+    const limit = atSize(180000);
+    assert.ok(limit.ok);
+    assert.equal(limit.packet.packetBytes, 180000);
+    const over = atSize(180001);
+    assert.ok(!over.ok && over.problem === "packet-over-budget");
+    assert.equal(over.packetBytes, 180001);
+    assert.equal(runCycle({ intent, outDir, resolveRuntime }).problem, "snapshot-inspection-required");
+    for (const bad of [
+      { ...snapshot, files: [{ ...snapshot.files[0], commit: base }] },
+      { ...snapshot, files: [{ ...snapshot.files[0], blob: base }] },
+      { ...snapshot, claims: [{ ...snapshot.claims[0], quote: "elsewhere" }] },
+      { ...snapshot, tree: base }, { ...snapshot, requiredByCriterion: [["a.txt", "caller-bound.antt"]] }
+    ]) {
+      const stopped = await gated(echo, { ...options, input: { ...semantic, snapshot: bad } });
+      assert.notEqual(stopped.exitCode, 0);
+      assert.equal(invocations, 0);
+      if (bad.requiredByCriterion !== snapshot.requiredByCriterion) assert.match(JSON.stringify(stopped.result.needsInput), /Evidence gap.*caller-bound/);
+    }
+    assert.equal((await gated(echo, { input: semantic })).exitCode, 64);
+    assert.equal((await gated(undefined, options)).exitCode, 23);
+    assert.equal((await gated(req => ({ ...echo(req), packetSha256: base }), options)).result.problem, "packet-inspection-mismatch");
+    assert.equal(invocations, 0);
+    file("a.txt", "uncommitted\n");
+    const outcome = await gated(req => { assert.equal(invocations, 0); return echo(req); }, options);
+    file("a.txt", "candidate\n");
+    assert.equal(outcome.exitCode, 0, JSON.stringify(outcome.result));
+    assert.equal(invocations, 1);
+    const artifacts = outcome.result.artifacts as Record<string, string>;
+    const packet = json(artifacts.packet!);
+    const receipt = json(artifacts.receipt!);
+    assert.equal(packet.packetSha256, criticSaw);
+    assert.deepEqual(packet.snapshot, snapshot);
+    assert.equal(packet.supportingContents[0].content, "candidate");
+    for (const key of ["base", "diff", "diffStat", "changedFiles"]) assert.equal(key in packet, false);
+    assert.equal(receipt.version, "1.5");
+    assert.equal(verifyReceipt({ packet, receipt }).verified, true);
+    for (const changed of [{ ...receipt, version: "1.4" }, { ...receipt, subject: { ...receipt.subject, snapshot: { ...snapshot, tree: base } } }]) {
+      assert.equal(verifyReceipt({ packet, receipt: changed }).verified, false);
+    }
+    const changed = structuredClone(packet);
+    changed.supportingContents[0].content = "other";
+    assert.equal(verifyReceipt({ packet: changed, receipt }).verified, false);
+    const [criterion, claim] = receipt.judgment.obligationVerdicts;
+    for (const obligationVerdicts of [[criterion], [criterion, { ...claim, result: "UNSUPPORTED" }], [criterion, { ...claim, evidence: "a.txt:2" }]]) {
+      assert.equal(validateJudgment({ packet, judgment: { ...receipt.judgment, obligationVerdicts } }).valid, false);
+    }
+    const token = (outcome.result.scope as ReviewScope).token;
+    const stale = await gated(echo, { ...options, acceptScope: token, input: { ...semantic, checks: [{ command: "false" }] } });
+    assert.equal(stale.result.problem, "scope-token-mismatch");
+    assert.equal(invocations, 0);
+  });
+
   await test("absent callback: default flow, one invocation, no packetInspection field", async () => {
     invocations = 0;
     const outcome = await review(request, deps);

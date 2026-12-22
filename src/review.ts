@@ -9,7 +9,7 @@ import { cleanupSubject } from "./cleanup-subject.ts";
 import { canonicalize, sha256Hex } from "./core/canonical.ts";
 import { ROUTE_EXIT_CODES } from "./core/derive-route.ts";
 import { isPlainObject } from "./core/helpers.ts";
-import type { ReviewPacket, ReviewReceipt, Violation } from "./core/types.ts";
+import type { ReviewPacket, ReviewReceipt, SnapshotSubject, Violation } from "./core/types.ts";
 import { validateIntent } from "./core/validate-intent.ts";
 import { runDoctor } from "./doctor.ts";
 import { assembleHandoff, authorityBoundary, type HandoffScope } from "./handoff.ts";
@@ -21,7 +21,7 @@ import {
 } from "./run.ts";
 import { verifyReceipt } from "./verify.ts";
 
-const SEMANTIC_FIELDS = ["mission", "acceptanceCriteria", "intentSource", "callerRequest", "workerClaims", "checks", "supportingFiles", "knownRisks", "omittedEvidence"] as const;
+const SEMANTIC_FIELDS = ["mission", "acceptanceCriteria", "intentSource", "callerRequest", "workerClaims", "checks", "supportingFiles", "knownRisks", "omittedEvidence", "snapshot"] as const;
 const IGNORED_FILES = "Ignored files are not enumerated or included. Reported omissions do not establish that excluded evidence is immaterial; the caller owns that decision.";
 
 function semantics(input: unknown): Record<string, unknown> {
@@ -68,6 +68,10 @@ export function reviewInputViolations(input: unknown): Violation[] {
     rule: `intent.schema.${key.slice(0, 80)}`,
     detail: `is not a review input field, so it would not reach the review. Remove it, or use one of: ${SEMANTIC_FIELDS.join(", ")}.`
   }));
+  if ("snapshot" in input) {
+    if (TOOL_BOUND_FIELDS.some(key => key in input)) unknown.push({ rule: "intent.schema.snapshot", detail: "Snapshot cannot override tool-bound fields" });
+    return [...validateIntent({ ...semantics(input), intentVersion: "3", repo: "prevalidation-only", candidate: object(input.snapshot).commit }), ...unknown];
+  }
   return [...validateIntent({ ...semantics(input), intentVersion: "2", repo: "prevalidation-only", base: "0".repeat(40), candidate: "0".repeat(40) }), ...unknown];
 }
 
@@ -159,7 +163,7 @@ async function inspectPacketOnce(
   if (expired()) return timedOut();
   if (matches) {
     record.state = "accepted";
-    return { accepted: true };
+    return { accepted: true, packetSha256: shown.packetSha256 };
   }
   return refuse("mismatch", "packet-inspection-mismatch", "The answer did not echo this attempt's challenge and packetSha256 exactly; an answer for another attempt or packet is not acceptance. The critic was not invoked.");
 }
@@ -279,7 +283,10 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
     await safePoint();
     const needsInput = reviewInputViolations(callerInput).map((entry) => ({ field: entry.rule.replace(/^intent\.schema\./, ""), detail: entry.detail }));
     if (!request.reviewer?.trim()) needsInput.push({ field: "reviewer", detail: "Select the reviewer explicitly; there is no fallback." });
-    if (!request.current && !request.base?.trim()) needsInput.push({ field: "base", detail: "Supply a base for the committed candidate or explicitly select current mode." });
+    const snapshot = object(callerInput).snapshot as SnapshotSubject | undefined;
+    if (snapshot && (request.current || request.base !== undefined || request.candidate !== undefined)) throw new ReviewStop(64, "usage", "Snapshot excludes base, candidate and current options");
+    if (snapshot && !inspectCallback) needsInput.push({ field: "inspectPacket", detail: "Snapshot requires exact packet inspection." });
+    if (!snapshot && !request.current && !request.base?.trim()) needsInput.push({ field: "base", detail: "Supply a base for the committed candidate or explicitly select current mode." });
     if (request.current && request.candidate !== undefined) throw new ReviewStop(64, "usage", "current and candidate cannot both be selected");
     const inspectTimeoutMs = request.inspectPacketTimeoutMs ?? INSPECTION_TIMEOUT_DEFAULT_MS;
     if (!Number.isSafeInteger(inspectTimeoutMs) || inspectTimeoutMs <= 0 || inspectTimeoutMs > INSPECTION_TIMEOUT_MAX_MS) {
@@ -319,7 +326,7 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
     save("doctor", doctor);
 
     stage = "preparation";
-    const prepared = (deps.prepare ?? prepareSubject)({ source, base: request.base ?? "HEAD", current: request.current === true, candidate: request.current ? undefined : request.candidate ?? "HEAD" });
+    const prepared = (deps.prepare ?? prepareSubject)(snapshot ? { source, snapshot: true, candidate: snapshot.commit } : { source, base: request.base ?? "HEAD", current: request.current === true, candidate: request.current ? undefined : request.candidate ?? "HEAD" });
     stages.preparation = prepared;
     if (prepared.result.prepared === true) preparation = prepared.result;
     // Keep the complete record before computing scope or binding any intent.
@@ -333,7 +340,10 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
     await safePoint();
 
     stage = "scope";
-    const changedFiles = runGit(String(preparation.repo), ["diff", ...EVIDENCE_DIFF_OPTIONS, "--ignore-submodules=none", "--name-only", "-z", String(preparation.base), String(preparation.candidate)]).toString().split("\0").filter(Boolean).sort();
+    if (snapshot && (preparation.mode !== "snapshot" || preparation.candidate !== snapshot.commit || preparation.candidateTree !== snapshot.tree)) {
+      throw new ReviewStop(23, "snapshot-revision-mismatch", "Prepared commit or tree differs from the snapshot");
+    }
+    const changedFiles = snapshot ? undefined : runGit(String(preparation.repo), ["diff", ...EVIDENCE_DIFF_OPTIONS, "--ignore-submodules=none", "--name-only", "-z", String(preparation.base), String(preparation.candidate)]).toString().split("\0").filter(Boolean).sort();
     const input = semantics(callerInput);
     const omittedEvidence = [...(input.omittedEvidence as string[] | undefined ?? []), ...(preparation.omittedEvidence as string[])];
     // The token covers the prepared scope and the caller's semantic input:
@@ -345,9 +355,9 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
     // tests/review.ts INV-1. The callback is handed a copy of the scope, so
     // it cannot edit the lists the intent is bound from.
     const identities = {
-      source, base: String(preparation.base), originalCandidate: String(preparation.originalCandidate),
+      source, ...(snapshot ? { snapshot } : { base: String(preparation.base), changedFiles }), originalCandidate: String(preparation.originalCandidate),
       candidateTree: String(preparation.candidateTree), temporaryCommit: preparation.temporaryCommit === true,
-      changedFiles, includedUntracked: [...preparation.includedUntracked as string[]].sort(), omittedEvidence,
+      includedUntracked: [...preparation.includedUntracked as string[]].sort(), omittedEvidence,
       inputSha256: sha256Hex(canonicalize(input))
     };
     // The token also binds whether packet inspection is on, so a token shown
@@ -362,7 +372,7 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
     };
     result.scope = scope;
     save("scope", scope);
-    if (changedFiles.length === 0) {
+    if (changedFiles?.length === 0) {
       result.needsInput = [{ field: "scope", detail: "The candidate has no changes against the selected base." }];
       throw new ReviewStop(23, "no-reviewable-change", "Select a nonempty candidate range.");
     }
@@ -380,7 +390,7 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
     disposition = "accepted";
 
     stage = "intent";
-    const intent = { ...input, intentVersion: "2", repo: preparation.repo, base: preparation.base, candidate: preparation.candidate, omittedEvidence };
+    const intent = { ...input, ...(snapshot ? { intentVersion: "3" } : { intentVersion: "2", base: preparation.base }), repo: preparation.repo, candidate: preparation.candidate, omittedEvidence };
     stages.intent = intent;
     const violations = validateIntent(intent);
     if (violations.length > 0) {

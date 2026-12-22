@@ -48,8 +48,8 @@ export function boundText(text: string | undefined | null, limitBytes: number): 
 
 // The candidate's tree is loaded into a private index file; the repository's
 // own index is never touched.
-function indexCandidate({ repo, candidate, indexPath }: { repo: string; candidate: string; indexPath: string }): { ok: boolean; problem?: string; detail?: string } {
-  const read = runGit(["read-tree", candidate], repo, { GIT_INDEX_FILE: indexPath });
+function indexCandidate({ repo, candidate, indexPath }: { repo: string; candidate: string; indexPath: string }, gitEnv: Record<string, string>): { ok: boolean; problem?: string; detail?: string } {
+  const read = runGit(["read-tree", candidate], repo, { ...gitEnv, GIT_INDEX_FILE: indexPath });
   if (read.exitStatus !== 0) {
     return { ok: false, problem: "archive-failed", detail: (read.stderr ?? "").trim() };
   }
@@ -59,8 +59,8 @@ function indexCandidate({ repo, candidate, indexPath }: { repo: string; candidat
 // checkout-index, unlike git archive, does not apply the candidate's
 // export-ignore or export-subst attributes, so the check sees every tracked
 // file byte for byte.
-function extractCandidateTree({ repo, indexPath, targetDir }: { repo: string; indexPath: string; targetDir: string }): { ok: boolean; problem?: string; detail?: string } {
-  const checkout = runGit(["checkout-index", "--all", "--force", `--prefix=${targetDir}${path.sep}`], repo, { GIT_INDEX_FILE: indexPath });
+function extractCandidateTree({ repo, indexPath, targetDir }: { repo: string; indexPath: string; targetDir: string }, gitEnv: Record<string, string>): { ok: boolean; problem?: string; detail?: string } {
+  const checkout = runGit(["checkout-index", "--all", "--force", `--prefix=${targetDir}${path.sep}`], repo, { ...gitEnv, GIT_INDEX_FILE: indexPath });
   if (checkout.exitStatus !== 0) {
     return { ok: false, problem: "extract-failed", detail: (checkout.stderr ?? "").trim() };
   }
@@ -192,11 +192,13 @@ export function runDeclaredChecks({
   repo,
   candidate,
   checks,
+  snapshot = false,
   outputLimitBytes = DEFAULT_OUTPUT_LIMIT_BYTES
 }: {
   repo: string;
   candidate: string;
   checks: { command: string; timeoutMs?: number }[];
+  snapshot?: boolean;
   outputLimitBytes?: number;
 }): DeclaredChecksOutcome {
   if (!Array.isArray(checks) || checks.length === 0) {
@@ -221,16 +223,17 @@ export function runDeclaredChecks({
   // each other; it is not a sandbox, and a check can still write anywhere
   // its user can.
   const checkEvidence: BoundedCheckEvidence[] = [];
+  const gitEnv: Record<string, string> = snapshot ? { GIT_NO_REPLACE_OBJECTS: "1", GIT_NO_LAZY_FETCH: "1" } : {};
   for (const check of checks) {
     const checkRoot = mkdtempSync(path.join(tmpdir(), "torture-checks-"));
     try {
       const indexPath = path.join(checkRoot, "candidate.index");
-      const indexed = indexCandidate({ repo, candidate, indexPath });
+      const indexed = indexCandidate({ repo, candidate, indexPath }, gitEnv);
       if (!indexed.ok) {
         return { ok: false, problem: indexed.problem, detail: indexed.detail, checkEvidence: [] };
       }
       const treeDir = path.join(checkRoot, "tree");
-      const materialized = extractCandidateTree({ repo, indexPath, targetDir: treeDir });
+      const materialized = extractCandidateTree({ repo, indexPath, targetDir: treeDir }, gitEnv);
       if (!materialized.ok) {
         return { ok: false, problem: materialized.problem, detail: materialized.detail, checkEvidence: [] };
       }

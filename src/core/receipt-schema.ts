@@ -1,7 +1,7 @@
 import { isHex64, isPlainObject, violation } from "./helpers.ts";
 import type { Violation } from "./types.ts";
 
-export type SupportedReceiptVersion = "1.0" | "1.1" | "1.2" | "1.3" | "1.4";
+export type SupportedReceiptVersion = "1.0" | "1.1" | "1.2" | "1.3" | "1.4" | "1.5";
 const INTENT_SOURCE_VALUES = ["verbatim-request", "harness", "worker-reformulation"] as const;
 
 export interface ReceiptShapeResult {
@@ -43,10 +43,14 @@ function validateSubject(value: unknown, version: SupportedReceiptVersion, viola
     return;
   }
   for (const key of ["repo", "base", "candidate", "mission"] as const) {
+    if (key === "base" && version === "1.5") continue;
     requireNonEmptyString(value, key, `verify.subject.${key}`, violations);
   }
   requireStringArray(value.acceptanceCriteria, "verify.subject.acceptanceCriteria", violations, false);
-  if (version === "1.4") {
+  if (version === "1.5" ? !isPlainObject(value.snapshot) || "base" in value : "snapshot" in value) {
+    violations.push(violation("verify.subject.snapshot", "Subject mode and receipt version disagree"));
+  }
+  if (version === "1.4" || version === "1.5") {
     if (typeof value.candidateTree !== "string" || !/^[0-9a-f]{40,64}$/.test(value.candidateTree)) {
       violations.push(violation("verify.subject.candidateTree", "must be a 40+ character lowercase hex git object id"));
     }
@@ -56,7 +60,7 @@ function validateSubject(value: unknown, version: SupportedReceiptVersion, viola
     if (value.callerRequest !== null && (typeof value.callerRequest !== "string" || value.callerRequest.length === 0)) {
       violations.push(violation("verify.subject.callerRequest", "must be a non-empty string or null"));
     }
-    requireStringArray(value.workerClaims, "verify.subject.workerClaims", violations, false);
+    requireStringArray(value.workerClaims, "verify.subject.workerClaims", violations, version === "1.5");
   }
 }
 
@@ -138,7 +142,7 @@ function validateRuntime(value: unknown, version: SupportedReceiptVersion, viola
     violations.push(violation("verify.reviewerBoundary.runtime.admitted", "must be a boolean"));
   }
   requireStringArray(value.invocationFlags, "verify.reviewerBoundary.runtime.invocationFlags", violations);
-  if (version === "1.2" || version === "1.3" || version === "1.4") {
+  if (version === "1.2" || version === "1.3" || version === "1.4" || version === "1.5") {
     validateExecution(value.execution, violations);
   } else if (value.exitStatus !== null && !Number.isSafeInteger(value.exitStatus)) {
     violations.push(violation("verify.reviewerBoundary.runtime.exitStatus", "must be an integer or null"));
@@ -259,8 +263,8 @@ export function validateReceiptShape(value: unknown): ReceiptShapeResult {
   if (value.packageType !== "torture-receipt") {
     violations.push(violation("verify.receipt.packageType", `expected "torture-receipt", got ${JSON.stringify(value.packageType)}`));
   }
-  if (value.version !== "1.0" && value.version !== "1.1" && value.version !== "1.2" && value.version !== "1.3" && value.version !== "1.4") {
-    violations.push(violation("verify.receipt.version", `expected "1.0", "1.1", "1.2", "1.3", or "1.4", got ${JSON.stringify(value.version)}`));
+  if (value.version !== "1.0" && value.version !== "1.1" && value.version !== "1.2" && value.version !== "1.3" && value.version !== "1.4" && value.version !== "1.5") {
+    violations.push(violation("verify.receipt.version", `expected receipt 1.0 through 1.5, got ${JSON.stringify(value.version)}`));
     return { receipt: value, version: null, violations };
   }
   const version = value.version;
@@ -281,7 +285,7 @@ export function validateReceiptShape(value: unknown): ReceiptShapeResult {
   validateReviewerBoundary(value.reviewerBoundary, version, violations);
   validateRecordedValidation(value.validation, violations);
   validateMutationCheck(value.mutationCheck, violations);
-  if (version === "1.4") {
+  if (version === "1.4" || version === "1.5") {
     validatePolicyIdentity(value, violations);
   }
   return { receipt: value, version, violations };

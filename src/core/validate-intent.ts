@@ -1,4 +1,5 @@
 import { isGitSha, isPlainObject, violation } from "./helpers.ts";
+import { snapshotViolations } from "./snapshot.ts";
 import { INTENT_SOURCES, type DeclaredCheck, type ReviewIntent, type SupportingFileSelector, type Violation } from "./types.ts";
 
 // Required intent text and check commands must contain a non-whitespace
@@ -37,7 +38,10 @@ export function validateIntent(intent: unknown): Violation[] {
     violations.push(violation("intent.schema.type", "intent must be a JSON object"));
     return violations;
   }
-  if (intent.intentVersion === "1") {
+  const snapshot = intent.intentVersion === "3";
+  if (snapshot) violations.push(...snapshotViolations(intent, false));
+  else if ("snapshot" in intent) violations.push(violation("intent.schema.snapshot", "Snapshot requires intent version 3"));
+  else if (intent.intentVersion === "1") {
     violations.push(violation(
       "intent.schema.intentVersion",
       'intent version "1" merged caller intent and worker claims into one field; use version "2" with intentSource and workerClaims'
@@ -49,6 +53,7 @@ export function validateIntent(intent: unknown): Violation[] {
     violations.push(violation("intent.schema.repo", "must be a non-empty path"));
   }
   for (const key of ["base", "candidate"] as const) {
+    if (snapshot && key === "base") continue;
     if (!isGitSha(intent[key])) {
       violations.push(violation(`intent.schema.${key}`, "must be a 40+ character lowercase hex git object id"));
     }
@@ -72,7 +77,7 @@ export function validateIntent(intent: unknown): Violation[] {
     violations.push(violation("intent.schema.callerRequest", 'intentSource "verbatim-request" requires the verbatim callerRequest'));
   }
   const claims = intent.workerClaims;
-  if (!Array.isArray(claims) || claims.length === 0) {
+  if (!Array.isArray(claims) || (!snapshot && claims.length === 0)) {
     violations.push(violation("intent.schema.workerClaims", "must be a non-empty array of the worker's explicit claims"));
   } else if (claims.some((entry) => !hasContent(entry))) {
     violations.push(violation("intent.schema.workerClaims", "every claim must be a string with non-whitespace content"));
@@ -118,7 +123,7 @@ export function validateIntent(intent: unknown): Violation[] {
 }
 
 export function intentIsReviewIntent(intent: unknown): intent is ReviewIntent {
-  return isPlainObject(intent) && intent.intentVersion === "2";
+  return isPlainObject(intent) && (intent.intentVersion === "2" || intent.intentVersion === "3");
 }
 
 export function declaredChecksOf(intent: ReviewIntent): DeclaredCheck[] {

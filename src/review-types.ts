@@ -44,12 +44,13 @@ export interface PacketInspectionAnswer {
 export interface ReviewScope {
   token: string;
   source: string;
-  base: string;
+  base?: string;
+  snapshot?: import("./core/types.ts").SnapshotSubject;
   originalCandidate: string;
   candidate: string;
   candidateTree: string;
   temporaryCommit: boolean;
-  changedFiles: string[];
+  changedFiles?: string[];
   includedUntracked: string[];
   omittedEvidence: string[];
   /** SHA-256 of the canonical caller semantics this token was issued for. */

@@ -1,4 +1,6 @@
 import { computeContentSha256 } from "../core/canonical.ts";
+import { snapshotContentViolations } from "../core/snapshot.ts";
+import type { SnapshotSubject } from "../core/types.ts";
 import type { DeclaredCheck, EvidenceResult, EvidenceSet, SupportingContent, SupportingFileSelector } from "../core/types.ts";
 import type { EvidenceOutcome, SnapshotReaderPort, SubjectRef, WorkspaceObservation } from "../ports/snapshot-reader.ts";
 import { runDeclaredChecks } from "./check-runner.ts";
@@ -131,12 +133,14 @@ type ReadContentOutcome =
   | { ok: true; content: string; selection: { kind: "full-file" } | { kind: "line-range"; startLine: number; endLine: number } }
   | { ok: false; problem: string; detail?: string };
 
-function readSupportingContent({ repo, candidate, selection }: { repo: string; candidate: string; selection: SupportingFileSelector }): ReadContentOutcome {
-  const shown = runGit(["show", `${candidate}:${selection.path}`], repo);
+function readSupportingContent({ repo, candidate, selection, blob }: { repo: string; candidate: string; selection: SupportingFileSelector; blob?: string }): ReadContentOutcome {
+  const shown = blob === undefined ? runGit(["show", `${candidate}:${selection.path}`], repo)
+    : runGit(["--no-replace-objects", "cat-file", "blob", blob], repo, { GIT_NO_LAZY_FETCH: "1" });
   if (shown.exitStatus !== 0) {
     return { ok: false, problem: "path-not-in-candidate", detail: `${selection.path} does not exist in commit ${candidate}` };
   }
   const content = shown.stdout;
+  if (blob && (content.includes("\0") || content.includes("\uFFFD"))) return { ok: false, problem: "unsafe-or-non-utf8-blob" };
   const startLine = selection.startLine;
   const endLine = selection.endLine;
   if (startLine === undefined && endLine === undefined) {
@@ -149,7 +153,7 @@ function readSupportingContent({ repo, candidate, selection }: { repo: string; c
     return { ok: false, problem: "invalid-line-range", detail: `startLine=${String(startLine)}, endLine=${String(endLine)}` };
   }
   const lines = content.split("\n");
-  if (endLine > lines.length) {
+  if (endLine > lines.length || (blob && endLine === lines.length && content.endsWith("\n"))) {
     return { ok: false, problem: "line-range-past-eof", detail: `endLine ${endLine} exceeds ${lines.length} lines` };
   }
   return {
@@ -160,3 +164,29 @@ function readSupportingContent({ repo, candidate, selection }: { repo: string; c
 }
 
 export type { DeclaredCheck, EvidenceResult };
+
+export function readSnapshotEvidence(repo: string, subject: SnapshotSubject, checks: DeclaredCheck[]):
+  | { ok: true; evidence: Omit<EvidenceSet, "diff" | "diffStat" | "changedFiles"> }
+  | { ok: false; problem: string; detail?: string } {
+  const git = (args: string[]) => runGit(["--no-replace-objects", ...args], repo, { GIT_NO_LAZY_FETCH: "1" });
+  const commit = git(["cat-file", "-t", subject.commit]);
+  const tree = git(["rev-parse", "--verify", `${subject.commit}^{tree}`]);
+  if (commit.exitStatus !== 0 || commit.stdout.trim() !== "commit" || tree.exitStatus !== 0 || tree.stdout.trim() !== subject.tree) {
+    return { ok: false, problem: "snapshot-revision-mismatch" };
+  }
+  const supportingContents: SupportingContent[] = [];
+  for (const file of subject.files) {
+    const entry = git(["--literal-pathspecs", "ls-tree", "-z", subject.tree, "--", file.path]);
+    if (entry.exitStatus !== 0 || !["100644", "100755"].some(mode => entry.stdout === `${mode} blob ${file.blob}\t${file.path}\0`)) {
+      return { ok: false, problem: "snapshot-blob-mismatch", detail: file.path };
+    }
+    const read = readSupportingContent({ repo, candidate: subject.commit, selection: file, blob: file.blob });
+    if (!read.ok) return { ok: false, problem: read.problem, detail: file.path };
+    supportingContents.push({ path: file.path, selection: read.selection, content: read.content, includedContentSha256: computeContentSha256(read.content) });
+  }
+  const gaps = snapshotContentViolations(subject, supportingContents);
+  if (gaps.length) return { ok: false, problem: "snapshot-evidence-gap", detail: gaps[0]?.detail };
+  const result = runDeclaredChecks({ repo, candidate: subject.commit, checks, snapshot: true });
+  if (!result.ok) return { ok: false, problem: result.problem ?? "checks-failed", detail: result.detail };
+  return { ok: true, evidence: { candidateTree: subject.tree, supportingContents, checkEvidence: result.checkEvidence } };
+}

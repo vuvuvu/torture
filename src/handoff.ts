@@ -199,7 +199,7 @@ interface PreparedRecord {
   value: Record<string, unknown>;
   repo: string;
   temp: string;
-  base: string;
+  base?: string;
   candidate: string;
   candidateTree: string;
   omittedEvidence: string[];
@@ -209,7 +209,7 @@ interface PreparedRecord {
 function preparedRecord(value: Record<string, unknown>): PreparedRecord | null {
   const ownership = value.ownership;
   if (
-    typeof value.repo !== "string" || typeof value.temp !== "string" || typeof value.base !== "string" ||
+    typeof value.repo !== "string" || typeof value.temp !== "string" || (value.mode === "snapshot" ? "base" in value : typeof value.base !== "string") ||
     typeof value.candidate !== "string" || typeof value.candidateTree !== "string" ||
     typeof value.preparationId !== "string" || !isStringArray(value.omittedEvidence) || !isPlainObject(ownership) ||
     typeof ownership.marker !== "string" || typeof ownership.token !== "string" || typeof ownership.root !== "string"
@@ -220,7 +220,7 @@ function preparedRecord(value: Record<string, unknown>): PreparedRecord | null {
     value,
     repo: value.repo,
     temp: value.temp,
-    base: value.base,
+    base: value.base as string | undefined,
     candidate: value.candidate,
     candidateTree: value.candidateTree,
     omittedEvidence: value.omittedEvidence,
@@ -535,7 +535,7 @@ function assemble(input: HandoffInput, dependencies: HandoffDependencies): Hando
       routeSource,
       subject: packet === null ? null : {
         repo: packet.repo,
-        base: packet.base,
+        ...(packet.snapshot ? { snapshot: packet.snapshot } : { base: packet.base }),
         candidate: packet.candidate,
         candidateTree: packet.candidateTree,
         mission: packet.mission,

@@ -1,12 +1,14 @@
 import { canonicalPacketBytes, computeContentSha256, computePacketSha256 } from "./canonical.ts";
 import { PACKET_CANONICALIZATION, PACKET_OUTPUT_FORMAT, PACKET_PACKAGE_TYPE, PACKET_VERSION } from "./types.ts";
 import { validatePacket } from "./packet-schema.ts";
+import { SNAPSHOT_PACKET_VERSION, type SnapshotSubject } from "./types.ts";
 import { evaluatePacketBudget } from "./budget.ts";
 import type { CheckEvidence, IntentSource, ReviewPacket, SupportingContent, Violation } from "./types.ts";
 
 export interface PacketSubjectInput {
   repo: string;
-  base: string;
+  base?: string;
+  snapshot?: SnapshotSubject;
   candidate: string;
   mission: string;
   acceptanceCriteria: string[];
@@ -21,9 +23,9 @@ export interface PacketAssemblyInput {
   subject: PacketSubjectInput;
   evidence: {
     candidateTree: string;
-    diff: string;
-    diffStat: string;
-    changedFiles: string[];
+    diff?: string;
+    diffStat?: string;
+    changedFiles?: string[];
     checkEvidence: CheckEvidence[];
     supportingContents: SupportingContent[];
   };
@@ -53,7 +55,7 @@ export function assemblePacket(input: PacketAssemblyInput): PacketAssembly {
   }
   const packet: ReviewPacket = {
     packageType: PACKET_PACKAGE_TYPE,
-    version: PACKET_VERSION,
+    version: subject.snapshot ? SNAPSHOT_PACKET_VERSION : PACKET_VERSION,
     canonicalization: PACKET_CANONICALIZATION,
     packetSha256: "",
     packetBytes: 0,
@@ -61,7 +63,7 @@ export function assemblePacket(input: PacketAssemblyInput): PacketAssembly {
     createdAt,
     // Subject identity: the exact (base, candidate) pair under review.
     repo: subject.repo,
-    base: subject.base,
+    ...(subject.snapshot ? { snapshot: subject.snapshot } : { base: subject.base }),
     candidate: subject.candidate,
     // Obligations and claims state what must hold, not that it holds.
     // mission and acceptanceCriteria state the intended caller obligation.
@@ -91,9 +93,7 @@ export function assemblePacket(input: PacketAssemblyInput): PacketAssembly {
     // Observed evidence: read from the pinned candidate and recorded check
     // runs, never from what the worker says about them.
     candidateTree: evidence.candidateTree,
-    diff: evidence.diff,
-    diffStat: evidence.diffStat,
-    changedFiles: evidence.changedFiles,
+    ...(subject.snapshot ? {} : { diff: evidence.diff, diffStat: evidence.diffStat, changedFiles: evidence.changedFiles }),
     checkEvidence: evidence.checkEvidence,
     supportingContents: evidence.supportingContents,
     // Declared review context: evidence only that something was disclosed
@@ -127,7 +127,7 @@ export function assemblePacket(input: PacketAssemblyInput): PacketAssembly {
     return {
       ok: false,
       problem: "packet-over-budget",
-      detail: `packet is ${packet.packetBytes} canonical bytes; the limit is ${maxPacketBytes}. Split the change into smaller coherent commits and review each separately.`,
+      detail: `packet is ${packet.packetBytes} canonical bytes; the limit is ${maxPacketBytes}.` + (subject.snapshot ? " Snapshot not admitted." : " Split the change into smaller coherent commits and review each separately."),
       packetBytes: packet.packetBytes,
       maxPacketBytes
     };

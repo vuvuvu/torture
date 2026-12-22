@@ -7,6 +7,38 @@ kernel cycle with at most one critic call, assembles a verified handoff,
 and removes the disposable candidate through the ownership-guarded cleanup.
 It prints one result.
 
+### Pinned snapshot (explicit alternative to a change)
+
+Use `torture review --source <repo> --input <file> --reviewer <name> --inspect-packet --json`
+without `--base`, `--candidate` or `--current`. The input selects this mode
+with `snapshot`; no empty change ever selects it. Keep the mission, ordered
+criteria, intent source, request, checks and disclosures. Set `workerClaims`
+to `[]`. Supply the following instead of `supportingFiles`:
+
+- `snapshot.repository` is a declared source identity, not authenticated origin.
+  Supply the full `commit` and `tree` object IDs. Use a trusted local Git source.
+- `snapshot.files` lists unique regular UTF-8 blob paths, each with `path`,
+  `commit`, `blob` and `includedContentSha256`. For an excerpt supply both
+  `startLine` and `endLine` (1-based inclusive). Hash the UTF-8 bytes of the
+  lines split and rejoined on LF without a final separator. Full files keep all bytes.
+- `snapshot.requiredByCriterion` lists required paths for each criterion in order.
+  `snapshot.claims` records `speaker`, `path`, `line`, exact `quote`,
+  `qualifications` and zero-based `criterion`. Include quotation sources in
+  that criterion's required paths. Missing references and mismatched selections
+  stop before dispatch. The tool cannot infer an undeclared dependency.
+
+Inspect scope including the declared gaps before using `--accept-scope`.
+The normal disposable checkout and declared check extraction still apply;
+only selected evidence enters the packet. Checks are caller-authorized shell
+commands, not sandboxed. Use only trusted static probes for untrusted source.
+Inspect the actual packet (at most 180,000 canonical bytes) and echo that
+attempt's challenge and digest only if authorized. Prepare-only is not resumable.
+Snapshot intent 3, packet 1.2 and receipt 1.5 carry the manifest. Claim verdicts
+index external assertions, not worker accomplishments. A verified receipt
+establishes consistency, not authenticity, proof validity or repository-wide coverage.
+
+### Change reviews
+
 You still own the meaning of the review: the mission and acceptance
 criteria, the worker's genuine claims, checks that could expose a failure,
 the evidence that matters, the reviewer runtime, and the decision whether

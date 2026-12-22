@@ -20,6 +20,7 @@ export const REVIEW_USAGE = `usage:
   torture review (--current [--base <ref>] | --base <ref> [--candidate <ref>])
                  --reviewer <name> [--input <file> | --input -]
                  [--accept-scope <token> | --interactive] [--json] [options]
+  torture review --input <snapshot-file> --inspect-packet --reviewer <name> [options]
 
 Runs one TORTURE review end to end: readiness, a disposable exact candidate
 outside the source, your semantic input bound to that candidate, one kernel
@@ -32,11 +33,12 @@ selection (no guessed base, merge-base or fallback):
   --current --base <ref>  committed branch changes plus working changes
                           against <ref>
   --base <ref>            committed review; candidate defaults to HEAD
+  snapshot in input       pinned source review; no range flags; requires --inspect-packet
   --candidate <ref>       committed candidate (not with --current)
   --source <dir>          source repository (default: the Git repository
                           containing the working directory)
 
-semantic input (caller-owned; existing ReviewIntent v2 fields without
+semantic input (caller-owned; ReviewIntent v2 or snapshot v3 fields without
 intentVersion, repo, base or candidate, which TORTURE binds):
   --input <file>          read mission, acceptanceCriteria, intentSource,
                           optional callerRequest, workerClaims, checks and
@@ -419,11 +421,11 @@ function scopeLines(scope: ReviewScope): string[] {
   return [
     "Prepared scope (no check or critic has run):",
     `  source: ${scope.source}`,
-    `  base: ${scope.base}`,
+    scope.snapshot ? `  snapshot: ${scope.snapshot.repository}` : `  base: ${scope.base}`,
     `  original candidate: ${scope.originalCandidate}`,
     `  candidate: ${scope.candidate}${scope.temporaryCommit ? " (temporary review commit, only in the disposable repository)" : ""}`,
     `  candidate tree: ${scope.candidateTree}`,
-    ...list("changed paths", scope.changedFiles),
+    ...list(scope.snapshot ? "selected paths" : "changed paths", scope.snapshot?.files.map(file => file.path) ?? scope.changedFiles ?? []),
     ...list("included untracked files", scope.includedUntracked),
     ...list("omissions (caller-declared and preparation-reported)", scope.omittedEvidence),
     `  ignored files: ${scope.ignoredFiles}`,
@@ -495,7 +497,8 @@ function scopeSummary(scope: unknown): string[] {
   const lines: string[] = [];
   const base = text(scope.base);
   const candidate = text(scope.candidate);
-  if (base !== undefined || candidate !== undefined) {
+  if (scope.snapshot) lines.push(`Snapshot: ${candidate}`);
+  else if (base !== undefined || candidate !== undefined) {
     lines.push(`Candidate: ${candidate ?? "unknown"}${scope.temporaryCommit === true ? " (temporary review commit)" : ""} against base ${base ?? "unknown"}`);
   }
   if (text(scope.candidateTree) !== undefined) lines.push(`Candidate tree: ${scope.candidateTree as string}`);

@@ -273,7 +273,7 @@ try {
         live.checks[0].command = "false";
         live.knownRisks.length = 0;
         offered.omittedEvidence.push("An omission added by the callback");
-        offered.changedFiles.length = 0;
+        offered.changedFiles!.length = 0;
         await new Promise((resolve) => setTimeout(resolve, 5));
         return true;
       }

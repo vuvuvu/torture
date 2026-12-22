@@ -64,6 +64,7 @@ const USAGE = `torture: one bounded review cycle - explicit evidence, one fresh 
 
 usage:
   torture review (--current | --base <ref>) --reviewer <name> --input <file> [options]
+  torture review --input <snapshot-file> --inspect-packet --reviewer <name> [options]
   torture doctor [--reviewer <name>] [--expect-version <version>] [--json]
   torture prepare-subject --source <repo> --base <commit> (--candidate <commit> | --current) [--temp-parent <dir>]
 ${RUN_LINE}${VERIFY_LINE}  torture handoff --scope <disposition> [--preparation <file>] [--run-result <file>] [--packet <file>] [--receipt <file>]

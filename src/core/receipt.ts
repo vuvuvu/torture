@@ -34,7 +34,7 @@ export function buildReceipt(input: BuildReceiptInput): ReviewReceipt {
   const { packet, reviewerBoundary, judgment, validation, route, routeReason, mutationCheck } = input;
   const subject: ReceiptSubject = {
     repo: packet.repo,
-    base: packet.base,
+    ...(packet.snapshot ? { snapshot: packet.snapshot } : { base: packet.base }),
     candidate: packet.candidate,
     mission: packet.mission,
     acceptanceCriteria: packet.acceptanceCriteria,
@@ -49,7 +49,7 @@ export function buildReceipt(input: BuildReceiptInput): ReviewReceipt {
   };
   return {
     packageType: "torture-receipt",
-    version: "1.4",
+    version: packet.snapshot ? "1.5" : "1.4",
     kernelVersion: input.kernelVersion,
     receiptId: input.receiptId,
     createdAt: input.createdAt,

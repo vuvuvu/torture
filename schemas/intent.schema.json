@@ -4,11 +4,11 @@
   "title": "ReviewIntent",
   "description": "The review contract a calling harness hands to `torture run --intent <path>`. This schema mirrors src/core/validate-intent.ts so callers can validate before spending anything; the kernel's own validator remains the authoritative enforcement at run time. Unknown properties are accepted and ignored, exactly as the validator ignores them. The three disclosure fields are nullable because the validator coalesces null to empty (`?? []`). Fields with `\"pattern\": \"\\\\S\"` must contain a non-whitespace character; the pattern uses ECMAScript regular-expression semantics, as the kernel does, so a validator built on another regex engine can disagree on rare characters such as U+0085 or U+FEFF. Values are never trimmed.",
   "type": "object",
-  "required": ["intentVersion", "repo", "base", "candidate", "mission", "acceptanceCriteria", "intentSource", "workerClaims", "checks"],
+  "required": ["intentVersion", "repo", "candidate", "mission", "acceptanceCriteria", "intentSource", "workerClaims", "checks"],
   "properties": {
     "intentVersion": {
-      "const": "2",
-      "description": "Contract version; only \"2\" is accepted. Version \"1\" merged caller intent and worker claims into one field and is refused."
+      "enum": ["2", "3"],
+      "description": "2 selects a change; 3 requires a committed snapshot. The kernel additionally checks cross-field identity, ranges, coverage and quotations."
     },
     "repo": {
       "type": "string",
@@ -23,7 +23,7 @@
     "candidate": {
       "type": "string",
       "pattern": "^[0-9a-f]{40,64}$",
-      "description": "Candidate commit id under review; must be a descendant of base."
+      "description": "Candidate commit id under review; for a change, must be a descendant of base."
     },
     "mission": {
       "type": "string",
@@ -50,7 +50,6 @@
     },
     "workerClaims": {
       "type": "array",
-      "minItems": 1,
       "items": { "type": "string", "minLength": 1, "pattern": "\\S" },
       "description": "Worker-owned: the explicit claims the worker makes about what it accomplished. Required and untrusted; the critic tests them against the caller-owned mission and criteria, so narrowing a claim cannot remove a caller obligation."
     },
@@ -88,6 +87,53 @@
       "description": "Optional honest disclosures of evidence deliberately left out of the packet. Each entry must contain a non-whitespace character. Null is accepted and treated as absent."
     }
   },
-  "if": { "properties": { "intentSource": { "const": "verbatim-request" } }, "required": ["intentSource"] },
-  "then": { "required": ["callerRequest"] }
+  "allOf": [{
+    "if": { "properties": { "intentSource": { "const": "verbatim-request" } } },
+    "then": { "required": ["callerRequest"] }
+  }],
+  "if": { "properties": { "intentVersion": { "const": "2" } } },
+  "then": {
+    "required": ["base"],
+    "properties": { "workerClaims": { "minItems": 1 }, "snapshot": { "not": {} } }
+  },
+  "else": {
+    "required": ["snapshot"],
+    "properties": {
+      "base": { "not": {} }, "current": { "not": {} }, "supportingFiles": { "not": {} },
+      "diff": { "not": {} }, "diffStat": { "not": {} }, "changedFiles": { "not": {} },
+      "workerClaims": { "const": [] },
+      "snapshot": {
+        "type": "object", "required": ["repository", "commit", "tree", "claims", "files", "requiredByCriterion"],
+        "properties": {
+          "repository": { "type": "string", "pattern": "\\S" },
+          "commit": { "type": "string", "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$" },
+          "tree": { "type": "string", "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$" },
+          "requiredByCriterion": { "type": "array", "minItems": 1, "items": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } } },
+          "files": {
+            "type": "array", "minItems": 1, "items": {
+              "type": "object", "required": ["path", "commit", "blob", "includedContentSha256"],
+              "properties": {
+                "path": { "type": "string", "pattern": "\\S" },
+                "commit": { "type": "string", "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$" },
+                "blob": { "type": "string", "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$" },
+                "includedContentSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+                "startLine": { "type": "integer", "minimum": 1 }, "endLine": { "type": "integer", "minimum": 1 }
+              },
+              "if": { "required": ["startLine"] }, "then": { "required": ["endLine"] }, "else": { "not": { "required": ["endLine"] } }
+            }
+          },
+          "claims": {
+            "type": "array", "minItems": 1, "items": {
+              "type": "object", "required": ["speaker", "path", "line", "quote", "qualifications", "criterion"],
+              "properties": {
+                "speaker": { "type": "string", "pattern": "\\S" }, "path": { "type": "string", "pattern": "\\S" },
+                "line": { "type": "integer", "minimum": 1 }, "quote": { "type": "string", "pattern": "\\S" },
+                "qualifications": { "type": "string", "pattern": "\\S" }, "criterion": { "type": "integer", "minimum": 0 }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
 }

@@ -1,11 +1,13 @@
 import { canonicalPacketBytes, computeContentSha256, computePacketSha256 } from "./canonical.ts";
 import { isHex64, isPlainObject, violation } from "./helpers.ts";
+import { snapshotViolations } from "./snapshot.ts";
 import {
   PACKET_CANONICALIZATION,
   PACKET_OUTPUT_FORMAT,
   PACKET_PACKAGE_TYPE,
   INTENT_SOURCES,
   LEGACY_PACKET_VERSION,
+  SNAPSHOT_PACKET_VERSION,
   PACKET_VERSION,
   type ReviewPacket,
   type Violation
@@ -149,7 +151,10 @@ export function validatePacketShape(packet: unknown): Violation[] {
     return violations;
   }
   requireConst(packet, "packageType", PACKET_PACKAGE_TYPE, "packet.schema.packageType", violations);
-  if (packet.version !== PACKET_VERSION && packet.version !== LEGACY_PACKET_VERSION) {
+  const snapshot = packet.version === SNAPSHOT_PACKET_VERSION;
+  if (snapshot) violations.push(...snapshotViolations(packet, true));
+  else if ("snapshot" in packet) violations.push(violation("packet.schema.snapshot", "Wrong packet version"));
+  else if (packet.version !== PACKET_VERSION && packet.version !== LEGACY_PACKET_VERSION) {
     violations.push(violation("packet.schema.version", `expected ${JSON.stringify(PACKET_VERSION)} or ${JSON.stringify(LEGACY_PACKET_VERSION)}, got ${JSON.stringify(packet.version)}`));
   }
   requireConst(packet, "canonicalization", PACKET_CANONICALIZATION, "packet.schema.canonicalization", violations);
@@ -158,7 +163,7 @@ export function validatePacketShape(packet: unknown): Violation[] {
   }
   requireNonEmptyString(packet, "createdAt", "packet.schema.createdAt", violations);
   requireNonEmptyString(packet, "repo", "packet.schema.repo", violations);
-  requireGitSha(packet, "base", "packet.schema.base", violations);
+  if (!snapshot) requireGitSha(packet, "base", "packet.schema.base", violations);
   requireGitSha(packet, "candidate", "packet.schema.candidate", violations);
   // Intent text and check commands stay non-empty here, not
   // non-whitespace as intent admission now requires: verify runs this
@@ -179,7 +184,7 @@ export function validatePacketShape(packet: unknown): Violation[] {
   }
   // Packet 1.1 separates caller-owned intent from worker-owned claims;
   // legacy 1.0 packets predate that split and carry neither field.
-  if (packet.version === PACKET_VERSION) {
+  if (packet.version === PACKET_VERSION || snapshot) {
     if (!INTENT_SOURCES.includes(packet.intentSource as never)) {
       violations.push(violation("packet.schema.intentSource", `must be one of ${JSON.stringify(INTENT_SOURCES)}`));
     }
@@ -190,13 +195,25 @@ export function validatePacketShape(packet: unknown): Violation[] {
       violations.push(violation("packet.schema.callerRequest", 'intentSource "verbatim-request" requires the verbatim callerRequest'));
     }
     const claims = packet.workerClaims;
-    if (!Array.isArray(claims) || claims.length === 0) {
+    if (!Array.isArray(claims) || (!snapshot && claims.length === 0)) {
       violations.push(violation("packet.schema.workerClaims", "must be a non-empty array of strings"));
     } else {
       requireStringArray(packet, "workerClaims", "packet.schema.workerClaims", violations);
     }
     requireGitSha(packet, "candidateTree", "packet.schema.candidateTree", violations);
   }
+  if (!snapshot) validateChange(packet, violations);
+  validateCheckEvidence(packet, violations);
+  validateSupportingContents(packet, violations);
+  requireStringArray(packet, "knownRisks", "packet.schema.knownRisks", violations);
+  requireStringArray(packet, "omittedEvidence", "packet.schema.omittedEvidence", violations);
+  validateReviewInstructions(packet, violations);
+  requirePositiveInteger(packet, "packetBytes", "packet.schema.packetBytes", violations);
+  requirePositiveInteger(packet, "maxPacketBytes", "packet.schema.maxPacketBytes", violations);
+  return violations;
+}
+
+function validateChange(packet: Record<string, unknown>, violations: Violation[]): void {
   requireNonEmptyString(packet, "diff", "packet.schema.diff", violations);
   if (typeof packet.diffStat !== "string") {
     violations.push(violation("packet.schema.diffStat", "must be a string"));
@@ -211,14 +228,6 @@ export function validatePacketShape(packet: unknown): Violation[] {
       }
     });
   }
-  validateCheckEvidence(packet, violations);
-  validateSupportingContents(packet, violations);
-  requireStringArray(packet, "knownRisks", "packet.schema.knownRisks", violations);
-  requireStringArray(packet, "omittedEvidence", "packet.schema.omittedEvidence", violations);
-  validateReviewInstructions(packet, violations);
-  requirePositiveInteger(packet, "packetBytes", "packet.schema.packetBytes", violations);
-  requirePositiveInteger(packet, "maxPacketBytes", "packet.schema.maxPacketBytes", violations);
-  return violations;
 }
 
 export function validatePacket(packet: unknown): Violation[] {

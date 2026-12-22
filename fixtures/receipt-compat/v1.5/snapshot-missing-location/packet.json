@@ -1,0 +1,75 @@
+{
+  "packageType": "torture-packet",
+  "version": "1.2",
+  "canonicalization": "packetSha256 is the SHA-256 of the UTF-8 JSON serialization of this packet with object keys recursively sorted and the self-referential packetSha256 and packetBytes fields excluded; packetBytes is the byte length of that canonical form, not of the pretty-printed file",
+  "packetSha256": "7ee55f84b4f3794c61119efe240a6a42782545e3d8bea34c8c01130cf367c0eb",
+  "packetBytes": 1786,
+  "maxPacketBytes": 180000,
+  "createdAt": "2026-12-22T08:43:24.118Z",
+  "repo": "/private/tmp/torture-frozen-5tc89S/repo",
+  "snapshot": {
+    "repository": "fixture",
+    "commit": "037d10f3ad904bc1ad0cf65f8d307fc85996d525",
+    "tree": "455d63ee7ed74b6967b5bbddb04e7d14630887ce",
+    "files": [
+      {
+        "path": "text",
+        "commit": "037d10f3ad904bc1ad0cf65f8d307fc85996d525",
+        "blob": "a999a0c211215fd28e77d6a7c66ade6ec76ccbcb",
+        "includedContentSha256": "c73b73af8851e9e91bc6b4dc12e7dace0a2bfb931c1d0b8b36ef367319f58cd1"
+      }
+    ],
+    "claims": [
+      {
+        "speaker": "fixture",
+        "path": "text",
+        "line": 1,
+        "quote": "line",
+        "qualifications": "first line only",
+        "criterion": 0
+      }
+    ],
+    "requiredByCriterion": [
+      [
+        "text"
+      ]
+    ]
+  },
+  "candidate": "037d10f3ad904bc1ad0cf65f8d307fc85996d525",
+  "mission": "Check the quoted line",
+  "acceptanceCriteria": [
+    "Does text begin with line?"
+  ],
+  "intentSource": "harness",
+  "callerRequest": null,
+  "workerClaims": [],
+  "candidateTree": "455d63ee7ed74b6967b5bbddb04e7d14630887ce",
+  "checkEvidence": [
+    {
+      "command": "test \"$(cat text)\" = line",
+      "commit": "037d10f3ad904bc1ad0cf65f8d307fc85996d525",
+      "cwd": "/var/folders/x0/p2xvn3dn57d78x_vb1xbly_00000gn/T/torture-checks-K6K9g2/tree",
+      "exitStatus": 0,
+      "timedOut": false,
+      "durationMs": 5,
+      "stdout": "",
+      "stderr": ""
+    }
+  ],
+  "supportingContents": [
+    {
+      "path": "text",
+      "selection": {
+        "kind": "full-file"
+      },
+      "content": "line\n",
+      "includedContentSha256": "c73b73af8851e9e91bc6b4dc12e7dace0a2bfb931c1d0b8b36ef367319f58cd1"
+    }
+  ],
+  "knownRisks": [],
+  "omittedEvidence": [],
+  "reviewInstructions": {
+    "doNotEditFiles": true,
+    "outputFormat": "ReviewJudgment"
+  }
+}

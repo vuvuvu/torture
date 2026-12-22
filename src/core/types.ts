@@ -18,10 +18,20 @@ export interface SupportingFileSelector {
 export type IntentSource = "verbatim-request" | "harness" | "worker-reformulation";
 export const INTENT_SOURCES: readonly IntentSource[] = ["verbatim-request", "harness", "worker-reformulation"];
 
+export interface SnapshotSubject {
+  repository: string;
+  commit: string;
+  tree: string;
+  claims: { speaker: string; path: string; line: number; quote: string; qualifications: string; criterion: number }[];
+  requiredByCriterion: string[][];
+  files: (SupportingFileSelector & { commit: string; blob: string; includedContentSha256: string })[];
+}
+
 export interface ReviewIntent {
-  intentVersion: "2";
+  intentVersion: "2" | "3";
+  snapshot?: SnapshotSubject;
   repo: string;
-  base: string;
+  base?: string;
   candidate: string;
   // Caller-owned obligation: what was required.
   mission: string;
@@ -77,6 +87,7 @@ export interface ReviewInstructions {
 
 export const PACKET_PACKAGE_TYPE = "torture-packet";
 export const PACKET_VERSION = "1.1";
+export const SNAPSHOT_PACKET_VERSION = "1.2";
 // Packets written before caller intent and worker claims were separated.
 export const LEGACY_PACKET_VERSION = "1.0";
 export const PACKET_OUTPUT_FORMAT = "ReviewJudgment";
@@ -85,14 +96,15 @@ export const PACKET_CANONICALIZATION =
 
 export interface ReviewPacket {
   packageType: typeof PACKET_PACKAGE_TYPE;
-  version: typeof PACKET_VERSION;
+  version: typeof PACKET_VERSION | typeof SNAPSHOT_PACKET_VERSION;
+  snapshot?: SnapshotSubject;
   canonicalization: typeof PACKET_CANONICALIZATION;
   packetSha256: string;
   packetBytes: number;
   maxPacketBytes: number;
   createdAt: string;
   repo: string;
-  base: string;
+  base?: string;
   candidate: string;
   mission: string;
   acceptanceCriteria: string[];
@@ -100,9 +112,9 @@ export interface ReviewPacket {
   callerRequest: string | null;
   workerClaims: string[];
   candidateTree: string;
-  diff: string;
-  diffStat: string;
-  changedFiles: string[];
+  diff?: string;
+  diffStat?: string;
+  changedFiles?: string[];
   checkEvidence: CheckEvidence[];
   supportingContents: SupportingContent[];
   knownRisks: string[];
@@ -228,7 +240,8 @@ export type Route = JudgmentStatus;
 
 export interface ReceiptSubject {
   repo: string;
-  base: string;
+  base?: string;
+  snapshot?: SnapshotSubject;
   candidate: string;
   mission: string;
   acceptanceCriteria: string[];
@@ -304,7 +317,7 @@ export interface PolicyIdentity {
 
 export interface ReviewReceipt {
   packageType: "torture-receipt";
-  version: "1.4";
+  version: "1.4" | "1.5";
   kernelVersion: string;
   receiptId: string;
   createdAt: string;
