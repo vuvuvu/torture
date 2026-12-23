@@ -1,6 +1,6 @@
 # Evidence guide
 
-Skill version 0.2.1. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
+Skill version 0.3.0-rc.1. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
 
 A short checklist for steps 1, 2, 4 and 6 of the skill. It adds no field, command or authority; [intent preparation](intent-preparation.md) and [results and follow-up](results-and-follow-up.md) stay the rules.
 

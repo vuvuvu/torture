@@ -1,6 +1,6 @@
 # Claude cloud sessions
 
-This page describes TORTURE 0.2.1. It covers running it inside a Claude Code cloud session
+This page describes TORTURE 0.3.0-rc.1. It covers running it inside a Claude Code cloud session
 (Claude Code on the web). The review itself is the ordinary one in the
 [review guide](high-level-review.md); this page covers what differs in a
 cloud container.
@@ -25,11 +25,14 @@ skill is missing there, run the script in the session, as below.
 In a session that is already running, ask Claude to run
 `bash cloud/setup.sh`.
 
-**Any other repository.** This needs 0.2.1 or later from npm; 0.2.0 has no
-`cloud/setup.sh`. Name the exact version:
+**Any other repository.** This needs a published version that contains
+`cloud/setup.sh`. None is on npm yet: 0.2.0 does not have it, 0.2.1 was not
+published, and this candidate is not published either. Until a later version
+is released, install a tarball built from a checkout. After stable 0.3.0 is
+published, name the exact version:
 
 ```sh
-npm install --prefix "$HOME/torture-tools" --no-save --ignore-scripts torture@0.2.1
+npm install --prefix "$HOME/torture-tools" --no-save --ignore-scripts torture@0.3.0
 bash "$HOME/torture-tools/node_modules/torture/cloud/setup.sh"
 ```
 

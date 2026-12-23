@@ -1,6 +1,6 @@
 # TORTURE Integration Protocol
 
-This page describes TORTURE 0.2.1.
+This page describes TORTURE 0.3.0-rc.1.
 
 Status: normative baseline. Integrations must meet the requirements below.
 [What integrations must account for](#what-integrations-must-account-for)
@@ -290,14 +290,16 @@ Packet content falls into three categories with different authority:
 
 - **Observed evidence**: `diff`, `diffStat`, `changedFiles`, `checkEvidence`
   as recorded, and `supportingContents`. Evidence about the candidate and
-  the recorded review execution.
+  the recorded review execution. A pinned snapshot packet has no `diff`,
+  `diffStat` or `changedFiles`.
 - **Declared review context**: `knownRisks` and `omittedEvidence`. Evidence
   only that something was disclosed or unavailable; not evidence that a
   declared risk is real, that an omission is harmless, or that the
   candidate behaves correctly.
 - **Obligations and claims**: `mission`, `acceptanceCriteria`,
-  `callerRequest` and `workerClaims`. What must hold or what is claimed;
-  not evidence that it holds.
+  `callerRequest` and `workerClaims`, or `snapshot.claims` in a pinned
+  snapshot packet. What must hold or what is claimed; not evidence that it
+  holds.
 
 Terms:
 

@@ -1,15 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (planned)
 
-Not part of any version yet; the package version stays 0.2.1.
+This changelog describes TORTURE **0.3.0-rc.1**, an unpublished development
+candidate. Stable 0.3.0 is a future release. The minor version changes because
+0.2.1 cannot verify the new receipt 1.5. Upgrade the CLI and the copied skill
+together: the skill stops when the two versions differ.
 
 - `torture review` accepts a pinned snapshot: an input with `snapshot` reviews
   attributed claims against selected files of one commit, without a base or
   diff. It needs `--inspect-packet`. See the
   [review guide](docs/high-level-review.md#pinned-snapshot-explicit-alternative-to-a-change).
   These reviews write intent 3, packet 1.2 and receipt 1.5, which 0.2.0 and
-  0.2.1 without this change cannot verify. Change reviews keep their versions,
+  0.2.1 cannot verify. Change reviews keep their versions,
   and older receipts still verify.
 - `torture review --inspect-packet` (opt-in, needs `--input <file>`) pauses
   after the checks and before the critic. The review prints a
@@ -28,6 +31,9 @@ Not part of any version yet; the package version stays 0.2.1.
 - `inspect-review.mjs` no longer offers a decision when the review's pause
   arrives after the helper has begun stopping it. The session stays
   `stopping` and then finishes with exit 69.
+- Known limit: TORTURE neither selects nor records the critic's model or
+  effort. Reviews of the same evidence can end on different routes; see the
+  [validation record](docs/maintainer/0.3.0-rc.1-validation.md).
 - The skill's evidence guide adds a packet inspection checklist.
 - The skill tells agents to check sandbox limits before doctor and request
   native approval for commands that need it, without bypassing a denial.
@@ -36,8 +42,7 @@ Not part of any version yet; the package version stays 0.2.1.
 
 ## 0.2.1
 
-This changelog describes TORTURE **0.2.1**. As before, the version in source
-does not establish registry publication. Upgrade the CLI and the copied skill
+Merged to `main` but never published to npm. Upgrade the CLI and the copied skill
 together: the skill stops when the two versions differ. Receipts verify in both
 directions between 0.2.0 and 0.2.1.
 

@@ -1,6 +1,6 @@
 # Governance
 
-This page describes TORTURE 0.2.1.
+This page describes TORTURE 0.3.0-rc.1.
 
 TORTURE makes a small set of product guarantees. This document states each
 guarantee, what enforces it in this repository, and where its boundary lies.
@@ -253,8 +253,9 @@ rule ids of the recorded violations. Violation `detail` text is diagnostic
 wording and is not compared, so rewording a message never makes an older
 receipt look altered. The rule for changing judgment rules is that a new or
 stricter rule applies only to packets or receipts of a version created after
-it. One rule is gated that way in code today: obligation coverage applies
-only to packet 1.1. For the rest this is a convention, guarded by the frozen
+it. Two rules are gated that way in code today: obligation coverage applies
+only to packets 1.1 and 1.2, and the source citation a snapshot `PASS` needs
+applies only to packet 1.2. For the rest this is a convention, guarded by the frozen
 receipt sample and not by a gate on each rule, so it holds for the kernels
 that sample covers and is not proven for every earlier receipt.
 

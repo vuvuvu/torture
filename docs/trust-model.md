@@ -1,6 +1,6 @@
 # Trust model
 
-This page describes TORTURE 0.2.1.
+This page describes TORTURE 0.3.0-rc.1.
 
 TORTURE separates the work that produced a change from the review that judges the evidence for that change.
 
@@ -14,7 +14,7 @@ Each part of that sentence is scoped deliberately: the exact candidate, the stat
 
 ### Caller
 
-The caller supplies the intent (version `"2"`):
+For a change review, the caller supplies the intent (version `"2"`):
 
 - repository;
 - exact base and candidate commits;
@@ -26,13 +26,18 @@ The caller supplies the intent (version `"2"`):
 - known risks;
 - omitted evidence.
 
+A [pinned snapshot review](high-level-review.md#pinned-snapshot-explicit-alternative-to-a-change)
+uses intent version `"3"`. It names one commit and its tree instead of a base
+and candidate pair, selected files instead of a diff, and attributed
+quotations instead of worker claims. `workerClaims` is then empty.
+
 The caller owns the question being asked. The mission and acceptance criteria are the obligation the critic holds the candidate to.
 
 ### Worker
 
 The worker produces the candidate change and states its explicit claims about it. Those claims travel in the intent as `workerClaims`.
 
-Worker claims are required and recorded, but untrusted. The critic tests them against the caller obligation; narrowing a claim cannot remove an obligation, and a worker's restatement of the requirement never silently becomes the caller obligation.
+In a change review, worker claims are required and recorded, but untrusted. The critic tests them against the caller obligation; narrowing a claim cannot remove an obligation, and a worker's restatement of the requirement never silently becomes the caller obligation.
 
 The worker's summary or private reasoning is not itself review evidence.
 
@@ -56,7 +61,7 @@ The critic does not validate its own response.
 
 TORTURE validates the shape of the intent, not the motives of its author.
 
-A valid intent must identify a concrete review subject and provide a mission, acceptance criteria, a declared `intentSource`, at least one worker claim, and at least one declared check. An `intentSource` of `verbatim-request` also requires the verbatim `callerRequest`. Intent version `"1"`, which merged caller intent and worker claims into one field, is refused.
+A valid intent must identify a concrete review subject and provide a mission, acceptance criteria, a declared `intentSource`, at least one worker claim (at least one attributed claim, and no worker claims, for a snapshot), and at least one declared check. An `intentSource` of `verbatim-request` also requires the verbatim `callerRequest`. Intent version `"1"`, which merged caller intent and worker claims into one field, is refused.
 
 The mission, every acceptance criterion, every worker claim, a `callerRequest` when present, every check command, and every `knownRisks` or `omittedEvidence` entry must contain a non-whitespace character; an intent that fails this is refused before any check runs, so a blank command can no longer run as a passing check. Whitespace means ECMAScript `\s`, and accepted values are recorded as written, never trimmed. This refusal is input hygiene, not a test of meaning: an accepted criterion can still be vague, and an accepted check command can still prove nothing (`true` exits 0 and is recorded as passing). Whether the declared checks exercise the claims is the caller's obligation and the critic's judgment; the kernel does not decide it. `torture verify` checks packet and receipt consistency and does not repeat intent admission, so receipts written by earlier kernels for intents with blank values still verify.
 
