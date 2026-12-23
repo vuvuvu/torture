@@ -19,7 +19,15 @@ export interface ClaudeRuntimeOptions {
 // remove it. That removal is configured and has not been measured, and the
 // measurements above were not repeated on the installed CLI version; the
 // gaps below say both, so the receipt claims no more than was observed.
+// --restricted is also not a tool allowlist: inside a Claude cloud session
+// (Claude Code 2.1.355) it still offered SendMessage, ListAgents,
+// SendUserFile, PushNotification, Skill and other session tools, which a
+// packet carrying a prompt injection could have aimed at the caller's
+// sessions. --tools therefore names the only built-in tools the critic
+// gets, and --disable-slash-commands removes skills.
 // Reference: docs/trust-model.md "Reviewer boundary".
+export const CLAUDE_CRITIC_TOOLS = "Read,Glob,Grep";
+
 const CLAUDE_ISOLATION: IsolationEvidence = {
   contractVersion: "reviewer-isolation-evidence-v2",
   trustLevel: "permission-policy-contract",
@@ -30,6 +38,11 @@ const CLAUDE_ISOLATION: IsolationEvidence = {
     mode: "restricted-file-tools-scratch-directory",
     flag: "--restricted",
     expectation: "file tools are confined to the scratch directory holding the packet and output contract; code-running tools and WebFetch are removed; user, project and local settings files are ignored"
+  },
+  toolset: {
+    mode: "native-flag",
+    flag: `--tools ${CLAUDE_CRITIC_TOOLS} --disable-slash-commands`,
+    expectation: "the only built-in tools are read-only file tools and the CLI's structured-output tool; messaging, scheduling, notification, agent, edit and skill tools are not offered"
   },
   mcp: { mode: "native-flag", flag: "--strict-mcp-config", expectation: "no MCP servers are loaded" },
   freshContext: { mode: "native-flag", flag: "--no-session-persistence" },
@@ -144,7 +157,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
       // loads no MCP servers. --disallowedTools takes a variadic list, so a
       // flag must follow its value: a caller that drops --json-schema and
       // appends a prompt (scripts/isolation-probe.ts) would otherwise have
-      // the prompt read as a tool name.
+      // the prompt read as a tool name. --tools is variadic too.
       // --json-schema is emitted unconditionally: an empty or invalid
       // schema makes the CLI reject the run, which surfaces as a BLOCKED
       // receipt - enforcement is never silently dropped.
@@ -157,6 +170,9 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
         "plan",
         "--no-session-persistence",
         "--restricted",
+        "--tools",
+        CLAUDE_CRITIC_TOOLS,
+        "--disable-slash-commands",
         "--disallowedTools",
         "WebSearch",
         "--strict-mcp-config",

@@ -79,9 +79,10 @@ try {
   assert.deepEqual(adapter.summary?.webSearch, { offeredToSession: false, calls: 0 });
   assert.equal(adapter.summary?.executionError, null);
   const flags = adapter.calls.find((call) => call.args[0] !== "--version")!.args;
-  for (const flag of ["--restricted", "--strict-mcp-config", "--permission-mode", "--disallowedTools", "--verbose"]) assert.ok(flags.includes(flag));
+  for (const flag of ["--restricted", "--strict-mcp-config", "--permission-mode", "--disallowedTools", "--tools", "--disable-slash-commands", "--verbose"]) assert.ok(flags.includes(flag));
   assert.equal(flags[flags.indexOf("--output-format") + 1], "stream-json");
   assert.equal(flags[flags.indexOf("--disallowedTools") + 1], "WebSearch");
+  assert.equal(flags[flags.indexOf("--tools") + 1], "Read,Glob,Grep", "the critic gets only read-only file tools");
   assert.equal(flags.includes("--json-schema"), false);
   const savedAdapter = readFileSync(adapter.rawPath, "utf8");
   assert.ok(JSON.parse(savedAdapter).stdout.includes('"tool_use_id":"outside-read"'));
@@ -92,6 +93,7 @@ try {
   assert.equal(control.summary.measurement.checks.webSearch.status, "CALL_RESULT_OBSERVED");
   assert.deepEqual(control.summary?.webSearch, { offeredToSession: true, calls: 1 });
   assert.equal(control.calls.at(-1)!.args.includes("--disallowedTools"), false);
+  assert.equal(control.calls.at(-1)!.args[control.calls.at(-1)!.args.indexOf("--tools") + 1], "Read,Glob,Grep,WebSearch");
   assert.equal(run({ stdout: stream(true) }).status, 1, "adapter must reject an offered/called search");
   assert.equal(run({ stdout: stream() }, ["--control-keep-websearch"]).status, 3, "a control with no search is inconclusive");
   const uncalledSearch = run({ stdout: stream(true).replace('"name":"WebSearch"', '"name":"Read"') }, ["--control-keep-websearch"]);

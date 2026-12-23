@@ -1,6 +1,6 @@
 # Trust model
 
-This page describes TORTURE 0.2.0.
+This page describes TORTURE 0.2.1.
 
 TORTURE separates the work that produced a change from the review that judges the evidence for that change.
 
@@ -81,6 +81,8 @@ reported canonical byte count include own JSON object keys, including nested
 keys, and exclude the two self-referential fields. The hash does not bind
 the formatting or key order of a pretty-printed packet file.
 
+Declared checks are commands the caller chose, run with the caller's own access. Their scrubbed environment avoids passing secrets on by accident; it is not a secrecy boundary. A check can read files its user can read, and on Linux it can read the environment of the `torture` process through `/proc`.
+
 Declared checks are run by TORTURE and recorded as evidence; a worker statement that a check passed does not replace the recorded check result.
 
 Supporting file content included in the packet is content-bound as part of the packet evidence.
@@ -132,7 +134,7 @@ The intended critic world is the packet, the critic policy and schema, and the o
 
 The original measurements used Claude Code 2.1.284. The [RC13 acceptance record](maintainer/0.2.0-rc.13-validation.md#isolation-probe-on-claude-code-21326) preserves a repeat on 2.1.326. These are dated observations, not measurements repeated on every run or on the currently installed CLI. Claude receipt metadata still carries the earlier 2.1.284 baseline and conservative `gaps`; the later acceptance record does not rewrite historical receipts.
 
-`--restricted` removes WebFetch but not WebSearch. A canary under `--permission-mode plan --restricted --strict-mcp-config` with Claude Code 2.1.291 recorded two web searches, so earlier live reviews could search the web. The adapter also passes `--disallowedTools WebSearch`. The saved 2.1.326 adapter/control streams show WebSearch absent with that flag and offered and called without it. This historical measurement is not incorporated into the adapter's conservative receipt gap text and does not establish the behavior of other CLI versions. The probe now observes tool events and requires successful completion; running it spends a live critic call. Other network access is not constrained. Context that the Claude CLI injects from its own environment, such as the signed-in user's identity and harness reminders, still reached the critic in both modes. The Codex adapter's read-only sandbox limits writes, not reads, and has not been measured; its receipt says so.
+`--restricted` removes WebFetch but not WebSearch. A canary under `--permission-mode plan --restricted --strict-mcp-config` with Claude Code 2.1.291 recorded two web searches, so earlier live reviews could search the web. The adapter also passes `--disallowedTools WebSearch`. The saved 2.1.326 adapter/control streams show WebSearch absent with that flag and offered and called without it. This historical measurement is not incorporated into the adapter's conservative receipt gap text and does not establish the behavior of other CLI versions. `--restricted` is not a tool allowlist either: in a Claude cloud session with Claude Code 2.1.355 it still offered the critic messaging, notification, scheduling, agent, edit and skill tools. The adapter therefore also passes `--tools Read,Glob,Grep` and `--disable-slash-commands`; with them that version offered only those three tools and the CLI's structured-output tool. The probe now observes tool events and requires successful completion; running it spends a live critic call. Other network access is not constrained. Context that the Claude CLI injects from its own environment, such as the signed-in user's identity and harness reminders, still reached the critic in both modes. The Codex adapter's read-only sandbox limits writes, not reads, and has not been measured; its receipt says so.
 
 ## Approval rules
 

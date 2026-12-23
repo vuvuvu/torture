@@ -10,14 +10,14 @@ The critic receives the packet in a fresh context. It tries to refute the criter
 
 ## Quick start
 
-This README describes TORTURE **0.2.0** and ships in the package with everything setup needs. You need Node.js 24 or 26, Git 2.42 or newer, and a signed-in Claude Code or Codex CLI for live review.
+This README describes TORTURE **0.2.1** and ships in the package with everything setup needs. You need Node.js 24 or 26, Git 2.42 or newer, and a signed-in Claude Code or Codex CLI for live review.
 
-1. Install the CLI and copy the bundled skill. Keep `TOOLING_DIR` outside every project you review. Use the `torture-0.2.0.tgz` you were given, after comparing its SHA-256 with the handoff, or one built with `npm pack` from a clean checkout of the release commit. Once 0.2.0 is published, `torture@0.2.0` can replace the tarball path.
+1. Install the CLI and copy the bundled skill. Keep `TOOLING_DIR` outside every project you review. Use the `torture-0.2.1.tgz` you were given, after comparing its SHA-256 with the handoff, or one built with `npm pack` from a clean checkout of the release commit. Once 0.2.1 is published, `torture@0.2.1` can replace the tarball path.
 
    ```sh
    TOOLING_DIR="$HOME/torture-tools"
    AGENT_SKILLS_DIR="$HOME/.claude/skills"   # Claude Code; Codex uses "$HOME/.agents/skills"
-   npm install --prefix "$TOOLING_DIR" --no-save /absolute/path/to/torture-0.2.0.tgz
+   npm install --prefix "$TOOLING_DIR" --no-save /absolute/path/to/torture-0.2.1.tgz
    mkdir -p "$AGENT_SKILLS_DIR/torture"
    cp -R "$TOOLING_DIR/node_modules/torture/skills/torture/." "$AGENT_SKILLS_DIR/torture/"
    ```
@@ -29,7 +29,7 @@ This README describes TORTURE **0.2.0** and ships in the package with everything
 3. Ask the agent to run the readiness check through its own shell tool:
 
    ```sh
-   torture doctor --expect-version 0.2.0
+   torture doctor --expect-version 0.2.1
    ```
 
    Exit 0 means ready. Otherwise each entry in `problems` names a cause; the skill's [doctor problems](skills/torture/references/environment-and-diagnostics.md#doctor-problems) table gives the remedies.
@@ -69,6 +69,7 @@ The npm package ships this README, the skill and its references. The guides belo
 
 - [Getting started](docs/getting-started.md) and the [review guide](docs/high-level-review.md) for the long-form setup, upgrades, options and recovery.
 - [Reviewer setup](docs/reviewer-setup.md) and the [trust model](docs/trust-model.md) for what leaves your machine and what a review establishes.
+- [Claude cloud sessions](docs/claude-cloud.md) for running reviews in Claude Code on the web.
 - [Routes](docs/routes.md) and [troubleshooting](docs/troubleshooting.md) for interpreting results and stops.
 - [CLI contract](docs/calling-torture.md) and [integration protocol](docs/integration-protocol.md) for callers that own individual stages.
 - [Governance](docs/governance.md), [architecture](docs/architecture.md), and [packaging and CI](docs/npm-packaging-and-ci.md) for maintainers.

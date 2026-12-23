@@ -196,7 +196,7 @@ try {
   // always included by npm; README.md and LICENSE are asserted so a future
   // files-array regression cannot silently drop them.
   const environmentReference = "skills/torture/references/environment-and-diagnostics.md";
-  for (const required of ["dist/cli.js", "prompts/critic.md", "schemas/judgment.schema.json", "skills/torture/SKILL.md", "skills/torture/scripts/prepare-review.mjs", "skills/torture/scripts/inspect-review.mjs", "skills/torture/references/intent-preparation.md", "skills/torture/references/results-and-follow-up.md", "skills/torture/references/evidence-guide.md", environmentReference, "package.json", "README.md", "LICENSE"]) {
+  for (const required of ["dist/cli.js", "prompts/critic.md", "schemas/judgment.schema.json", "cloud/setup.sh", "skills/torture/SKILL.md", "skills/torture/scripts/prepare-review.mjs", "skills/torture/scripts/inspect-review.mjs", "skills/torture/references/intent-preparation.md", "skills/torture/references/results-and-follow-up.md", "skills/torture/references/evidence-guide.md", environmentReference, "package.json", "README.md", "LICENSE"]) {
     assert.ok(entries.includes(required), `tarball must include ${required}`);
   }
 
@@ -248,6 +248,27 @@ try {
   const skillVersion = /^skillVersion:\s*["']?([^"'\s]+)["']?\s*$/m.exec(skillText)?.[1];
   assert.equal(skillVersion, expectedVersion, "installed skillVersion must match package version");
   assert.ok(skillVersion, "installed skill must declare its expected version");
+
+  // The packaged cloud setup, run from the install with its own HOME and bin
+  // directory: a working launcher, an exact skill copy, safe to repeat, and
+  // no replacement of a launcher it did not write.
+  const cloudHome = path.join(work, "cloud-home");
+  const cloudBin = path.join(work, "cloud-bin");
+  mkdirSync(cloudHome);
+  mkdirSync(cloudBin);
+  const cloudEnv = { ...process.env, HOME: cloudHome, TORTURE_BIN_DIR: cloudBin, PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH ?? ""}` };
+  const cloudSetup = () => runCommand("bash", [path.join(installedPackage, "cloud", "setup.sh")], { cwd: work, env: cloudEnv });
+  const cloudLauncher = path.join(cloudBin, "torture");
+  for (const attempt of ["first", "repeated"]) {
+    const setup = cloudSetup();
+    assert.equal(setup.status, 0, `${attempt} cloud setup failed: ${setup.stderr}`);
+    const launched = runCommand(cloudLauncher, ["--version"], { cwd: work, env: cloudEnv });
+    assert.equal(launched.stdout.trim(), expectedVersion, `${attempt} cloud launcher must run the installed CLI: ${launched.stderr}`);
+    assert.equal(readFileSync(path.join(cloudHome, ".claude", "skills", "torture", "SKILL.md"), "utf8"), skillText, "cloud setup must copy the packaged skill");
+  }
+  writeFileSync(cloudLauncher, "someone else's torture\n");
+  assert.notEqual(cloudSetup().status, 0, "cloud setup must refuse a launcher it did not write");
+  assert.equal(readFileSync(cloudLauncher, "utf8"), "someone else's torture\n", "a foreign launcher must be left alone");
 
   const installedSkillDir = path.join(installedPackage, "skills", "torture");
   for (const relative of readdirSync(installedSkillDir, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".md"))) {

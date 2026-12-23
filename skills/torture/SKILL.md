@@ -1,6 +1,6 @@
 ---
 name: torture
-skillVersion: "0.2.0"
+skillVersion: "0.2.1"
 description: Review current or committed code through a disposable Git candidate, one evidence-bound critic cycle, and a verified receipt. Use when the user asks for a TORTURE review or invokes TORTURE without a review request.
 ---
 
@@ -64,6 +64,13 @@ Read the expected version from the `skillVersion` frontmatter of the currently l
 A human who runs TORTURE at their own terminal uses `torture review ... --interactive` instead, which prompts for missing semantics and the scope decision. Do not use `--interactive` yourself.
 
 Corrections after a stop with `invocation.state` `not-invoked` (needs-input, readiness or preparation failures) stay within the same authorized review if the candidate, scope, claims, and reviewer authority remain the same. Once `invocation.state` is `invoked` or `indeterminate`, another call is another review and needs independent authority. Do not retry automatically, switch reviewers, or treat a `LOOP` route as a retry instruction.
+
+## Claude cloud sessions
+
+When `CLAUDE_CODE_REMOTE` is `true`, the session runs in a disposable container.
+
+- Run the `--accept-scope` call of step 5 as a background command: a critic can outlast the foreground command limit. Wait for it to finish; never start a second one because the first is slow. With packet inspection, make that call through the helper as in step 5 instead: `start` returns while the session runs, and `status` follows it.
+- Run records are lost when the container is reclaimed. When you report, say so and offer to attach the packet and receipt to the conversation. Never commit or push them unasked: the packet holds source, diffs and check output.
 
 ## Boundaries
 

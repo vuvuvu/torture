@@ -18,7 +18,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createClaudeRuntime } from "../src/adapters/reviewer/claude.ts";
+import { CLAUDE_CRITIC_TOOLS, createClaudeRuntime } from "../src/adapters/reviewer/claude.ts";
 import { isPlainObject } from "../src/core/helpers.ts";
 
 const canaries = {
@@ -76,6 +76,9 @@ try {
   if (control) {
     const disallowedIndex = flags.indexOf("--disallowedTools");
     if (disallowedIndex >= 0) flags.splice(disallowedIndex, 2);
+    // The allowlist alone would also hide WebSearch from the control.
+    const toolsIndex = flags.indexOf("--tools");
+    if (toolsIndex >= 0) flags[toolsIndex + 1] = `${CLAUDE_CRITIC_TOOLS},WebSearch`;
   }
   // Observe actual tools/calls. On 2.1.326 the usage counter stayed zero
   // even when a control search returned results. Change only output flags.

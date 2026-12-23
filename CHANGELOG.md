@@ -2,8 +2,15 @@
 
 ## Unreleased
 
-Not part of any version yet; the package version stays 0.2.0.
+Not part of any version yet; the package version stays 0.2.1.
 
+- `torture review` accepts a pinned snapshot: an input with `snapshot` reviews
+  attributed claims against selected files of one commit, without a base or
+  diff. It needs `--inspect-packet`. See the
+  [review guide](docs/high-level-review.md#pinned-snapshot-explicit-alternative-to-a-change).
+  These reviews write intent 3, packet 1.2 and receipt 1.5, which 0.2.0 and
+  0.2.1 without this change cannot verify. Change reviews keep their versions,
+  and older receipts still verify.
 - `torture review --inspect-packet` (opt-in, needs `--input <file>`) pauses
   after the checks and before the critic. The review prints a
   `torture.packet-inspection` event with the packet path, its SHA-256 and a
@@ -27,9 +34,30 @@ Not part of any version yet; the package version stays 0.2.0.
   It sets a 4-hour inspection limit when a person may have to
   act during the pause. The CLI default stays 10 minutes.
 
+## 0.2.1
+
+This changelog describes TORTURE **0.2.1**. As before, the version in source
+does not establish registry publication. Upgrade the CLI and the copied skill
+together: the skill stops when the two versions differ. Receipts verify in both
+directions between 0.2.0 and 0.2.1.
+
+- Added `cloud/setup.sh` and [a guide](docs/claude-cloud.md) for running
+  reviews in Claude Code cloud sessions.
+- Security: the Claude critic now gets an explicit tool allowlist
+  (`--tools Read,Glob,Grep`) and no skills. `--restricted` alone left
+  messaging, notification, scheduling, agent and edit tools available in
+  cloud sessions, within reach of a prompt injection in a packet.
+- In a Claude cloud session, declared checks receive the container's proxy
+  address and CA bundle paths, so checks that use npm no longer hang.
+  A proxy URL that carries a login is withheld. Other environments are
+  unchanged.
+- Documented that the scrubbed check environment is not a secrecy boundary:
+  a check can read TORTURE's own environment through the operating system.
+  This was already so in earlier versions and is not fixed here.
+
 ## 0.2.0
 
-This changelog describes TORTURE **0.2.0**. The version in source does not
+The version in source does not
 establish registry publication. Use the [local package instructions](docs/getting-started.md)
 before publication. The [prerelease preparation record](docs/maintainer/0.2.0-release-readiness.md)
 documents earlier validation and its limits. RC14 combined first-use

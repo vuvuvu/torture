@@ -1,6 +1,6 @@
 # Governance
 
-This page describes TORTURE 0.2.0.
+This page describes TORTURE 0.2.1.
 
 TORTURE makes a small set of product guarantees. This document states each
 guarantee, what enforces it in this repository, and where its boundary lies.

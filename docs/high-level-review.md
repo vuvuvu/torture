@@ -46,7 +46,7 @@ the prepared scope is the one you meant. TORTURE owns the mechanics and
 every lifecycle file. You do not save preparation results, write
 `intent.json`, sequence low-level commands or clean up by hand.
 
-This page describes TORTURE 0.2.0.
+This page describes TORTURE 0.2.1.
 
 ## Two ways to run it
 
