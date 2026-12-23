@@ -8,9 +8,9 @@ Intent carries two authorities. `mission` and `acceptanceCriteria` are the calle
 
 `intentSource` describes the mission, not each criterion. A criterion you inferred from the request rather than read in it is your inference, not the human's requirement: begin its text with `Inferred from the request:` so the critic and the report can tell it apart. Never present an inferred criterion as one the human asked for. The label is plain text in the entry; the critic still cites the entry by position.
 
-`workerClaims` must be non-empty. When reviewing another worker's change and no explicit claims are available, ask for the missing worker account before running a review. Do not invent claims from the implementation to pass validation. When you are also the worker, state your own actual claims explicitly and keep them separate from the caller's requirements.
+In a change review `workerClaims` must be non-empty. The one exception is an explicitly requested [pinned snapshot](#pinned-snapshot-input), which reviews existing content rather than a worker's change and requires `workerClaims: []`. When reviewing another worker's change and no explicit claims are available, ask for the missing worker account before running a review. Do not invent claims from the implementation to pass validation. When you are also the worker, state your own actual claims explicitly and keep them separate from the caller's requirements.
 
-Each `acceptanceCriteria` and `workerClaims` entry is one criterion or one claim that can be assessed on its own. The critic gives every entry its own verdict and cites it by its zero-based position in the array, not by any label in its text, so an entry that is not a criterion or claim (a heading, a pasted message, a summary of the others) shifts or drops verdicts and can make the judgment invalid.
+Each `acceptanceCriteria` and `workerClaims` entry is one criterion or one claim that can be assessed on its own. The critic gives every entry its own verdict and cites it by its zero-based position in the array (in a pinned snapshot, claims are the `snapshot.claims` entries), not by any label in its text, so an entry that is not a criterion or claim (a heading, a pasted message, a summary of the others) shifts or drops verdicts and can make the judgment invalid.
 
 A commit message, PR description or other worker-authored text is not caller authority. It says what the worker intended or claims to have done, and a review must not let the worker define, or quietly narrow, the standard its own work is judged by. Do not copy such text wholesale into `mission`, `callerRequest` or an extra `workerClaims` entry just to keep it; a source label does not change what the field means. State each claim it makes as its own `workerClaims` entry, which stays untrusted. Only the human's own request, word for word, goes in `callerRequest`, under the `intentSource` rules above. Without that request, a mission you reconstruct from the worker's text is declared `worker-reformulation`: it is your reading, not authenticated caller intent. Keep the source text with your own preparation records, outside the review repository. If relevant source text is already a file in the candidate, such as a changelog entry, you may admit that file as a supporting file. Do not present text from outside the candidate as evidence, and do not use `mission` or `acceptanceCriteria` to stand in for source material you cannot admit. If the critic needs source text it cannot see for a material check, for example whether the claims faithfully represent what the worker said, disclose that in `omittedEvidence`.
 
@@ -35,6 +35,8 @@ A named model does not establish that the installed interface can select it. Che
 
 ## Select the subject
 
+This section selects a change. An explicitly requested [pinned snapshot](#pinned-snapshot-input) takes none of these flags: its input names the commit. Never switch to a snapshot because a change is empty.
+
 Inspect the requested source state and actual diff without changing the source. Choose the selection that makes the requested change visible; TORTURE never guesses a base or substitutes a merge base:
 
 For observational reads, use `git --no-optional-locks status --short` and `git --no-optional-locks -c diff.autoRefreshIndex=false diff` with the needed summary or patch options. This avoids incidental index refreshes during caller inspection.
@@ -54,7 +56,7 @@ Preparation does not include uncommitted files inside a submodule; for initializ
 
 ## Write the semantic input
 
-Write the caller-owned fields to a JSON file outside the source repository, or pass them on stdin with `--input -`:
+Write the caller-owned fields to a JSON file outside the source repository, or pass them on stdin with `--input -`. This example is a change review; a pinned snapshot uses [its own input](#pinned-snapshot-input), always from a file:
 
 ```json
 {
@@ -77,7 +79,7 @@ Write the caller-owned fields to a JSON file outside the source repository, or p
 }
 ```
 
-Replace example values with observed facts. Leave out `intentVersion`, `repo`, `base` and `candidate`: `torture review` binds them to the subject it prepared and appends every omission preparation reported to your `omittedEvidence`. Use only the field names shown: any other key stops the review as needs-input, and an empty or whitespace-only `knownRisks` or `omittedEvidence` entry is refused. This file is your semantic input; every other file the review writes is a tool-owned lifecycle record that you do not create, edit or pass back.
+Replace example values with observed facts. Leave out `intentVersion`, `repo`, `base` and `candidate`: `torture review` binds them to the subject it prepared and appends every omission preparation reported to your `omittedEvidence`. Use only the field names shown, plus `snapshot` for a pinned snapshot: any other top-level key stops the review as needs-input, and an empty or whitespace-only `knownRisks` or `omittedEvidence` entry is refused. This file is your semantic input; every other file the review writes is a tool-owned lifecycle record that you do not create, edit or pass back.
 
 At least one meaningful check is required. Each check runs in its own fresh extraction of committed candidate files without `.git` or preinstalled `node_modules`, so put dependency setup in the same command, for example `npm ci && npm test`. Checks run on the user's machine with normal access. Select relevant supporting files from the candidate, including unchanged context when necessary. Record consequential omissions in `omittedEvidence` and known limitations in `knownRisks`.
 
@@ -92,3 +94,77 @@ Do not add test files or otherwise change the candidate to prepare the review; t
 Checks are selected before the review and executed during it, before the one critic call; you cannot see their results and revise the selection within that review. If no meaningful criterion or claim, or no legitimate check, can be declared, stop before calling `torture review` and explain the limitation; never invent a criterion or check to pass validation. Otherwise review with the gap disclosed. The critic, not you, judges the claims.
 
 Records, packet and receipt are written to one new `review-*` directory under `~/.torture/runs` (or `$TORTURE_HOME/runs` when `TORTURE_HOME` is set to an absolute path), whatever the invocation directory. Use `--out` only when a harness or CI needs a specific location, and keep it outside the source. These directories are retained after the review repository is removed; they contain your input, source, diffs and check output. A packet over budget calls for less irrelevant context or an honestly narrower mission, never silent omission of material evidence.
+
+## Pinned snapshot input
+
+Use this only when the human explicitly asks for a review of what one existing commit says, not of a change. One commit is enough: it can be a root commit with no parent, and it need not be `HEAD`. The `snapshot` field in the input selects the mode. Pass no `--current`, `--base` or `--candidate`; combining one with `snapshot` is a usage error (exit 64). Inspection of the packet is mandatory, so make both the scope call and the accepting call through the skill's helper, without a selection flag:
+
+```sh
+node <skill>/scripts/inspect-review.mjs start -- --source <repo> --reviewer <name> --input <file> --expect-version <skillVersion>
+```
+
+Run it as in step 5 of the skill, and read [inspecting a snapshot packet](evidence-guide.md#inspecting-a-snapshot-packet) before you decide.
+
+This is a complete, minimal input. The commit it pins holds one file, `docs/retry-policy.md`, whose third line is the quotation:
+
+```json
+{
+  "mission": "Decide whether the pinned retry policy limits how often a request is retried.",
+  "acceptanceCriteria": ["The policy states a maximum number of retries"],
+  "intentSource": "worker-reformulation",
+  "workerClaims": [],
+  "checks": [{ "command": "grep -n 'at most' docs/retry-policy.md" }],
+  "knownRisks": [],
+  "omittedEvidence": ["No client code was selected, so whether clients follow the policy is not shown"],
+  "snapshot": {
+    "repository": "example/retry-policy",
+    "commit": "d00e837487ffca13943095e37b9fae9ac139992b",
+    "tree": "b564172dde4082e82d8cae5635f52634fa25da47",
+    "files": [{
+      "path": "docs/retry-policy.md",
+      "commit": "d00e837487ffca13943095e37b9fae9ac139992b",
+      "blob": "fcb249f770682a9e002798387fbdae93b353823f",
+      "includedContentSha256": "df98c44951bd0ba21047011673064d9b7bf2f015a8792d513a2ab9073d5f7587"
+    }],
+    "requiredByCriterion": [["docs/retry-policy.md"]],
+    "claims": [{
+      "speaker": "Retry policy document",
+      "path": "docs/retry-policy.md",
+      "line": 3,
+      "quote": "Clients retry a failed request at most twice.",
+      "qualifications": "States the policy only; does not show that any client follows it",
+      "criterion": 0
+    }]
+  }
+}
+```
+
+The mission, criteria, `intentSource`, `callerRequest`, checks, `knownRisks` and `omittedEvidence` follow the rules above. These fields differ:
+
+| Field | Rule |
+| --- | --- |
+| `workerClaims` | Exactly `[]`. There is no worker accomplishment to judge; the statements under review go in `snapshot.claims`. |
+| `supportingFiles` | Leave it out. `snapshot.files` is the only file evidence. |
+| `repository` | Non-blank text naming the source. It is your declaration, not a verified origin. |
+| `commit`, `tree` | Full lowercase object IDs (40 or 64 hex characters), never a branch, tag or short ID. `tree` is that commit's tree. |
+| `files[]` | At least one regular, non-blank UTF-8 file (not a symlink or submodule), each path once and relative to the repository root. `commit` repeats `snapshot.commit`; `blob` is the full object ID of the file at that commit. |
+| `files[].startLine`, `endLine` | Leave both out for the whole file, or give both for an excerpt: 1-based, inclusive and within the file. |
+| `files[].includedContentSha256` | SHA-256 of exactly what is included. Whole file: every byte, including a final newline. Excerpt: the selected lines joined by LF, with no newline after the last. |
+| `requiredByCriterion` | One non-empty array of paths for each acceptance criterion, in the same order. Every path must be in `files`. |
+| `claims[]` | At least one. `speaker` is who makes the statement. `quote` is the exact text, starting on `line` of the original file, even when `files` selects an excerpt, and lying within that selection. `criterion` is a zero-based index, and `path` must be listed in `requiredByCriterion` for it. |
+| `claims[].qualifications` | Required, non-blank. Say what limits the statement: its conditions, its hedges, or what it does not show. If the source states none, say that. |
+
+Quote only what the source says; never write a claim for it or drop a qualifier that changes its meaning. Read the values from the commit, not from working files:
+
+```sh
+git rev-parse --verify '<ref>^{commit}'
+git rev-parse --verify '<commit>^{tree}'
+git --no-replace-objects ls-tree <commit> -- <path>
+git --no-replace-objects cat-file blob <blob> | node -e 'const b=require("fs").readFileSync(0),[s,e]=process.argv.slice(1).map(Number);console.log(require("crypto").createHash("sha256").update(s?b.toString("utf8").split("\n").slice(s-1,e).join("\n"):b).digest("hex"))' <startLine> <endLine>
+```
+
+`ls-tree` prints the mode (`100644` or `100755`), type and blob. Leave out both line numbers in the last command to hash a whole file.
+
+A check is still required, and it runs as a shell command on the user's machine, not in a sandbox. By default use a trusted static read such as `grep` or `cat` on the selected files. Do not install, build, test or run anything from the snapshot unless the human trusts that source and authorizes it. Keep the output short: a check whose output is truncated stops a snapshot review, and so does a packet over 180,000 bytes.
+
+A wrong ID, hash, line, quotation or path stops the review with no critic call. TORTURE cannot tell that a file you did not list matters: name what you left out in `omittedEvidence`.

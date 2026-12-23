@@ -2,11 +2,11 @@
 
 Skill version 0.3.0-rc.1. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
 
-A short checklist for steps 1, 2, 4 and 6 of the skill. It adds no field, command or authority; [intent preparation](intent-preparation.md) and [results and follow-up](results-and-follow-up.md) stay the rules.
+A short checklist for steps 1, 2, 4 and 6 of the skill. It adds no field, command or authority; [intent preparation](intent-preparation.md) and [results and follow-up](results-and-follow-up.md) stay the rules. Steps 2 and 3 below select a change; for an explicitly requested pinned snapshot, use [its checklist](#inspecting-a-snapshot-packet) and [input rules](intent-preparation.md#pinned-snapshot-input) instead.
 
 ## Before the scope call
 
-1. **Recover the obligation.** Quote what the human asked for. Keep it apart from what the worker says it did. A commit message or worker report supplies `workerClaims`, never the mission. Label inferred criteria `Inferred from the request:`.
+1. **Recover the obligation.** Quote what the human asked for. Keep it apart from what the worker says it did. A commit message or worker report supplies `workerClaims` in a change review, never the mission. Label inferred criteria `Inferred from the request:`.
 2. **Fix the exact subject.** Name the source state the claims are about: current work, a branch range or a commit. Choose the selection that shows it, never `HEAD~1` by habit.
 3. **Trace beyond the diff.** For each claim, find the callers and unchanged code it depends on and the failure paths it could break, such as error branches, limits and other inputs. Admit the relevant files as `supportingFiles`.
 4. **Pick a discriminating observation.** For each material criterion or claim, name the check output that would differ if it were false. Ask: *could this observation still hold if the claim were false?* If yes, it does not discriminate. Add a control (the adverse input, the unchanged case) or disclose the gap.
@@ -25,15 +25,28 @@ A short checklist for steps 1, 2, 4 and 6 of the skill. It adds no field, comman
 
 ## Inspecting the packet
 
-This applies only to an opt-in `--inspect-packet` review (see step 5 of the skill). At the pause, the checks have run and the critic has not. Read the file at `packetPath` and decide:
+This applies to an opt-in `--inspect-packet` review (see step 5 of the skill) and to every pinned snapshot, where inspection is mandatory. At the pause, the checks have run and the critic has not. Read the file at `packetPath` and decide:
 
-- **Scope.** The packet's base, candidate and changed paths match the scope you accepted, and its input matches your current draft. A packet captured before your last edit does not show that edit.
+- **Scope.** The packet's base, candidate and changed paths (for a snapshot, the items [below](#inspecting-a-snapshot-packet)) match the scope you accepted, and its input matches your current draft. A packet captured before your last edit does not show that edit.
 - **Check output vs assertion.** For each check, does the recorded stdout and stderr show the value or assertion you intended? Watch for a green no-op, a skipped test, or output that would look the same if the claim were false.
 - **Missing evidence.** Look for supporting files or unchanged context you meant to include that are absent, and for omissions the packet does not disclose.
 - **Sensitivity.** The packet goes to the reviewer's hosted model. Decline if it holds secrets or unrelated private files.
 - **Counterevidence.** Anything that cuts against a claim should be in the packet or disclosed in `knownRisks` or `omittedEvidence`.
 
 If any of these fails, decline with the helper's `decline --session <session>`. Nothing restarts on its own: report the result, or correct your input and make a fresh preview and acceptance as step 5 allows. If the human reserved acceptance, give them these findings and let them decide. Accepting with the `packetSha256` of the packet you read is your judgment that the packet is fit to send. It does not mean any claim is true.
+
+### Inspecting a snapshot packet
+
+A snapshot packet has no `base`, `diff` or `changedFiles`, and its `workerClaims` is `[]`. In place of the scope item above, compare the packet with the commit itself:
+
+- **Revision.** `candidate` and `snapshot.commit` are the commit the human named, and `candidateTree` and `snapshot.tree` are its tree.
+- **Files.** Each `supportingContents` entry has the path, line range and hash you selected in `snapshot.files`, and its `content` is the text you meant to show. An excerpt has not cut off a condition, definition or exception that changes the meaning.
+- **Claims.** Each quotation is exact at its line, is attributed to the right `speaker`, and keeps its limits in `qualifications`. A quotation shows that the source says something, not that it is true.
+- **Coverage.** The files in `requiredByCriterion` can actually decide each criterion. The tool checks that the listed files are present, not that the list is sufficient.
+- **Checks.** Each check was a trusted static read, unless the human authorized running code from the snapshot, and its recorded output shows what you intended.
+- **Gaps.** Files, history or context you left out are named in `omittedEvidence`. The packet is all the evidence the critic may credit, but the reviewer process is not proven unable to read other files.
+
+Decline if any item fails. In the report, claim verdicts refer to `snapshot.claims`, not to work anyone did.
 
 ## After a stop or a route
 

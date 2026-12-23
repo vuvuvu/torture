@@ -197,6 +197,39 @@ try {
     assert.equal(invocations, 0);
   });
 
+  await test("snapshot: the shipped example is exact for a repository with one root commit", async () => {
+    const guide = readFileSync(new URL("../skills/torture/references/intent-preparation.md", import.meta.url), "utf8");
+    const examples = [...guide.matchAll(/```json\n([\s\S]*?)```/g)].map(match => JSON.parse(match[1]!)).filter(value => "snapshot" in value);
+    assert.equal(examples.length, 1);
+    const example = examples[0];
+    const single = path.join(work, "single");
+    mkdirSync(path.join(single, "docs"), { recursive: true });
+    git(single, "init", "-q", "--object-format=sha1");
+    writeFileSync(path.join(single, "docs/retry-policy.md"), "# Retry policy\n\nClients retry a failed request at most twice.\n");
+    git(single, "add", "-A");
+    const tree = git(single, "write-tree");
+    const person = "Example <example@example.invalid> 1767225600 +0000";
+    // Written as a raw object so ambient Git configuration cannot change the ID.
+    const root = runGit(single, ["hash-object", "-t", "commit", "-w", "--stdin"], Buffer.from(`tree ${tree}\nauthor ${person}\ncommitter ${person}\n\nAdd retry policy\n`), { scope: "source" }).toString().trim();
+    git(single, "update-ref", "HEAD", root);
+    assert.equal(git(single, "rev-list", "--all", "--parents"), root, "one commit, no parent");
+    assert.deepEqual([example.snapshot.commit, example.snapshot.tree], [root, tree]);
+    let packet: any;
+    const outcome = await gated(shown => { packet = json(shown.packetPath); return null; }, { source: single, base: undefined, input: example });
+    refused(outcome, 23, "packet-inspection-declined", "declined");
+    assert.deepEqual(packet.snapshot, example.snapshot);
+    assert.equal(packet.checkEvidence[0].stdout, "3:Clients retry a failed request at most twice.\n");
+    assert.equal(git(single, "status", "--porcelain"), "");
+    // An excerpt hashes its lines without the last newline; claim lines stay those of the original file.
+    const [selected] = example.snapshot.files;
+    const excerpt = (text: string) => ({ ...example, snapshot: { ...example.snapshot, files: [{ ...selected, startLine: 3, endLine: 3, includedContentSha256: sha256Hex(text) }] } });
+    const line = "Clients retry a failed request at most twice.";
+    refused(await gated(() => null, { source: single, base: undefined, input: excerpt(line) }), 23, "packet-inspection-declined", "declined");
+    const withNewline = await gated(() => null, { source: single, base: undefined, input: excerpt(`${line}\n`) });
+    assert.equal(withNewline.result.problem, "snapshot-evidence-gap");
+    assert.equal(invocations, 0);
+  });
+
   await test("absent callback: default flow, one invocation, no packetInspection field", async () => {
     invocations = 0;
     const outcome = await review(request, deps);
