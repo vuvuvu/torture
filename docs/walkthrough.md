@@ -220,8 +220,8 @@ and a check can still write anywhere its user can. Each check command runs insid
 scrubbed environment — only `PATH`, `HOME`,
 `TMPDIR`, a fixed locale, and a `TORTURE_DECLARED_CHECK=1` marker. In a
 Claude cloud session (`CLAUDE_CODE_REMOTE=true`) it also gets the
-container's proxy address and CA bundle paths, without which a check has no
-network; a proxy URL that carries a login is withheld. Each
+container's proxy address and CA bundle paths, which tools such as npm need
+to reach the network there; a proxy URL that carries a login is withheld. Each
 run captures exit status, wall-clock duration, timeout detection, and
 stdout/stderr **each keeping at most 8000 bytes of output, with any omission explicitly marked**.
 `timedOut` is true only when the check's own timeout fired, and that check

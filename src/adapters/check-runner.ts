@@ -67,9 +67,10 @@ function extractCandidateTree({ repo, indexPath, targetDir }: { repo: string; in
   return { ok: true };
 }
 
-// A Claude cloud container reaches the network only through a local proxy
-// that re-terminates TLS, so without these a check such as `npm ci` hangs
-// until its timeout. They are forwarded only there; elsewhere the scrubbed
+// A Claude cloud container routes HTTPS through a local proxy that
+// re-terminates TLS. Some tools (curl, pip, git) reach the network there
+// without these variables; npm does not, and `npm ci` hangs until its
+// timeout. They are forwarded only there; elsewhere the scrubbed
 // environment is unchanged. They hold a proxy address, host lists and CA
 // bundle paths, not credentials.
 const CLOUD_PROXY_VARS = ["HTTPS_PROXY", "https_proxy"];

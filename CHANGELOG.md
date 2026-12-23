@@ -9,7 +9,7 @@
   messaging, notification, scheduling, agent and edit tools available in
   cloud sessions, within reach of a prompt injection in a packet.
 - In a Claude cloud session, declared checks receive the container's proxy
-  address and CA bundle paths, so checks that install dependencies work.
+  address and CA bundle paths, so checks that use npm no longer hang.
   A proxy URL that carries a login is withheld. Other environments are
   unchanged.
 

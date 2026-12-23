@@ -61,9 +61,12 @@ environment variables, but has no tool that can read them; see the
 
 ### Declared checks
 
-Checks reach the network through the container's proxy, under the
-environment's network policy. TORTURE passes them the proxy address and CA
-bundle paths, and no tokens. Each check starts from a clean extraction
+Checks run the code under review with your session's file access and network,
+under the environment's network policy. TORTURE passes them the proxy address
+and CA bundle paths, which npm needs, and puts no tokens in their environment.
+That is not a sandbox: a check can still read files in the home directory,
+including the container's Claude login. Do not declare checks that run code
+you do not trust. Each check starts from a clean extraction
 without `node_modules`, so include the install step: `npm ci && npm test`.
 JVM build tools take proxy settings from `JAVA_TOOL_OPTIONS`, which is not
 passed on.
