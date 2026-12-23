@@ -180,6 +180,27 @@ const tests: Array<[string, (dir: string, candidate: string) => void]> = [
     assert.equal(evidence.exitStatus, 139);
     assert.equal(evidence.timedOut, false);
   }],
+  ["only a Claude cloud session forwards proxy and CA settings, and never a proxy login or a token", (dir, candidate) => {
+    const saved = { ...process.env };
+    const read = () => runCheck(dir, candidate, { command: "env" }).stdout;
+    try {
+      Object.assign(process.env, { HTTPS_PROXY: "http://127.0.0.1:9", https_proxy: "http://user:hunter2@127.0.0.1:9", NODE_EXTRA_CA_CERTS: "/ca.crt", GH_TOKEN: "canary-token" });
+      delete process.env.CLAUDE_CODE_REMOTE;
+      assert.doesNotMatch(read(), /_proxy=|NODE_EXTRA_CA_CERTS=|canary-token/i, "outside the cloud the environment is unchanged");
+      process.env.CLAUDE_CODE_REMOTE = "true";
+      const cloud = read();
+      assert.match(cloud, /^HTTPS_PROXY=http:\/\/127\.0\.0\.1:9$/m);
+      assert.match(cloud, /^NODE_EXTRA_CA_CERTS=\/ca\.crt$/m);
+      assert.doesNotMatch(cloud, /hunter2|canary-token|CLAUDE_CODE_REMOTE/, "no proxy login, token or session variable reaches a check");
+      for (const value of ["user:hunter2@127.0.0.1:9", "//user:hunter2@127.0.0.1:9", "http://hunter2@127.0.0.1:9"]) {
+        process.env.HTTPS_PROXY = value;
+        assert.doesNotMatch(read(), /hunter2/, `a login in ${value} must be withheld`);
+      }
+    } finally {
+      for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name];
+      Object.assign(process.env, saved);
+    }
+  }],
   ["a missing command records the shell's 127 and no timeout", (dir, candidate) => {
     const evidence = runCheck(dir, candidate, { command: "torture-no-such-command-for-check-evidence" });
     assert.equal(evidence.exitStatus, 127);

@@ -1,6 +1,6 @@
 # Reviewer setup
 
-This page describes TORTURE 0.2.0.
+This page describes TORTURE 0.2.1.
 
 TORTURE's critic is an installed coding-agent CLI that you have already
 logged in to. The two bundled adapters are this subscription-CLI family:
@@ -59,6 +59,7 @@ files and check commands before authorizing that transfer. See the
 ## Isolation
 
 - **Claude:** requests plan mode with `--restricted`,
+  `--tools Read,Glob,Grep`, `--disable-slash-commands`,
   `--disallowedTools WebSearch` and `--strict-mcp-config` to limit file and
   tool access. The [historical measurements](trust-model.md#reviewer-boundary)
   describe observed file, shell and tool behavior on named CLI versions.
