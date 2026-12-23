@@ -47,6 +47,15 @@ export function unsupportedEffort(runtime: string, effort: string | undefined): 
     : `effort ${JSON.stringify(effort)} is not one TORTURE forwards to ${runtime}; use ${CRITIC_EFFORTS.join(", ")}`;
 }
 
+// Every value recorded flags give an option, in either spelling of it.
+export function optionValues(flags: readonly string[], ...names: string[]): string[] {
+  return flags.flatMap((flag, index) => {
+    if (names.includes(flag)) return [flags[index + 1] ?? ""];
+    const name = names.find((candidate) => candidate.startsWith("--") && flag.startsWith(`${candidate}=`));
+    return name === undefined ? [] : [flag.slice(name.length + 1)];
+  });
+}
+
 export function firstLine(text: string): string | null {
   const line = text.trim().split(/\r?\n/)[0];
   return line === undefined || line.length === 0 ? null : line;

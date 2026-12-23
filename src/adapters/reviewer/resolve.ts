@@ -1,7 +1,7 @@
-import type { CriticConfiguration, RuntimeProbe } from "../../core/types.ts";
+import type { CriticConfiguration, CriticSetting, RuntimeProbe } from "../../core/types.ts";
 import type { ConfigurationSupport, ReviewerRuntimePort } from "../../ports/reviewer-runtime.ts";
-import { createClaudeRuntime } from "./claude.ts";
-import { createCodexRuntime } from "./codex.ts";
+import { claudeRecordedSelection, createClaudeRuntime } from "./claude.ts";
+import { codexRecordedSelection, createCodexRuntime } from "./codex.ts";
 
 export type RuntimeResolution =
   | { ok: true; runtime: ReviewerRuntimePort; probes: RuntimeProbe[] }
@@ -41,6 +41,13 @@ export function configurationSupport(runtime: ReviewerRuntimePort, configuration
 /** The same question for a bundled runtime by name. */
 export function checkReviewerConfiguration(name: string, configuration: CriticConfiguration): ConfigurationSupport {
   return configurationSupport(createRuntimeFactory()(name), configuration);
+}
+
+/** The model and effort a bundled runtime's recorded flags passed, or null for any other runtime. */
+export function recordedSelection(name: unknown, flags: readonly string[]): Record<CriticSetting, string[]> | null {
+  if (name === "claude") return claudeRecordedSelection(flags);
+  if (name === "codex") return codexRecordedSelection(flags);
+  return null;
 }
 
 // The caller selects the reviewer runtime; TORTURE never chooses one. Only

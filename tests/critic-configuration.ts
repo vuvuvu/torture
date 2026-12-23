@@ -256,7 +256,7 @@ try {
     const cases: [string[] | null, string, RegExp][] = [
       [["listed-model"], "identical", /Critic model: requested listed-model; runtime reported listed-model$/m],
       [["other-model"], "not-identical", /requested listed-model; runtime reported other-model; DIFFERS from the request/],
-      [["other-model", "listed-model"], "additional-values", /reported listed-model, other-model; more than the requested model was used/],
+      [["other-model", "listed-model"], "additional-values", /reported listed-model, other-model; the runtime reported additional models/],
       [null, "unknown", /requested listed-model; used value unknown \(the claude result held no modelUsage\)/]
     ];
     for (const [models, comparison, line] of cases) {
@@ -387,6 +387,47 @@ try {
     assert.deepEqual([stopped.result.unsupportedClaims, stopped.result.unmetObligations, stopped.result.reviewerConfiguration], [null, null, null]);
     const approved = await review(request, accept);
     assert.deepEqual([approved.result.unsupportedClaims, approved.result.unmetObligations], [[], []]);
+  });
+
+  await test("verification refuses a request that contradicts the recorded invocation flags", () => {
+    const rule = (setting: string) => `verify.binding.configuration.requested.${setting}`;
+    const requested = (value: string) => ({ state: "requested", value });
+    for (const reviewer of ["claude", "codex"]) {
+      for (const exit of [0, 3]) {
+        reset({ exit, models: ["listed-model"] });
+        const selected = torture(live(reviewer, "--reviewer-model", "listed-model", "--reviewer-effort", "high")).result;
+        reset({ exit });
+        const plain = torture(live(reviewer)).result;
+        // Only the recorded request changes; the flags and the rest stay as written.
+        const rulesAfter = (result: any, setting: string, request: unknown) => {
+          const receipt = json(result.receiptPath), packet = json(result.packetPath);
+          assert.deepEqual(verifyReceipt({ packet, receipt }).violations, []);
+          receipt.reviewerBoundary.configuration.requested[setting] = request;
+          return verifyReceipt({ packet, receipt }).violations.map((entry) => entry.rule);
+        };
+        assert.deepEqual(rulesAfter(selected, "effort", requested("low")), [rule("effort")]);
+        assert.deepEqual(rulesAfter(selected, "model", requested("other-model")), [rule("model")]);
+        for (const setting of ["model", "effort"]) {
+          assert.deepEqual(rulesAfter(selected, setting, { state: "omitted" }), [rule(setting)]);
+          assert.deepEqual(rulesAfter(plain, setting, requested("high")), [rule(setting)]);
+        }
+      }
+    }
+    // The other direction, on a frozen receipt: the flags change and the request
+    // stays. A repeated or respelled option is a contradiction too.
+    const directory = path.join(root, "fixtures", "receipt-compat", "v1.6", "change-omitted-codex");
+    const packet = json(path.join(directory, "packet.json"));
+    const withFlags = (flags: string[], edit: (runtime: any) => void = () => {}) => {
+      const receipt = json(path.join(directory, "receipt.json"));
+      receipt.reviewerBoundary.runtime.invocationFlags = flags;
+      edit(receipt.reviewerBoundary.runtime);
+      return verifyReceipt({ packet, receipt }).violations.map((entry) => entry.rule);
+    };
+    assert.deepEqual(withFlags(["exec"]), []);
+    for (const flags of [["--model", "m"], ["--model=m"], ["-m", "m"], ["-c", 'model="m"']]) assert.deepEqual(withFlags(flags), [rule("model")], flags.join(" "));
+    for (const flags of [["--effort", "low"], ["--config", 'model_reasoning_effort="low"'], ["--config=model_reasoning_effort=low"]]) assert.deepEqual(withFlags(flags), [rule("effort")], flags.join(" "));
+    // Another runtime's flags have no known meaning, so they are not judged.
+    assert.deepEqual(withFlags(["--model", "m"], (runtime) => { runtime.runtime = "stub"; }), []);
   });
 
   await test("verification refuses a malformed 1.6 configuration and leaves earlier versions alone", () => {

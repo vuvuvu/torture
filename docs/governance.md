@@ -117,7 +117,8 @@ the reviewer CLI's user configuration files (Claude `--restricted`, Codex
 
 A receipt records the request and the runtime's own report separately. A
 requested value is never recorded as the one used, and a missing report is
-recorded as unknown. A runtime's report is not attestation of the model that
+recorded as unknown. For the bundled runtimes, verification refuses a request
+that contradicts the recorded invocation flags. A runtime's report is not attestation of the model that
 answered.
 
 A runtime that explicitly reports it is logged out is not

@@ -2,9 +2,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { tryParseJson, isJudgmentShaped } from "./shared.ts";
 import { unknownSetting } from "../../core/critic-configuration.ts";
 import { isPlainObject } from "../../core/helpers.ts";
-import type { CriticConfiguration, IsolationEvidence, ReportedConfiguration, RuntimeProbe, RuntimeUsageSummary } from "../../core/types.ts";
+import type { CriticConfiguration, CriticSetting, IsolationEvidence, ReportedConfiguration, RuntimeProbe, RuntimeUsageSummary } from "../../core/types.ts";
 import type { ConfigurationSupport, CriticRequest, ExtractedJudgment, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "../../ports/reviewer-runtime.ts";
-import { boundedOutput, findBinary, firstLine, readOutputFile, runProbeCommand, spawnDetached, unsupportedEffort } from "./shared.ts";
+import { boundedOutput, findBinary, firstLine, readOutputFile, runProbeCommand, spawnDetached, optionValues, unsupportedEffort } from "./shared.ts";
 
 export interface CodexRuntimeOptions {
   pathEnv?: string;
@@ -109,6 +109,18 @@ const CODEX_REPORTED: ReportedConfiguration = {
   model: unknownSetting("codex exec events do not report the model used"),
   effort: unknownSetting("codex exec events do not report the effort used")
 };
+
+// Reads the selection back from flags this adapter recorded, for verification.
+// Receipts outlive releases: keep reading every form a 1.6 receipt can hold.
+export function codexRecordedSelection(flags: readonly string[]): Record<CriticSetting, string[]> {
+  const configured = (key: string) => optionValues(flags, "--config", "-c")
+    .filter((entry) => entry.startsWith(`${key}=`))
+    .map((entry) => entry.slice(key.length + 1).replace(/^"(.*)"$/, "$1"));
+  return {
+    model: [...optionValues(flags, "--model", "-m"), ...configured("model")],
+    effort: [...optionValues(flags, "--effort"), ...configured("model_reasoning_effort")]
+  };
+}
 
 function catalogEfforts(catalog: unknown, model: string): string[] | null {
   const models = isPlainObject(catalog) && Array.isArray(catalog.models) ? catalog.models : [];

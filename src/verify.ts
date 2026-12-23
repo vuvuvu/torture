@@ -1,3 +1,5 @@
+import { recordedSelection } from "./adapters/reviewer/resolve.ts";
+import { CRITIC_SETTINGS } from "./core/critic-configuration.ts";
 import { isPlainObject, violation } from "./core/helpers.ts";
 import { canonicalize } from "./core/canonical.ts";
 import { SNAPSHOT_PACKET_VERSION } from "./core/types.ts";
@@ -5,7 +7,7 @@ import { deriveRoute, type RouteDerivation } from "./core/derive-route.ts";
 import { validatePacket } from "./core/packet-schema.ts";
 import { isSnapshotReceipt, receiptAtLeast, validateReceiptShape } from "./core/receipt-schema.ts";
 import { validateJudgment } from "./core/validate-judgment.ts";
-import type { JudgmentStatus, ReviewPacket, RuntimeExecution, ValidationResult, Violation } from "./core/types.ts";
+import type { CriticConfigurationRecord, JudgmentStatus, ReviewPacket, RuntimeExecution, ValidationResult, Violation } from "./core/types.ts";
 
 export interface VerifyReceiptInput {
   receipt: unknown;
@@ -50,6 +52,30 @@ function compareRoute(receipt: Record<string, unknown>, derived: RouteDerivation
         `receipt records routeReason ${JSON.stringify(receipt.routeReason)}, re-derivation yields ${JSON.stringify(derived.routeReason)}`
       )
     );
+  }
+}
+
+// Receipt 1.6 records the requested model and effort twice: as the request and
+// in the flags of the invocation. For a bundled runtime the two must say the
+// same. A receipt without flags whose reviewer did not complete built no
+// invocation, so there is nothing to compare. This is consistency within the
+// receipt; it says nothing about the model a provider served.
+function compareRequestedConfiguration(boundary: Record<string, unknown>, violations: Violation[]): void {
+  const runtime = boundary.runtime;
+  if (!isPlainObject(runtime) || !Array.isArray(runtime.invocationFlags) || !isPlainObject(runtime.execution)) return;
+  if (runtime.invocationFlags.length === 0 && runtime.execution.status !== "completed") return;
+  const passed = recordedSelection(runtime.runtime, runtime.invocationFlags as string[]);
+  if (passed === null) return;
+  const requested = (boundary.configuration as CriticConfigurationRecord).requested;
+  for (const setting of CRITIC_SETTINGS) {
+    const request = requested[setting];
+    const expected = request.state === "requested" ? [request.value] : [];
+    if (!equalStringArrays(passed[setting], expected)) {
+      violations.push(violation(
+        `verify.binding.configuration.requested.${setting}`,
+        `receipt records ${JSON.stringify(request)}, its invocation flags pass ${JSON.stringify(passed[setting])}`
+      ));
+    }
   }
 }
 
@@ -136,6 +162,10 @@ export function verifyReceipt(input: VerifyReceiptInput): VerifyOutcome {
   }
 
   const reviewerBoundary = receipt.reviewerBoundary as Record<string, unknown>;
+  // Only over a well-formed receipt; a malformed one is already refused above.
+  if (receiptAtLeast(receiptShape.version, "1.6") && receiptShape.violations.length === 0) {
+    compareRequestedConfiguration(reviewerBoundary, violations);
+  }
   const validation = recordedValidation(receipt);
   const mutationCheck = receipt.mutationCheck as Record<string, unknown>;
   const judgment = receipt.judgment;

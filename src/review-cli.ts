@@ -537,7 +537,7 @@ function configurationLines(view: unknown): string[] {
     const said = Array.isArray(report.values) ? `runtime reported ${report.values.join(", ")}` : `used value unknown (${String(report.reason)})`;
     const difference = comparison[setting] === "not-identical"
       ? "; DIFFERS from the request (an alias is not resolved)"
-      : comparison[setting] === "additional-values" ? "; more than the requested model was used" : "";
+      : comparison[setting] === "additional-values" ? "; the runtime reported additional models" : "";
     return `Critic ${setting}: ${asked}; ${said}${difference}`;
   });
 }

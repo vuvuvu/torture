@@ -1,8 +1,8 @@
 import { observedSetting, unknownSetting } from "../../core/critic-configuration.ts";
 import { isPlainObject } from "../../core/helpers.ts";
-import type { CriticConfiguration, CriticJudgment, IsolationEvidence, ReportedConfiguration, RuntimeProbe, RuntimeUsageSummary } from "../../core/types.ts";
+import type { CriticConfiguration, CriticJudgment, CriticSetting, IsolationEvidence, ReportedConfiguration, RuntimeProbe, RuntimeUsageSummary } from "../../core/types.ts";
 import type { ConfigurationSupport, CriticRequest, ExtractedJudgment, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "../../ports/reviewer-runtime.ts";
-import { boundedOutput, findBinary, firstLine, isJudgmentShaped, runProbeCommand, spawnDetached, tryParseJson, unsupportedEffort } from "./shared.ts";
+import { boundedOutput, findBinary, firstLine, isJudgmentShaped, runProbeCommand, spawnDetached, tryParseJson, optionValues, unsupportedEffort } from "./shared.ts";
 
 export interface ClaudeRuntimeOptions {
   pathEnv?: string;
@@ -103,6 +103,12 @@ export function claudeReportedConfiguration(stdout: string): ReportedConfigurati
       : unknownSetting("the claude result held no modelUsage"),
     effort: unknownSetting("claude does not report the effort it used")
   };
+}
+
+// Reads the selection back from flags this adapter recorded, for verification.
+// Receipts outlive releases: keep reading every form a 1.6 receipt can hold.
+export function claudeRecordedSelection(flags: readonly string[]): Record<CriticSetting, string[]> {
+  return { model: optionValues(flags, "--model"), effort: optionValues(flags, "--effort") };
 }
 
 function optionalTokenCount(value: unknown): number | null {

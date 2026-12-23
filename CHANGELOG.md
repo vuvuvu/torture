@@ -38,7 +38,8 @@ together: the skill stops when the two versions differ.
   [reviewer setup](docs/reviewer-setup.md#model-and-effort).
 - New receipts are version 1.6, for change and snapshot reviews alike. They
   record the requested model and effort apart from what the runtime reported,
-  which can be unknown. 0.3.0-rc.1 and earlier cannot verify them; receipts
+  which can be unknown. `torture verify` refuses a request that contradicts the
+  receipt's own invocation flags. 0.3.0-rc.1 and earlier cannot verify them; receipts
   1.0 through 1.5 still verify.
 - `torture review` and `torture handoff` return `unsupportedClaims` and
   `unmetObligations` beside `findings`, so a review with no finding still shows

@@ -129,6 +129,10 @@ Receipt 1.6 holds `reviewerBoundary.configuration`:
 | `claude` | yes, from the result's `modelUsage` | no |
 | `codex` | no | no |
 
+`torture verify` refuses a 1.6 receipt whose `requested` values differ from
+the model and effort in its recorded invocation flags. That shows the receipt
+agrees with itself. It is not attestation of the model a provider served.
+
 `modelUsage` is Claude Code's own record of the models it used. It is not the
 model name in the provider's response, so `observed` is not proof of which
 model answered.
