@@ -131,7 +131,7 @@ function runBudgetFixture(fixture: any): void {
 // schema without teaching this evaluator about it fails the gate loudly —
 // an unverified schema keyword would silently stop mirroring the validator.
 const SUPPORTED_SCHEMA_KEYWORDS = new Set([
-  "$schema", "$id", "title", "description",
+  "$schema", "$id", "title", "description", "allOf", "else", "not", "minimum",
   "type", "const", "enum", "pattern", "minLength", "minItems", "items", "required", "properties", "if", "then"
 ]);
 
@@ -151,7 +151,8 @@ function assertOnlySupportedSchemaKeywords(schema: any, at: string, supported: S
   if (schema.items !== undefined) {
     assertOnlySupportedSchemaKeywords(schema.items, `${at}.items`, supported);
   }
-  for (const branch of ["if", "then"] as const) {
+  for (const entry of schema.allOf ?? []) assertOnlySupportedSchemaKeywords(entry, `${at}.allOf`, supported);
+  for (const branch of ["if", "then", "else", "not"] as const) {
     if (schema[branch] !== undefined) {
       assertOnlySupportedSchemaKeywords(schema[branch], `${at}.${branch}`, supported);
     }
@@ -174,8 +175,11 @@ function schemaValidate(schema: any, value: unknown): boolean {
   if (schema.enum !== undefined && !schema.enum.some((entry: unknown) => JSON.stringify(entry) === JSON.stringify(value))) {
     return false;
   }
-  if (schema.if !== undefined && schema.then !== undefined && schemaValidate(schema.if, value) && !schemaValidate(schema.then, value)) {
-    return false;
+  if (schema.not !== undefined && schemaValidate(schema.not, value)) return false;
+  for (const entry of schema.allOf ?? []) if (!schemaValidate(entry, value)) return false;
+  if (schema.if !== undefined) {
+    const branch = schemaValidate(schema.if, value) ? schema.then : schema.else;
+    if (branch !== undefined && !schemaValidate(branch, value)) return false;
   }
   if (schema.type !== undefined) {
     const allowed = Array.isArray(schema.type) ? schema.type : [schema.type];
@@ -218,6 +222,13 @@ function runIntentSchemaParityFixture(fixture: any): void {
   const schema = JSON.parse(readFileSync(path.join(root, "schemas", "intent.schema.json"), "utf8"));
   assertOnlySupportedSchemaKeywords(schema, "intent.schema.json");
   assert.ok(schema.required.includes("intentVersion"), "intent schema must pin intentVersion");
+  const packet = loadFixture("receipt-compat/v1.5/snapshot-missing-location/packet.json");
+  const snapshot = { ...packet, intentVersion: "3", checks: [{ command: "cat text" }] };
+  delete snapshot.callerRequest;
+  for (const [intent, expected] of [[snapshot, true], [{ ...snapshot, base: packet.candidate }, false], [{ ...snapshot, workerClaims: ["worker"] }, false], [{ ...snapshot, snapshot: { ...snapshot.snapshot, claims: [] } }, false]] as const) {
+    assert.equal(schemaValidate(schema, intent), expected);
+    assert.equal(validateIntent(intent).length === 0, expected);
+  }
   for (const entry of fixture.cases) {
     const kernelValid = validateIntent(entry.intent).length === 0;
     const schemaValid = schemaValidate(schema, entry.intent);
@@ -602,6 +613,7 @@ function runSourceInvariants(): void {
     "judgment.coverage.duplicateObligation": "none duplicated",
     "judgment.coverage.missingObligation": "none skipped",
     "judgment.coverage.missingVerdicts": "exactly one verdict for every declared obligation",
+    "judgment.coverage.snapshotLocation": "Each snapshot `PASS` must cite an admitted `path:line`",
     "judgment.coverage.unknownObligation": "none for an index the packet does not declare"
   };
   assert.deepEqual(Object.keys(promptStatements).sort(), contentRules, "INV-6: every content rule the validator can emit has a prompt statement, and no statement is left for a rule that is gone");

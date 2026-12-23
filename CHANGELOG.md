@@ -1,9 +1,48 @@
 # Changelog
 
+## 0.3.0 (planned)
+
+This changelog describes TORTURE **0.3.0-rc.1**, an unpublished development
+candidate. Stable 0.3.0 is a future release. The minor version changes because
+0.2.1 cannot verify the new receipt 1.5. Upgrade the CLI and the copied skill
+together: the skill stops when the two versions differ.
+
+- `torture review` accepts a pinned snapshot: an input with `snapshot` reviews
+  attributed claims against selected files of one commit, without a base or
+  diff. It needs `--inspect-packet`. See the
+  [review guide](docs/high-level-review.md#pinned-snapshot-explicit-alternative-to-a-change).
+  These reviews write intent 3, packet 1.2 and receipt 1.5, which 0.2.0 and
+  0.2.1 cannot verify. Change reviews keep their versions,
+  and older receipts still verify.
+- `torture review --inspect-packet` (opt-in, needs `--input <file>`) pauses
+  after the checks and before the critic. The review prints a
+  `torture.packet-inspection` event with the packet path, its SHA-256 and a
+  challenge, and reads one answer from stdin. A wrong digest or challenge, a
+  timeout or a closed stdin stops before the critic with `not-invoked`.
+- The skill ships `scripts/inspect-review.mjs`, which runs that pause from
+  one-shot shell calls (`start`, `status`, `accept`, `decline`). A bounded
+  supervisor owns the review process and runs the `torture` on PATH. A cut-off
+  `start` is recovered by its session id with `status`. An identical
+  `start` is refused, naming the earlier session, while that session runs or
+  after it delivered an acceptance. A deliberate new cycle after an
+  acceptance names it with `--supersede`. `accept` takes the digest of the packet you read and is
+  refused, without using the one decision, when it differs from the shown
+  packet or the deadline is near; the review checks the answer again.
+- `inspect-review.mjs` no longer offers a decision when the review's pause
+  arrives after the helper has begun stopping it. The session stays
+  `stopping` and then finishes with exit 69.
+- Known limit: TORTURE neither selects nor records the critic's model or
+  effort. Reviews of the same evidence can end on different routes; see the
+  [validation record](docs/maintainer/0.3.0-rc.1-validation.md).
+- The skill's evidence guide adds a packet inspection checklist.
+- The skill tells agents to check sandbox limits before doctor and request
+  native approval for commands that need it, without bypassing a denial.
+  It sets a 4-hour inspection limit when a person may have to
+  act during the pause. The CLI default stays 10 minutes.
+
 ## 0.2.1
 
-This changelog describes TORTURE **0.2.1**. As before, the version in source
-does not establish registry publication. Upgrade the CLI and the copied skill
+Merged to `main` but never published to npm. Upgrade the CLI and the copied skill
 together: the skill stops when the two versions differ. Receipts verify in both
 directions between 0.2.0 and 0.2.1.
 

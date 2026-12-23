@@ -30,7 +30,7 @@ import type {
 import type { SnapshotReaderPort } from "./ports/snapshot-reader.ts";
 import type { ArtifactStorePort, WriteOutcome } from "./ports/artifact-store.ts";
 import type { CriticRequest, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "./ports/reviewer-runtime.ts";
-import { createGitSnapshotReader } from "./adapters/git-snapshot-reader.ts";
+import { createGitSnapshotReader, readSnapshotEvidence } from "./adapters/git-snapshot-reader.ts";
 import { createFsArtifactStore, resolveDefaultArtifactRoot } from "./adapters/fs-artifact-store.ts";
 import { resolveReviewer, type RuntimeResolution } from "./adapters/reviewer/resolve.ts";
 import { boundedStderr } from "./adapters/reviewer/shared.ts";
@@ -359,36 +359,138 @@ export function runCycle(options: CycleOptions): CycleOutcome {
   const progress: CycleProgress = { reviewerInvocation: "not-invoked", prepared: false };
   const prepareOnly = options.prepareOnly === true;
   try {
-    const outcome = runCycleSteps(options, progress);
-    return prepareOnly ? { ...outcome, prepareOnly, route: null, routeReason: undefined } : { ...outcome, prepareOnly };
+    const staged = prepareCycleSteps(options, progress);
+    return withMode("readyForCritic" in staged ? criticCycleSteps(staged, progress, false) : staged, prepareOnly);
   } catch (error) {
-    // Recoverable unexpected exceptions only: a host or process failure that
-    // prevents this code from running produces no structured result.
-    const message = error instanceof Error ? error.message : String(error);
-    const detail = (message.split("\n")[0] ?? "").slice(0, INTERNAL_ERROR_DETAIL_LIMIT);
-    return {
-      prepared: progress.prepared,
-      prepareOnly,
-      route: progress.route ?? null,
-      reviewerInvocation: progress.reviewerInvocation,
-      exitCode: INTERNAL_ERROR_EXIT_CODE,
-      routeReason: progress.routeReason,
-      problem: "internal-error",
-      detail: detail.length > 0 ? detail : undefined,
-      packetSha256: progress.packetSha256,
-      packetPath: progress.packetPath
-    };
+    return internalErrorOutcome(error, progress, prepareOnly);
   }
 }
 
-function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOutcome {
+/** What an opt-in packet inspection is shown: the persisted packet and its exact hash. */
+export interface PacketInspectionChallenge {
+  packetPath: string;
+  packetSha256: string;
+}
+
+/** The caller's decision. A refusal names its own problem; the kernel invents none. */
+export type PacketInspectionVerdict =
+  | { accepted: true; packetSha256?: string }
+  | { accepted: false; problem: string; detail: string };
+
+export type PacketInspector = (challenge: PacketInspectionChallenge) => Promise<PacketInspectionVerdict>;
+
+/**
+ * The same single cycle as runCycle, with one opt-in pause after the packet
+ * is persisted and self-checked and before the pre-critic workspace
+ * observation. Nothing is rebuilt on acceptance: the in-memory packet is the
+ * one the critic receives, and the persisted file must still equal it
+ * exactly. Any refusal, failure or change stops before the critic boundary
+ * as an operational failure with the packet retained and no route or receipt.
+ * There is no retry: a corrected review is a new cycle.
+ */
+export async function runCycleWithPacketInspection(options: CycleOptions, inspect: PacketInspector): Promise<CycleOutcome> {
+  const progress: CycleProgress = { reviewerInvocation: "not-invoked", prepared: false };
+  const prepareOnly = options.prepareOnly === true;
+  try {
+    const staged = prepareCycleSteps(options, progress, true);
+    if (!("readyForCritic" in staged)) return withMode(staged, prepareOnly);
+    const { packet, packetPath } = staged;
+    const stop = (problem: string, detail: string) => withMode(operationalFailure({
+      prepared: true, problem, detail, packetSha256: packet.packetSha256, packetPath
+    }), prepareOnly);
+    let verdict: PacketInspectionVerdict;
+    try {
+      verdict = await inspect({ packetPath, packetSha256: packet.packetSha256 });
+    } catch (error) {
+      verdict = { accepted: false, problem: "packet-inspection-failed", detail: firstLine(error) };
+    }
+    // Only the exact value true accepts; a malformed verdict is a refusal.
+    const raw = verdict as unknown;
+    if (raw === null || typeof raw !== "object" || (raw as { accepted?: unknown }).accepted !== true) {
+      const refusal = (raw !== null && typeof raw === "object" ? raw : {}) as { problem?: unknown; detail?: unknown };
+      return stop(
+        typeof refusal.problem === "string" && refusal.problem.length > 0 ? refusal.problem : "packet-inspection-failed",
+        typeof refusal.detail === "string" ? refusal.detail : "the packet inspection returned no acceptance"
+      );
+    }
+    if (packet.snapshot && (!verdict.accepted || verdict.packetSha256 !== packet.packetSha256)) {
+      return stop("packet-inspection-mismatch", "Snapshot acceptance must echo the exact packet digest");
+    }
+    const changed = persistedPacketChange(staged);
+    if (changed !== null) return stop("packet-changed-during-inspection", changed);
+    return withMode(criticCycleSteps(staged, progress, true), prepareOnly);
+  } catch (error) {
+    return internalErrorOutcome(error, progress, prepareOnly);
+  }
+}
+
+function firstLine(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return (message.split("\n")[0] ?? "").slice(0, INTERNAL_ERROR_DETAIL_LIMIT);
+}
+
+function withMode(outcome: CycleOutcome, prepareOnly: boolean): CycleOutcome {
+  return prepareOnly ? { ...outcome, prepareOnly, route: null, routeReason: undefined } : { ...outcome, prepareOnly };
+}
+
+function internalErrorOutcome(error: unknown, progress: CycleProgress, prepareOnly: boolean): CycleOutcome {
+  // Recoverable unexpected exceptions only: a host or process failure that
+  // prevents this code from running produces no structured result.
+  const detail = firstLine(error);
+  return {
+    prepared: progress.prepared,
+    prepareOnly,
+    route: progress.route ?? null,
+    reviewerInvocation: progress.reviewerInvocation,
+    exitCode: INTERNAL_ERROR_EXIT_CODE,
+    routeReason: progress.routeReason,
+    problem: "internal-error",
+    detail: detail.length > 0 ? detail : undefined,
+    packetSha256: progress.packetSha256,
+    packetPath: progress.packetPath
+  };
+}
+
+// Re-read after the pause through the store that wrote it: the persisted
+// packet must still validate and equal the in-memory packet exactly.
+function persistedPacketChange(ready: ReadyCycle): string | null {
+  const persisted = ready.store.readPacket(ready.packetPath);
+  if (!persisted.ok) return `the persisted packet could not be read after inspection (${persisted.problem})`;
+  const violations = validatePacket(persisted.value);
+  if (violations.length > 0) {
+    return `the persisted packet no longer validates after inspection: ${violations.map((entry) => entry.rule).join(", ").slice(0, 200)}`;
+  }
+  if (sha256Hex(canonicalize(persisted.value)) !== sha256Hex(canonicalize(ready.packet))) {
+    return `the persisted packet no longer equals the captured packet ${ready.packet.packetSha256}`;
+  }
+  return null;
+}
+
+// Everything the critic half of the cycle needs from the prepared half.
+interface ReadyCycle {
+  readyForCritic: true;
+  intent: ReviewIntent;
+  kernelVersion: string;
+  now: () => string;
+  reader: SnapshotReaderPort;
+  store: ArtifactStorePort;
+  runDir: string;
+  packet: ReviewPacket;
+  packetPath: string;
+  entryHead: string;
+  liveReview: LiveReview;
+}
+
+function prepareCycleSteps(options: CycleOptions, progress: CycleProgress, inspected = false): CycleOutcome | ReadyCycle {
   const now = options.now ?? (() => new Date().toISOString());
 
   const intentViolations = validateIntent(options.intent);
   if (intentViolations.length > 0) {
     return operationalFailure({ problem: "invalid-intent", violations: intentViolations });
   }
-  const intent = options.intent as ReviewIntent;
+  const validated = options.intent as ReviewIntent;
+  const intent = validated.snapshot ? structuredClone(validated) : validated;
+  if (intent.snapshot && !options.prepareOnly && !inspected) return operationalFailure({ problem: "snapshot-inspection-required" });
 
   // Receipt provenance is resolved before any evidence capture: an
   // installation that cannot state its own version emits no artifacts
@@ -448,9 +550,9 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
   }
   const reader = options.snapshotReader ?? createGitSnapshotReader();
 
-  const range = reader.validateRange({ repo: intent.repo, base: intent.base, candidate: intent.candidate });
-  if (!range.ok) {
-    return operationalFailure({ problem: "invalid-range", detail: JSON.stringify(range.problems) });
+  if (!intent.snapshot) {
+    const range = reader.validateRange({ repo: intent.repo, base: intent.base!, candidate: intent.candidate });
+    if (!range.ok) return operationalFailure({ problem: "invalid-range", detail: JSON.stringify(range.problems) });
   }
 
   // Entry gate: the review workspace must be observed Git-clean at
@@ -500,9 +602,9 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
     liveReview = admission.review;
   }
 
-  const evidenceOutcome = reader.readEvidence({
+  const evidenceOutcome = intent.snapshot ? readSnapshotEvidence(entry.repoRoot, intent.snapshot, intent.checks) : reader.readEvidence({
     repo: intent.repo,
-    base: intent.base,
+    base: intent.base!,
     candidate: intent.candidate,
     checks: intent.checks,
     supportingFiles: intent.supportingFiles ?? []
@@ -515,6 +617,7 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
     subject: {
       repo: intent.repo,
       base: intent.base,
+      snapshot: intent.snapshot,
       candidate: intent.candidate,
       mission: intent.mission,
       acceptanceCriteria: intent.acceptanceCriteria,
@@ -525,7 +628,7 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
       omittedEvidence: intent.omittedEvidence ?? []
     },
     evidence: evidenceOutcome.evidence,
-    maxPacketBytes,
+    maxPacketBytes: intent.snapshot ? Math.min(maxPacketBytes, 180000) : maxPacketBytes,
     createdAt: now()
   });
   if (!assembled.ok) {
@@ -591,6 +694,16 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
     };
   }
 
+  return {
+    readyForCritic: true, intent, kernelVersion, now, reader, store, runDir,
+    packet, packetPath, entryHead: entry.head, liveReview
+  };
+}
+
+function criticCycleSteps(ready: ReadyCycle, progress: CycleProgress, afterInspection: boolean): CycleOutcome {
+  const { intent, kernelVersion, now, reader, store, runDir, packet, packetPath, entryHead, liveReview } = ready;
+  const window = afterInspection ? "during evidence capture or the packet inspection pause" : "during evidence capture";
+
   // Pre-critic observation. Declared checks are caller-chosen commands that
   // can write anywhere their user can, the review repository included, so the
   // entry observation is not a baseline for the critic boundary. Observing
@@ -613,13 +726,13 @@ function runCycleSteps(options: CycleOptions, progress: CycleProgress): CycleOut
       packetPath
     });
   }
-  if (!preCritic.clean || preCritic.head !== entry.head) {
+  if (!preCritic.clean || preCritic.head !== entryHead) {
     return operationalFailure({
       prepared: true,
       problem: "evidence-time-source-mutation",
-      detail: preCritic.head !== entry.head
-        ? `the review workspace HEAD changed from ${entry.head} to ${preCritic.head} during evidence capture, before the critic was invoked`
-        : `the review workspace changed during evidence capture (declared checks or packet persistence), before the critic was invoked; git status --porcelain reports: ${preCritic.status.trim().length > 0 ? preCritic.status.trim() : "(bounded away)"}`,
+      detail: preCritic.head !== entryHead
+        ? `the review workspace HEAD changed from ${entryHead} to ${preCritic.head} ${window}, before the critic was invoked`
+        : `the review workspace changed ${afterInspection ? window : "during evidence capture (declared checks or packet persistence)"}, before the critic was invoked; git status --porcelain reports: ${preCritic.status.trim().length > 0 ? preCritic.status.trim() : "(bounded away)"}`,
       packetSha256: packet.packetSha256,
       packetPath
     });

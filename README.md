@@ -10,19 +10,41 @@ The critic receives the packet in a fresh context. It tries to refute the criter
 
 ## Quick start
 
-This guide describes TORTURE **0.2.1**. Use [getting started](docs/getting-started.md) to build and install the tarball outside your project, copy its bundled skill into your agent, and put the CLI on the agent's `PATH`. You need Node.js 24 or 26, Git 2.42 or newer, and a signed-in Claude Code or Codex CLI for live review.
+This README describes TORTURE **0.3.0-rc.1** and ships in the package with everything setup needs. You need Node.js 24 or 26, Git 2.42 or newer, and a signed-in Claude Code or Codex CLI for live review.
 
-Check readiness in the agent's environment:
+1. Install the CLI and copy the bundled skill. Keep `TOOLING_DIR` outside every project you review. Use the `torture-0.3.0-rc.1.tgz` you were given, after comparing its SHA-256 with the handoff, or one built with `npm pack` from a clean checkout of the release commit. This is an unpublished development candidate: npm has no such version, and npm `latest` is an older release.
 
-```sh
-torture doctor --expect-version 0.2.1
-```
+   ```sh
+   TOOLING_DIR="$HOME/torture-tools"
+   AGENT_SKILLS_DIR="$HOME/.claude/skills"   # Claude Code; Codex uses "$HOME/.agents/skills"
+   npm install --prefix "$TOOLING_DIR" --no-save /absolute/path/to/torture-0.3.0-rc.1.tgz
+   mkdir -p "$AGENT_SKILLS_DIR/torture"
+   cp -R "$TOOLING_DIR/node_modules/torture/skills/torture/." "$AGENT_SKILLS_DIR/torture/"
+   ```
 
-Then ask in the conversation where the change was made, for example:
+   Repeat the copy after every upgrade. It overwrites the bundled files and deletes nothing.
 
-> Use the TORTURE skill with the Claude reviewer to check my current changes against the requirements we agreed on.
+2. Put `$TOOLING_DIR/node_modules/.bin` first on the `PATH` the **agent** uses. Add `export PATH="$HOME/torture-tools/node_modules/.bin:$PATH"` to the shell startup file or other configuration the agent's shell reads. Then start a new agent session.
 
-At your own terminal, use `torture review --current --reviewer claude --interactive`. `--current` defaults to comparing against `HEAD`; pass `--base <ref>` to include earlier commits. Inspect the changed paths, included untracked files, and omissions before accepting scope. Ignored untracked files are excluded; `--current` refuses tracked entries marked assume-unchanged or skip-worktree. You can select a committed candidate instead. See the [review guide](docs/high-level-review.md) for options and examples.
+3. Ask the agent to run the readiness check through its own shell tool:
+
+   ```sh
+   torture doctor --expect-version 0.3.0-rc.1
+   ```
+
+   Exit 0 means ready. Otherwise each entry in `problems` names a cause; the skill's [doctor problems](skills/torture/references/environment-and-diagnostics.md#doctor-problems) table gives the remedies.
+
+4. Ask for a review in the conversation where the change was made, for example:
+
+   > Use the TORTURE skill with the Claude reviewer to check my current changes against the requirements we agreed on.
+
+   The agent owns the procedure in the [skill](skills/torture/SKILL.md): it gathers your requirements and the worker's claims, chooses evidence, shows you the scope, and reports the result.
+
+At your own terminal, use `torture review --current --reviewer claude --interactive` from inside the repository. `--current` compares against `HEAD`; add `--base <ref>` to include earlier commits, or use `--base <ref>` alone for the committed `HEAD`. Inspect the changed paths, included untracked files, and omissions before accepting scope. Ignored untracked files are excluded; `--current` refuses tracked entries marked assume-unchanged or skip-worktree.
+
+### Optional: inspect the packet before the critic
+
+To have the agent check the evidence before the critic call, add "inspect the evidence before calling the critic" to the request above. The agent then decides whether the packet is fit to send. If you want to make that decision yourself, say so: the agent will wait for you, or stop before the critic call. This needs a CLI whose `torture review --help` lists `--inspect-packet`. Otherwise the agent says so and does not fall back silently. The agent runs both review calls through the skill's `scripts/inspect-review.mjs` helper, which works from ordinary one-shot shell commands (`start`, `status`, `accept`, `decline`) and adds `--inspect-packet` itself. After the checks and before the critic, the review pauses. The agent reads the packet's check output, supporting files and sensitive content. It then either confirms with the hash of the packet it read, or declines. Each session takes one decision; the helper refuses a hash that differs from the shown packet without using that decision, and the review checks the answer again. If a helper call is cut off, the agent recovers the session by its id with `status`. Repeating the same `start` is refused while that review runs or after it was accepted, so a cut-off call never runs the checks or the critic twice. A decline invokes no critic and starts nothing new. Any retry is a fresh scope and acceptance under the original request. Without the flag, the default flow above is unchanged.
 
 ## Read the result
 
@@ -39,10 +61,14 @@ An operational stop can have no route. Read `status`, `route`, check outcomes, a
 
 - Authorize the selection and the check commands. Checks run in separate candidate extractions with your normal machine access and can modify accessible files, including the source. Preparation itself does not write to the source.
 - A live review gives the selected reviewer CLI the packet, which normally goes to its vendor's hosted model. It can include source, diffs, and check output. Inspect scope and avoid sending sensitive evidence you have not authorized.
-- Reviewer read restrictions depend on the CLI. Codex's read-only sandbox does not confine reads to the packet; Claude adapter flags are not an OS sandbox. See [reviewer setup](docs/reviewer-setup.md) and the [trust model](docs/trust-model.md).
+- Reviewer read restrictions depend on the CLI. Codex's read-only sandbox does not confine reads to the packet; Claude adapter flags are not an OS sandbox.
 
 ## Further reading
 
+The npm package ships this README, the skill and its references. The guides below are in the source repository, not in the package; read them at the commit that matches your installed version.
+
+- [Getting started](docs/getting-started.md) and the [review guide](docs/high-level-review.md) for the long-form setup, upgrades, options and recovery.
+- [Reviewer setup](docs/reviewer-setup.md) and the [trust model](docs/trust-model.md) for what leaves your machine and what a review establishes.
 - [Claude cloud sessions](docs/claude-cloud.md) for running reviews in Claude Code on the web.
 - [Routes](docs/routes.md) and [troubleshooting](docs/troubleshooting.md) for interpreting results and stops.
 - [CLI contract](docs/calling-torture.md) and [integration protocol](docs/integration-protocol.md) for callers that own individual stages.

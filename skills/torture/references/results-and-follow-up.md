@@ -1,6 +1,6 @@
 # Results and follow-up
 
-Skill version 0.2.1. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
+Skill version 0.3.0-rc.1. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
 
 `torture review --json` prints one JSON document. Read it even on a nonzero exit: an early stop still reports what happened. Missing or malformed output is an execution problem, never approval or proof that no critic was invoked. Inspect available records without replaying the review. Read `status` first; it is authoritative for command completion. Report lifecycle, verification, invocation, persistence and cleanup separately, using the actual fields rather than inferring one from another.
 
@@ -33,7 +33,14 @@ Exit 21 from `torture review` is always a verified `BLOCKED`. Never infer a rout
 - `persistence.terminal` and `persistence.errors`: whether the final record was persisted and which record writes failed. Do not claim a persisted final report when `terminal` is `unpersisted`, even if packet/receipt verification succeeded. An unexpected cleanup exception may leave a default cleanup field despite a prepared subject; inspect `failedStage`, `stages.preparation` and retained records before claiming removal or that nothing was prepared.
 - `artifacts`: paths of the retained records (`directory`, `input`, `doctor`, `preparation`, `scope`, `intent`, `run`, `handoff`, `cleanup`, `final`, `packet`, `receipt`), present only for records actually written.
 - `authority`, `nextAction`: what the result does not authorize, and the next step it supports.
+- `packetInspection`: present only with `--inspect-packet`; see [packet inspection](#packet-inspection).
 - `stages`: the raw output of each stage, for diagnosis and for the details below. An `exitCode` inside a stage (`stages.doctor`, `stages.preparation`, `stages.run`, `stages.handoff`, `stages.cleanup`) is that low-level command's own code, not a review exit code: for example, `stages.handoff.exitCode` `21` means lifecycle incomplete, not `BLOCKED`. Read the review's outcome from the top level.
+
+## Packet inspection
+
+With `--inspect-packet`, `packetInspection` records the pause: `packetPath`, `packetSha256`, `challenge`, `timeoutMs` and `state`. `accepted` means the review accepted the answer and went on to the critic. `declined`, `timed-out`, `mismatch`, `failed` and `aborted` each stopped the review before the critic, with `detail` naming the cause. `not-reached` means the review stopped before the pause, and `pending` means it stopped while waiting at the pause. Through the skill's helper, the finished session copies this state to `decision.reviewOutcome`. `decision.kind` and `decision.delivered` say only what the helper sent. A refused `start` (`problem` `session-in-progress`, `accepted-session-exists` or `supersede-mismatch`) started nothing and carries no result; its `previousSession` names the session to read with `status`.
+
+Report who decided at the pause, the state, and the `packetSha256` accepted or declined. An accepted pause means the packet was judged fit to send, not that any claim holds.
 
 ## Details from the verified handoff
 

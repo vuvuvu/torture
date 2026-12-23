@@ -7,7 +7,7 @@
 // version load and packet preparation works. Prompt and judgment-schema
 // assets are inspected separately below; prepare-only skips their admission.
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -56,6 +56,46 @@ function assertSkillVersionCommands(text: string, label: string): number {
       assert.equal(value[1], "<skillVersion>", `${label}: operational --expect-version must use <skillVersion>, not a version literal or another source`);
       count += 1;
     }
+  }
+  return count;
+}
+
+// Links a consumer follows from installed Markdown. Fenced code is skipped,
+// external URLs are allowed, and the mutable main branch is not an
+// onboarding dependency: every relative link and heading anchor must
+// resolve inside `confineTo` in the installed package.
+const MUTABLE_MAIN = /github\.com\/vuvuvu\/torture\/(?:blob|tree|raw)\/main\//;
+
+function withoutFences(text: string): string {
+  return text.replace(/^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*$/gm, "");
+}
+
+function headingSlugs(text: string): Set<string> {
+  const slugs = new Set<string>();
+  for (const match of withoutFences(text).matchAll(/^#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$/gm)) {
+    slugs.add((match[1] ?? "").trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-"));
+  }
+  return slugs;
+}
+
+function assertPackagedLinks(packageRoot: string, relativeFile: string, text: string, confineTo: string): number {
+  const file = path.join(packageRoot, relativeFile);
+  assert.ok(!MUTABLE_MAIN.test(text), `${relativeFile}: onboarding text must not depend on the mutable main branch`);
+  let count = 0;
+  for (const match of withoutFences(text).matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) {
+    const target = match[1] ?? "";
+    if (/^[a-z][a-z0-9+.-]*:/i.test(target)) continue;
+    const hash = target.indexOf("#");
+    const linkPath = hash === -1 ? target : target.slice(0, hash);
+    const anchor = hash === -1 ? "" : target.slice(hash + 1);
+    const resolved = linkPath === "" ? file : path.resolve(path.dirname(file), decodeURIComponent(linkPath));
+    const inside = path.relative(confineTo, resolved);
+    assert.ok(!inside.startsWith("..") && !path.isAbsolute(inside), `${relativeFile}: link ${target} leaves ${path.relative(packageRoot, confineTo) || "the package"}`);
+    assert.ok(existsSync(resolved), `${relativeFile}: link ${target} does not resolve in the installed package`);
+    if (anchor.length > 0) {
+      assert.ok(headingSlugs(readFileSync(resolved, "utf8")).has(anchor), `${relativeFile}: link ${target} names a missing heading`);
+    }
+    count += 1;
   }
   return count;
 }
@@ -156,7 +196,7 @@ try {
   // always included by npm; README.md and LICENSE are asserted so a future
   // files-array regression cannot silently drop them.
   const environmentReference = "skills/torture/references/environment-and-diagnostics.md";
-  for (const required of ["dist/cli.js", "prompts/critic.md", "schemas/judgment.schema.json", "cloud/setup.sh", "skills/torture/SKILL.md", "skills/torture/scripts/prepare-review.mjs", "skills/torture/references/intent-preparation.md", "skills/torture/references/results-and-follow-up.md", environmentReference, "package.json", "README.md", "LICENSE"]) {
+  for (const required of ["dist/cli.js", "prompts/critic.md", "schemas/judgment.schema.json", "cloud/setup.sh", "skills/torture/SKILL.md", "skills/torture/scripts/prepare-review.mjs", "skills/torture/scripts/inspect-review.mjs", "skills/torture/references/intent-preparation.md", "skills/torture/references/results-and-follow-up.md", "skills/torture/references/evidence-guide.md", environmentReference, "package.json", "README.md", "LICENSE"]) {
     assert.ok(entries.includes(required), `tarball must include ${required}`);
   }
 
@@ -237,6 +277,37 @@ try {
   }
   assert.ok(assertSkillVersionCommands(readFileSync(path.join(installedPackage, environmentReference), "utf8"), environmentReference) > 0,
     "the diagnostics reference must include its skill-version readiness command");
+
+  // Onboarding works from the tarball alone: every link in the shipped skill
+  // stays inside the skill directory (so a copied-out skill keeps working),
+  // and the README's setup sections link only to shipped files. The README's
+  // "Further reading" section names source-repository guides by design.
+  let skillLinks = 0;
+  for (const relative of readdirSync(installedSkillDir, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".md"))) {
+    const shipped = path.join("skills", "torture", relative);
+    skillLinks += assertPackagedLinks(installedPackage, shipped, readFileSync(path.join(installedPackage, shipped), "utf8"), installedSkillDir);
+  }
+  assert.ok(skillLinks > 0, "the shipped skill links its references");
+  const readmeSetup = readFileSync(path.join(installedPackage, "README.md"), "utf8").split(/^## Further reading[ \t]*$/m)[0] ?? "";
+  assert.ok(assertPackagedLinks(installedPackage, "README.md", readmeSetup, installedPackage) > 0, "the README setup links the shipped skill");
+  assert.ok(readmeSetup.includes(`npm install --prefix "$TOOLING_DIR"`) && readmeSetup.includes(`cp -R "$TOOLING_DIR/node_modules/torture/skills/torture/." "$AGENT_SKILLS_DIR/torture/"`),
+    "the shipped README carries the install and skill-copy commands");
+
+  // The same link assertion on temporary files rejects each failure kind.
+  const linkFixture = path.join(work, "link-fixture");
+  mkdirSync(path.join(linkFixture, "skill", "references"), { recursive: true });
+  writeFileSync(path.join(linkFixture, "skill", "references", "target.md"), "# Target\n\n## Doctor problems\n");
+  writeFileSync(path.join(linkFixture, "outside.md"), "# Outside\n");
+  const linkCase = (body: string): number => assertPackagedLinks(linkFixture, path.join("skill", "SKILL.md"), body, path.join(linkFixture, "skill"));
+  assert.equal(linkCase("See [it](references/target.md#doctor-problems) and [web](https://nodejs.org).\n```sh\n[skip](missing.md)\n```\n"), 1);
+  for (const [body, pattern] of [
+    ["[gone](references/missing.md)", /does not resolve/],
+    ["[anchor](references/target.md#no-such-heading)", /missing heading/],
+    ["[escape](../outside.md)", /leaves/],
+    ["[main](https://github.com/vuvuvu/torture/blob/main/docs/troubleshooting.md)", /mutable main/]
+  ] as const) {
+    assert.throws(() => linkCase(body), pattern);
+  }
 
   // Exercise the same assertion on temporary instructions, including the
   // inline reference form that previously escaped the main-skill checks.
@@ -678,6 +749,37 @@ try {
   assert.equal(mismatchedReview.result.invocation.state, "not-invoked");
   assert.equal(mismatchedReview.result.cleanup.cleanup, "removed");
 
+  // 18b. The packet inspection helper from the installed package and from
+  // the copied-out skill: --help, and a critic-free scope call through
+  // `start`. The helper adds --inspect-packet, which the scope token binds,
+  // so its token differs from the plain review's. Both run the torture on
+  // PATH, the one doctor checked, and name it; without one they start nothing.
+  const helperArgs = reviewArgs.filter((arg) => arg !== "review" && arg !== "--json");
+  const helperEnv = { ...highLevelEnv, PATH: `${path.dirname(installedBin)}${path.delimiter}${highLevelEnv.PATH}` };
+  const helpers: Array<[string, string, NodeJS.ProcessEnv]> = [
+    ["installed inspection helper", path.join(installedPackage, "skills", "torture", "scripts", "inspect-review.mjs"), helperEnv],
+    ["copied-out inspection helper", path.join(copiedSkill, "scripts", "inspect-review.mjs"), helperEnv]
+  ];
+  const noTorture = runCommand(process.execPath, [helpers[0]![1], "start", "--", ...helperArgs], { cwd: consumerDir, env: highLevelEnv });
+  assert.equal(noTorture.status, 69, `the helper must refuse without torture on PATH: ${noTorture.stdout}${noTorture.stderr}`);
+  assert.equal((JSON.parse(noTorture.stdout) as { problem?: string }).problem, "torture-not-on-path");
+  for (const [label, helper, env] of helpers) {
+    const help = runCommand(process.execPath, [helper, "--help"], { cwd: consumerDir, env });
+    assert.equal(help.status, 0, `${label} --help failed: ${help.stdout}${help.stderr}`);
+    assert.match(help.stdout, /accept/, `${label} --help must name accept`);
+    const started = runCommand(process.execPath, [helper, "start", "--wait-ms", "120000", "--", ...helperArgs], { cwd: consumerDir, env });
+    assert.equal(started.status, 23, `${label} scope call must finish with the review's exit 23: ${started.stdout}${started.stderr}`);
+    const session = JSON.parse(started.stdout) as { state?: string; cli?: { path?: string; realpath?: string }; review?: Record<string, any> };
+    assert.equal(session.state, "finished", `${label} scope call must finish`);
+    assert.equal(session.cli?.path, installedBin, `${label} must run the torture on PATH`);
+    assert.equal(session.cli?.realpath, realpathSync(installedBin), `${label} must name the file it ran`);
+    assert.equal(session.review?.problem, "scope-acceptance-required", `${label} must stop at scope acceptance`);
+    assert.match(session.review?.scope?.token ?? "", /^[0-9a-f]{64}$/, `${label} must return a scope token`);
+    assert.notEqual(session.review?.scope?.token, scopedReview.result.scope.token, `${label} token must bind --inspect-packet`);
+    assert.equal(session.review?.invocation?.state, "not-invoked", `${label} scope call invokes no critic`);
+  }
+  assert.equal(existsSync(criticMarker), false, "the inspection helper's scope calls must not reach the critic");
+
   // 19. The documented install with --prefix inside a directory whose parent
   // has a package.json. Without --prefix npm installs into that parent; with
   // it, the CLI and skill stay in the chosen tooling directory and the
@@ -742,4 +844,4 @@ try {
   rmSync(work, { recursive: true, force: true });
 }
 
-console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, prepare-only asset resolution, default artifact root, prepare-subject via bin, packaged and copied-out skill script, handoff via bin, cleanup-subject via bin, critic-free installed lifecycle: prepare-only, pre-critic stop, verify, handoff, cleanup; installed doctor and metadata-based skill version templates with drift rejection; --prefix install under a parent package.json; repeated skill copy upgrades an old copy in place)");
+console.log("installed-package scenario: PASS (pack, offline install --ignore-scripts, installed --help/--version, shipped skill and README setup links resolve in the package, prepare-only asset resolution, default artifact root, prepare-subject via bin, packaged and copied-out skill script, packaged and copied-out inspection helper scope call, handoff via bin, cleanup-subject via bin, critic-free installed lifecycle: prepare-only, pre-critic stop, verify, handoff, cleanup; installed doctor and metadata-based skill version templates with drift rejection; --prefix install under a parent package.json; repeated skill copy upgrades an old copy in place)");

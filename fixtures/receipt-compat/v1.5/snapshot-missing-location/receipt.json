@@ -1,0 +1,128 @@
+{
+  "packageType": "torture-receipt",
+  "version": "1.5",
+  "kernelVersion": "0.2.0",
+  "receiptId": "67c8a6524ea2a8d49abdcc1f8f4b9f99",
+  "createdAt": "2026-12-22T08:43:24.150Z",
+  "subject": {
+    "repo": "/private/tmp/torture-frozen-5tc89S/repo",
+    "snapshot": {
+      "repository": "fixture",
+      "commit": "037d10f3ad904bc1ad0cf65f8d307fc85996d525",
+      "tree": "455d63ee7ed74b6967b5bbddb04e7d14630887ce",
+      "files": [
+        {
+          "path": "text",
+          "commit": "037d10f3ad904bc1ad0cf65f8d307fc85996d525",
+          "blob": "a999a0c211215fd28e77d6a7c66ade6ec76ccbcb",
+          "includedContentSha256": "c73b73af8851e9e91bc6b4dc12e7dace0a2bfb931c1d0b8b36ef367319f58cd1"
+        }
+      ],
+      "claims": [
+        {
+          "speaker": "fixture",
+          "path": "text",
+          "line": 1,
+          "quote": "line",
+          "qualifications": "first line only",
+          "criterion": 0
+        }
+      ],
+      "requiredByCriterion": [
+        [
+          "text"
+        ]
+      ]
+    },
+    "candidate": "037d10f3ad904bc1ad0cf65f8d307fc85996d525",
+    "mission": "Check the quoted line",
+    "acceptanceCriteria": [
+      "Does text begin with line?"
+    ],
+    "candidateTree": "455d63ee7ed74b6967b5bbddb04e7d14630887ce",
+    "intentSource": "harness",
+    "callerRequest": null,
+    "workerClaims": []
+  },
+  "evidenceIdentity": {
+    "packetSha256": "7ee55f84b4f3794c61119efe240a6a42782545e3d8bea34c8c01130cf367c0eb",
+    "packetBytes": 1786
+  },
+  "reviewerBoundary": {
+    "runtime": {
+      "runtime": "stub",
+      "version": "0.0.0",
+      "admitted": true,
+      "invocationFlags": [],
+      "execution": {
+        "status": "completed",
+        "failureReason": null,
+        "exitStatus": 0,
+        "signal": null,
+        "errorCode": null
+      },
+      "stderrBounded": "",
+      "outputBounded": ""
+    },
+    "isolation": {
+      "contractVersion": "stub-v1",
+      "trustLevel": "stub",
+      "strongIsolationEquivalent": false,
+      "backend": "stub",
+      "gaps": []
+    },
+    "usage": null
+  },
+  "judgment": {
+    "packageType": "torture-judgment",
+    "version": "1.0",
+    "packetSha256": "7ee55f84b4f3794c61119efe240a6a42782545e3d8bea34c8c01130cf367c0eb",
+    "status": "APPROVED",
+    "findings": [],
+    "evidenceChecked": [
+      {
+        "label": "line",
+        "result": "PASS",
+        "notes": "check"
+      }
+    ],
+    "unsupportedOrAmbiguousClaims": [],
+    "obligationVerdicts": [
+      {
+        "obligation": "criterion",
+        "index": 0,
+        "result": "PASS",
+        "evidence": "text:1"
+      },
+      {
+        "obligation": "claim",
+        "index": 0,
+        "result": "PASS",
+        "evidence": "uncited"
+      }
+    ],
+    "criticRouting": {
+      "returnTo": "Landing",
+      "reason": "stub"
+    }
+  },
+  "validation": {
+    "valid": false,
+    "violations": [
+      {
+        "rule": "judgment.coverage.snapshotLocation",
+        "detail": "claim:0 needs an admitted path:line citation"
+      }
+    ]
+  },
+  "route": "BLOCKED",
+  "routeReason": "invalid-judgment",
+  "mutationCheck": {
+    "checked": true,
+    "changed": false
+  },
+  "policyIdentity": {
+    "effectiveCriticPromptSha256": "daee02e2aeba464769f6eb2d77f6e4a16bf8c7542c2f7405ae5b2b619f2499c2",
+    "effectiveJudgmentSchemaSha256": "bd79d9ab38c0de8dd96d41b5dd9711e77f1d30257dde5b39ccc198be1d4d970c"
+  }
+}

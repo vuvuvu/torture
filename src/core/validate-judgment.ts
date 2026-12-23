@@ -1,7 +1,7 @@
 import { violation } from "./helpers.ts";
 import { isHex64, isPlainObject } from "./helpers.ts";
 import { JUDGMENT_STATUSES, validateJudgmentShape } from "./judgment-schema.ts";
-import { PACKET_VERSION, type CriticJudgment, type ObligationKind, type ReviewPacket, type ValidationResult, type Violation } from "./types.ts";
+import { PACKET_VERSION, SNAPSHOT_PACKET_VERSION, type CriticJudgment, type ObligationKind, type ReviewPacket, type ValidationResult, type Violation } from "./types.ts";
 
 // Deterministic admission of the critic's judgment (I6). The critic
 // proposes; this code decides admission. An APPROVED that contradicts what the critic itself
@@ -141,7 +141,7 @@ function deriveLogicalViolations(judgment: CriticJudgment, packet: ReviewPacket)
 // intent's order exactly (build-packet.ts).
 // Reference: prompts/critic.md (obligationVerdicts); conformance A2 and A3.
 function obligationCoverage(judgment: CriticJudgment, packet: ReviewPacket, violations: Violation[]): { unmet: number } {
-  if (packet.version !== PACKET_VERSION) {
+  if (packet.version !== PACKET_VERSION && packet.version !== SNAPSHOT_PACKET_VERSION) {
     return { unmet: 0 };
   }
   const verdicts = judgment.obligationVerdicts;
@@ -151,7 +151,7 @@ function obligationCoverage(judgment: CriticJudgment, packet: ReviewPacket, viol
   }
   const declared: Record<ObligationKind, number> = {
     criterion: Array.isArray(packet.acceptanceCriteria) ? packet.acceptanceCriteria.length : 0,
-    claim: Array.isArray(packet.workerClaims) ? packet.workerClaims.length : 0
+    claim: packet.snapshot?.claims.length ?? (Array.isArray(packet.workerClaims) ? packet.workerClaims.length : 0)
   };
   const seen = new Set<string>();
   let unmet = 0;
@@ -171,6 +171,21 @@ function obligationCoverage(judgment: CriticJudgment, packet: ReviewPacket, viol
       continue;
     }
     seen.add(key);
+    if (packet.snapshot && entry.result === "PASS") {
+      const criterion = kind === "criterion" ? index : packet.snapshot.claims[index]!.criterion;
+      const paths = packet.snapshot.requiredByCriterion[criterion]!;
+      const evidence = String(entry.evidence);
+      const cited = packet.supportingContents.some(file => {
+        if (!paths.includes(file.path)) return false;
+        const start = file.selection.kind === "full-file" ? 1 : file.selection.startLine;
+        const end = file.selection.kind === "full-file" ? file.content.replace(/\n$/, "").split("\n").length : file.selection.endLine;
+        return evidence.split(`${file.path}:`).slice(1).some(tail => {
+          const line = Number(/^([0-9]+)/.exec(tail)?.[1]);
+          return line >= start && line <= end;
+        });
+      });
+      if (!cited) violations.push(violation("judgment.coverage.snapshotLocation", `${key} needs an admitted path:line citation`));
+    }
     if (entry.result !== "PASS") {
       unmet += 1;
     }

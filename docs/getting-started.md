@@ -12,11 +12,12 @@ between configured jobs and recorded test runs.
 
 ## Which version this page describes
 
-This page describes TORTURE **0.2.1**.
+This page describes TORTURE **0.3.0-rc.1**, an unpublished development candidate
+for a later 0.3.0.
 Install it from its local package tarball
 ([section 3a](#3a-before-publication-install-the-candidate-tarball)).
 The registry instructions in section 3b apply only after publication.
-Version **0.1.3** has only `run` and `verify` and cannot run the 0.2.1
+Version **0.1.3** has only `run` and `verify` and cannot run the 0.3.0-rc.1
 skill. If you have it installed, see [upgrading from 0.1.3](#upgrading-from-013).
 
 ## 1. Prerequisites
@@ -57,8 +58,8 @@ cannot check that you picked the right one.
 
 ### 3a. Before publication: install the candidate tarball
 
-You need the candidate's package tarball, `torture-0.2.1.tgz`. If the
-maintainer gave you one, place it at `$TOOLING_DIR/torture-0.2.1.tgz` or
+You need the candidate's package tarball, `torture-0.3.0-rc.1.tgz`. If the
+maintainer gave you one, place it at `$TOOLING_DIR/torture-0.3.0-rc.1.tgz` or
 substitute its absolute path in the install command. Otherwise build it
 from a source checkout of the candidate commit. Obtain the full commit ID
 from the candidate handoff; a version label alone does not identify its source.
@@ -77,38 +78,40 @@ git rev-parse HEAD
 git status --short    # expect no output; resolve unexpected changes before building
 npm ci
 npm pack --pack-destination "$TOOLING_DIR"
-shasum -a 256 "$TOOLING_DIR/torture-0.2.1.tgz"
+shasum -a 256 "$TOOLING_DIR/torture-0.3.0-rc.1.tgz"
 ```
 
-`npm pack` builds `dist` and writes `torture-0.2.1.tgz` into
+`npm pack` builds `dist` and writes `torture-0.3.0-rc.1.tgz` into
 `TOOLING_DIR`. Keep the source revision and tarball SHA-256 together. On
 systems without `shasum`, use `sha256sum`. For a supplied tarball, compare
 its hash with the maintainer's handoff and obtain the matching source/guide;
 its filename and `--version` output cannot prove that relationship.
 
-The package includes `skills/torture` and its references, but does not include
-`docs/`. Keep the matching checkout for this guide and its documentation
-links. The installed semantic reference is
+The package includes `README.md`, `skills/torture` and its references, but
+not `docs/`. The packaged README carries the essential setup steps, and the
+skill's references carry the doctor remedies. Keep the matching checkout for
+this longer guide and its documentation links. The installed semantic reference is
 `$TOOLING_DIR/node_modules/torture/skills/torture/references/intent-preparation.md`.
 Then install the tarball:
 
 ```sh
-npm install --prefix "$TOOLING_DIR" --no-save "$TOOLING_DIR/torture-0.2.1.tgz"
-"$TOOLING_DIR/node_modules/.bin/torture" --version    # 0.2.1
+npm install --prefix "$TOOLING_DIR" --no-save "$TOOLING_DIR/torture-0.3.0-rc.1.tgz"
+"$TOOLING_DIR/node_modules/.bin/torture" --version    # 0.3.0-rc.1
 ```
 
 ### 3b. After publication: install from npm
 
-Once 0.2.1 is on npm, name the version, so you get that version even if
-`latest` has moved:
+Release candidates such as 0.3.0-rc.1 are never published to npm, so this section
+does not apply to this version. Once stable 0.3.0 is on npm, name the
+version, so you get that version even if `latest` has moved:
 
 ```sh
-npm install --prefix "$TOOLING_DIR" --no-save torture@0.2.1
-"$TOOLING_DIR/node_modules/.bin/torture" --version    # 0.2.1
+npm install --prefix "$TOOLING_DIR" --no-save torture@0.3.0
+"$TOOLING_DIR/node_modules/.bin/torture" --version    # 0.3.0
 ```
 
-Both paths install 0.2.1. The copied skill and installed CLI must match
-that version.
+The copied skill and installed CLI must match the version you installed. For
+the stable version, use 0.3.0 wherever this page shows 0.3.0-rc.1.
 
 `--prefix` keeps the install in `TOOLING_DIR`. Without it, npm installs
 into the nearest parent directory that has a `package.json` or a
@@ -140,7 +143,7 @@ nested `torture/torture` copy and leaves the old top-level files unchanged.
 Check that the copy matches the CLI:
 
 ```sh
-grep '^skillVersion:' "$AGENT_SKILLS_DIR/torture/SKILL.md"   # skillVersion: "0.2.1"
+grep '^skillVersion:' "$AGENT_SKILLS_DIR/torture/SKILL.md"   # skillVersion: "0.3.0-rc.1"
 ```
 
 Make the agent load the skill:
@@ -185,7 +188,7 @@ and show you the output:
 ```sh
 command -v torture    # expect $TOOLING_DIR/node_modules/.bin/torture
 type -a torture       # every torture on PATH, in lookup order
-torture --version     # expect 0.2.1, the same as skillVersion
+torture --version     # expect 0.3.0-rc.1, the same as skillVersion
 torture review --help # expect --input, --interactive, --json and --accept-scope
 command -v node       # the node that will run torture
 node --version        # expect v24 or v26
@@ -206,7 +209,7 @@ skill copy.
 ## 6. Check readiness
 
 ```sh
-torture doctor --expect-version 0.2.1
+torture doctor --expect-version 0.3.0-rc.1
 ```
 
 `torture review` runs this same check before every review, and the skill
@@ -235,7 +238,9 @@ First gather the caller's actual request and the author's explicit account
 of the change. Use the existing [intent-preparation reference](../skills/torture/references/intent-preparation.md#write-the-semantic-input)
 to prepare mission, criteria, truthful intent provenance, genuine worker
 claims, meaningful check commands and relevant evidence. It includes the
-semantic JSON example used by both paths. For `verbatim-request`, include
+semantic JSON example used by both paths. The shorter
+[evidence guide](../skills/torture/references/evidence-guide.md) helps choose
+checks whose output would differ if a claim were false. For `verbatim-request`, include
 the human's request word for word as `callerRequest`. Do not infer worker
 claims from code or invent missing requirements to get past validation.
 If the necessary account is unavailable, stop and obtain it.
@@ -435,15 +440,15 @@ Use the same `TOOLING_DIR` and `AGENT_SKILLS_DIR`:
 4. Start a new agent session and run
    `torture doctor --expect-version <that-version>` with the installed version.
 
-The 0.2.1 skill stops with `version-mismatch` when its copy and the
+The 0.3.0-rc.1 skill stops with `version-mismatch` when its copy and the
 installed CLI differ. A 0.1.3 copy runs no readiness check and does not catch a mismatch, so
 re-copying is required, not optional.
 
 ### Upgrading from 0.1.3
 
 - **CLI:** 0.1.3 has only `run` and `verify`. Run there, `torture review`
-  and `torture doctor` print the usage text and exit 64, so the 0.2.1 skill
-  using a 0.1.3 CLI stops at its first command as a usage error. Install 0.2.1 as above.
+  and `torture doctor` print the usage text and exit 64, so the 0.3.0-rc.1 skill
+  using a 0.1.3 CLI stops at its first command as a usage error. Install 0.3.0-rc.1 as above.
 - **Where 0.1.3 went:** the 0.1.3 instructions ran `npm install` without
   `--prefix`, so that copy may sit in a parent directory's `node_modules`
   rather than in `torture-tools`. Use `type -a torture` from the agent to
@@ -453,7 +458,7 @@ re-copying is required, not optional.
   `ls "$AGENT_SKILLS_DIR/torture"`. The section 4 commands update the
   top-level files and do not remove the nested copy. If it holds only an
   old TORTURE copy, you can remove it yourself.
-- **Intents written by hand:** 0.2.1 refuses intent version `"1"`.
+- **Intents written by hand:** 0.3.0-rc.1 refuses intent version `"1"`.
   `torture review` binds intent version `"2"` to the prepared subject for
   you; its semantic input needs `intentSource` and `workerClaims`. A harness
   that writes its own intents for `torture run` must add both; see the

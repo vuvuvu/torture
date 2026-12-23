@@ -1,4 +1,6 @@
 import { isPlainObject, violation } from "./core/helpers.ts";
+import { canonicalize } from "./core/canonical.ts";
+import { SNAPSHOT_PACKET_VERSION } from "./core/types.ts";
 import { deriveRoute, type RouteDerivation } from "./core/derive-route.ts";
 import { validatePacket } from "./core/packet-schema.ts";
 import { validateReceiptShape } from "./core/receipt-schema.ts";
@@ -92,7 +94,11 @@ export function verifyReceipt(input: VerifyReceiptInput): VerifyOutcome {
       );
     }
   }
-  if (receiptShape.version === "1.4") {
+  const snapshot = receiptShape.version === "1.5";
+  if (snapshot !== (packet.version === SNAPSHOT_PACKET_VERSION) || (snapshot && canonicalize(subject.snapshot) !== canonicalize(packet.snapshot))) {
+    violations.push(violation("verify.binding.subject.snapshot", "Snapshot mode or evidence manifest differs"));
+  }
+  if (receiptShape.version === "1.4" || snapshot) {
     for (const key of ["candidateTree", "intentSource", "callerRequest"] as const) {
       if (subject[key] !== packet[key]) {
         violations.push(violation(`verify.binding.subject.${key}`, `receipt records ${JSON.stringify(subject[key])}, packet records ${JSON.stringify(packet[key])}`));
@@ -138,8 +144,8 @@ export function verifyReceipt(input: VerifyReceiptInput): VerifyOutcome {
   // preserve the historical interpretation by treating its mutation check
   // as available. Schema 1.3 derives directly from its recorded checked and
   // changed facts.
-  const modernVersion = receiptShape.version === "1.2" || receiptShape.version === "1.3" || receiptShape.version === "1.4";
-  const observedExit = receiptShape.version === "1.3" || receiptShape.version === "1.4";
+  const observedExit = receiptShape.version === "1.3" || receiptShape.version === "1.4" || snapshot;
+  const modernVersion = receiptShape.version === "1.2" || observedExit;
   const routeMutationCheck = {
     checked: observedExit ? mutationCheck.checked === true : true,
     changed: mutationCheck.changed === true

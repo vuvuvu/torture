@@ -1,6 +1,6 @@
 # Environment discovery and diagnostics
 
-Skill version 0.2.1. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
+Skill version 0.3.0-rc.1. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
 
 ## Bare invocation
 
@@ -44,7 +44,7 @@ This is a narrow exception to the ordinary review's ban on manual low-level sequ
 4. If packet preparation succeeds, hand off with `torture handoff --scope accepted --preparation <saved-preparation> --run-result <saved-run-result>`. Expect packet-only verification and an incomplete lifecycle, no review route and **no receipt produced**. `verify --receipt` needs an actual receipt; never fabricate one to finish this path. A failed preparation may have no packet either.
 5. Use `torture cleanup-subject --preparation <saved-preparation>` for guarded subject cleanup even after a later stage fails. Report cleanup refusal instead of deleting by path. Check that written diagnostic records and packet still exist separately from the removed subject. Leave the synthetic source and diagnostic records at reported locations for inspection; do not silently delete evidence.
 
-Read each command's installed help or the [CLI integration contract](https://github.com/vuvuvu/torture/blob/main/docs/calling-torture.md) for its input shape. Do not invent `torture self-test`, a stub runtime flag or a high-level prepare-only flag. If these stages are unavailable, stop at the supported boundary and report which stages were not executed.
+Read the installed CLI's usage text (`torture --help`) for each command's input shape. Do not invent `torture self-test`, a stub runtime flag or a high-level prepare-only flag. If these stages are unavailable, stop at the supported boundary and report which stages were not executed.
 
 ### Development fixtures and real reviewers
 
@@ -55,3 +55,29 @@ A real reviewer is an optional, separate stage. Before any live call, state the 
 ## Report what happened
 
 For each attempted stage, report its actual status, evidence path and whether it ran a declared check or crossed a critic boundary. State stages not reached, packet/receipt presence, verification state, subject cleanup outcome and any remaining synthetic source. Follow [retention and diagnostic failures](results-and-follow-up.md#retention-and-diagnostic-failures) for missing records, failure/correction evidence and path lifetime. A blocked or packet-only diagnosis can be an accurate diagnostic result without being a completed review or proof of provider access.
+
+## Native approval for a review
+
+For an authorized review, distinguish the **calling agent's sandbox** from the **critic's restrictions**. The caller must write the packet and receipt and create a temporary repository. A hosted reviewer also needs provider access. Doctor probes local readiness, not live connectivity.
+
+1. Run step 0 with the resolved CLI and expected skill version. For `review` reporting `readiness-failed`, read `stages.doctor.result`. Compare the failing path and `detail` with the caller's writable roots. A relative `TORTURE_HOME`, version mismatch or missing login is not fixed by broader permissions.
+2. If the sandbox appears to deny an otherwise valid location, use the host's native approval prompt to run the same doctor command with the needed access. Explain which location failed and that doctor invokes no critic. If approval is denied or unavailable, stop and report the exact restriction. If doctor still fails, report the remaining problems; do not loop or change global permissions.
+3. Request native approval separately where needed for the scope command and **before starting** the command that can dispatch the critic (including the accepting `start` when using the inspection helper). Explain the artifact writes, declared checks, selected provider and one-call limit. Do not launch a doomed live call to test network access. If broader access would expose unapproved checks or target code to new privileges, stop for that decision. Keep the same executable, reviewer, scope and inspection gates. Native permission does not authorize a review or accept evidence.
+4. Read the structured result, not the exit code alone. Doctor exit 21 means not ready; a verified `review-completed` with route `BLOCKED` is a completed review. Only a confirmed `invocation.state: not-invoked` permits same-review correction under the skill's existing conditions. Recover an interrupted helper with `status`, not a new `start`. For unknown, `indeterminate` or `invoked` dispatch, never retry automatically or switch providers.
+
+## Doctor problems
+
+Report each `problems` entry with its `detail` and the remedy below. A remedy is for the human, or for a task that already has that authority. Readiness alone does not authorize you to install, upgrade, log in or change `PATH`.
+
+| `problem` | Remedy |
+| --- | --- |
+| `node-unsupported` | Put Node 24 or 26 first on the agent's `PATH`. `torture` runs on the first `node` it finds. |
+| `git-unavailable` | Install Git, or add it to the agent's `PATH`. |
+| `git-unsupported` | Use Git 2.42 or newer. TORTURE needs `git --attr-source`. |
+| `artifact-root-invalid` | Check for a [caller sandbox restriction](#native-approval-for-a-review) first. Otherwise use an absolute, writable `TORTURE_HOME` or restore access to `~/.torture/runs`. |
+| `temp-parent-invalid` | Check for a [caller sandbox restriction](#native-approval-for-a-review) first. Otherwise point `TMPDIR` at a writable directory. |
+| `version-mismatch` | The skill copy and the `torture` on the agent's `PATH` come from different releases. Compare `type -a torture` and `torture --version` with `skillVersion`. Then re-copy the skill from the installed package, or put the matching CLI first on `PATH`, and start a new agent session. |
+| `no-admitted-reviewer` | Install or log in to the Codex or Claude CLI where the agent runs. A runtime's probe `errors` say why it was not admitted. |
+| `selected-reviewer-not-admitted` | Read that runtime's probe `errors`. Doctor never substitutes another reviewer, and choosing one is the human's decision. |
+
+Exit 64 from `torture doctor` or `torture review` with usage text usually means an older CLI (0.1.3 has only `run` and `verify`) is first on the agent's `PATH`.

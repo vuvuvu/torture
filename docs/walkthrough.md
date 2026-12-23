@@ -1,6 +1,6 @@
 # Walkthrough — the single review cycle, stage by stage
 
-This page describes TORTURE 0.2.1.
+This page describes TORTURE 0.3.0-rc.1.
 
 TORTURE is a trust kernel that answers one bounded question: **did a
 separate, fresh, non-editing critic find any material problem with this
@@ -136,7 +136,11 @@ the caller-owned mission and acceptance criteria with their declared
 worker's explicit `workerClaims`, **at least one declared check**, optional supporting-file selectors, and optional
 `knownRisks`/`omittedEvidence` disclosure lists.
 
-**Computed:** pure shape validation. `intentVersion` must be `"2"` (version `"1"` merged caller intent and
+This page follows a change review. A pinned snapshot uses intent `"3"`,
+packet 1.2 and receipt 1.5; see the
+[review guide](high-level-review.md#pinned-snapshot-explicit-alternative-to-a-change).
+
+**Computed:** pure shape validation. For a change review `intentVersion` must be `"2"` (version `"1"` merged caller intent and
 worker claims and is refused); `intentSource` must be declared and
 `workerClaims` must be non-empty; both
 commit ids must be full 40–64 character lowercase hex git object ids (short

@@ -1,6 +1,6 @@
 # Low-level CLI and kernel integration contract
 
-This page describes TORTURE 0.2.1.
+This page describes TORTURE 0.3.0-rc.1.
 
 This page is for harness authors and programmatic callers. The bundled [TORTURE skill](../skills/torture/SKILL.md) is the normal human-facing workflow. The skill uses the high-level `torture review` command, described in [high-level review](high-level-review.md), which composes the commands on this page. They report readiness (`doctor`), prepare the review subject (`prepare-subject`), run one bounded review cycle (`run`), verify its artifacts (`verify`), assemble the lifecycle handoff (`handoff`) and dispose of the subject (`cleanup-subject`); none decides what happens afterward.
 
@@ -82,6 +82,12 @@ The result is structured JSON on stdout. Preparation is not a review: it derives
 ```
 
 `mission` and `acceptanceCriteria` are the caller's obligation and must stand alone without worker conversation. `intentSource` declares who wrote them: `verbatim-request` (the caller's own words, which then must also be supplied verbatim as `callerRequest`), `harness`, or `worker-reformulation`. The kernel cannot prove authorship; it records the declaration, and a worker's restatement must stay labelled `worker-reformulation`. `workerClaims` are the worker's explicit claims about what it accomplished; they are required, untrusted, and cannot narrow the caller's obligation. Intent version `"1"`, which merged the two, is refused. At least one check is required. The kernel refuses a mission, criterion, worker claim, `callerRequest`, check command, or `knownRisks` or `omittedEvidence` entry that is empty or whitespace-only (`invalid-intent`, exit 21, before any check runs), but it cannot tell whether an accepted check is meaningful: `true` exits 0 and is recorded as passing, so choosing checks that exercise the claims stays your obligation. Each check runs in its own fresh extraction of the candidate's tracked files, without `.git` or preinstalled dependencies, so dependency setup belongs in the same command (for example `npm ci && npm test`). Each check's stdout and stderr keep at most 8000 bytes of the check's own output each. Longer output keeps its first 2000 and last 6000 bytes, and TORTURE adds a short marker between them, beyond those 8000 bytes, giving the bytes omitted and the real size. Don't shorten output with a pipe such as `npm test | tail`: a pipeline reports its last command's exit status, so a failing test run can be recorded as a passing check. Supporting files use candidate-relative paths. Disclose consequential unavailable evidence and known risks.
+
+The example is a change review. Intent version `"3"` is the pinned snapshot
+form: `snapshot` replaces `base` and `supportingFiles`, and `workerClaims` is
+`[]`. Use it through `torture review --inspect-packet`; `torture run` refuses
+it with `snapshot-inspection-required` unless only preparing a packet. See the
+[review guide](high-level-review.md#pinned-snapshot-explicit-alternative-to-a-change).
 
 ## Invoke and consume
 

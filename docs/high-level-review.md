@@ -7,6 +7,34 @@ kernel cycle with at most one critic call, assembles a verified handoff,
 and removes the disposable candidate through the ownership-guarded cleanup.
 It prints one result.
 
+### Pinned snapshot (explicit alternative to a change)
+
+A pinned snapshot reviews what one existing commit says, not a change. One
+commit is enough, including a root commit with no parent. Use
+`torture review --source <repo> --input <file> --reviewer <name> --inspect-packet --json`
+without `--base`, `--candidate` or `--current`. The input selects this mode
+with `snapshot`; no empty change ever selects it. `workerClaims` is `[]`, and
+`snapshot` replaces `supportingFiles`.
+
+The field, hash, line and quotation rules, with a complete example, are in the
+bundled [pinned snapshot input](../skills/torture/references/intent-preparation.md#pinned-snapshot-input).
+What to check in the packet is in
+[inspecting a snapshot packet](../skills/torture/references/evidence-guide.md#inspecting-a-snapshot-packet).
+Missing references and mismatched selections stop before dispatch. The tool
+cannot infer an undeclared dependency.
+
+Inspect scope including the declared gaps before using `--accept-scope`.
+The normal disposable checkout and declared check extraction still apply;
+only selected evidence enters the packet. Checks are caller-authorized shell
+commands, not sandboxed. Use only trusted static probes for untrusted source.
+Inspect the actual packet (at most 180,000 canonical bytes) and echo that
+attempt's challenge and digest only if authorized. Prepare-only is not resumable.
+Snapshot intent 3, packet 1.2 and receipt 1.5 carry the manifest. Claim verdicts
+index external assertions, not worker accomplishments. A verified receipt
+establishes consistency, not authenticity, proof validity or repository-wide coverage.
+
+### Change reviews
+
 You still own the meaning of the review: the mission and acceptance
 criteria, the worker's genuine claims, checks that could expose a failure,
 the evidence that matters, the reviewer runtime, and the decision whether
@@ -14,7 +42,7 @@ the prepared scope is the one you meant. TORTURE owns the mechanics and
 every lifecycle file. You do not save preparation results, write
 `intent.json`, sequence low-level commands or clean up by hand.
 
-This page describes TORTURE 0.2.1.
+This page describes TORTURE 0.3.0-rc.1.
 
 ## Two ways to run it
 
@@ -62,10 +90,12 @@ terminal. There is no `--yes` and no bare `--accept-scope`.
 
 ## Semantic input
 
-The input file holds the caller-owned fields of the existing review intent
-(version 2). It is **your** file: write it anywhere outside the source
-repository, or pass it on stdin with `--input -`. Stdin is never read
-without `--input -`.
+The input file holds the caller-owned fields of the review intent. This
+section describes a change review (intent version 2); a
+[pinned snapshot](#pinned-snapshot-explicit-alternative-to-a-change) uses
+intent version 3 and its own input. It is **your** file: write it anywhere outside the source
+repository, or pass it on stdin with `--input -`. Otherwise stdin is read
+only for the [packet inspection](#packet-inspection-opt-in) answer.
 
 ```json
 {
@@ -160,7 +190,10 @@ temporary commit was made, changed paths, included untracked files, the
 omissions (those you declared in `omittedEvidence` plus those preparation
 reported), and your review input: the mission, acceptance criteria, intent
 source, caller request, worker claims, checks, supporting files and known
-risks. It does not cover temporary paths, preparation ids or
+risks. It also covers whether [packet inspection](#packet-inspection-opt-in)
+is on: a token shown with `--inspect-packet` is refused without it, and a
+token shown without it is refused with it, so the two calls must agree on
+that flag. It does not cover temporary paths, preparation ids or
 temporary-commit timestamps, so re-preparing unchanged work with unchanged
 input gives the same token. A temporary commit is made again on each call,
 so its id usually differs between the two calls while the candidate tree
@@ -203,6 +236,139 @@ selection or the source state, and revise your own input truthfully:
 resupply the original obligation, keep the worker claims honest, and
 disclose the gap in `knownRisks` or `omittedEvidence`. Revised input needs
 a new token: a call with the old one stops and shows the scope again.
+
+## Packet inspection (opt-in)
+
+Use `--inspect-packet` when you want to read the actual packet before the
+critic call is spent. It is optional for a change review and mandatory for a
+pinned snapshot. It requires `--input <file>` and cannot be combined
+with `--interactive`. Pass it on both the scope call and the accepting
+call. The scope token binds the setting, so if you leave it off the second
+call by mistake, that call stops with `scope-token-mismatch` before any
+check or critic runs. It does not silently run an uninspected review.
+After the packet is persisted and self-checked,
+TORTURE writes one JSONL line to stderr:
+
+```json
+{"event":"torture.packet-inspection","version":1,"packetPath":"…/packet.json","packetSha256":"…","challenge":"…","timeoutMs":600000,"answer":"…"}
+```
+
+It then waits for one line on stdin, for at most `timeoutMs`
+(`--inspect-packet-timeout-ms <n>`, default 600000). The `challenge` is new
+for every attempt, so to accept you must echo this attempt's values:
+`<challenge> <packetSha256>`. To decline, send `reject`. With `--json`
+there is still no human prompt, but the command waits for this answer.
+stdout still gets only the final result. A program calling `review()` passes an
+`inspectPacket` callback. It receives the same fields and accepts by
+returning `{ challenge, packetSha256 }`. `null` declines.
+
+On acceptance, nothing is rebuilt. Before the critic, TORTURE re-reads the
+persisted packet, which must still equal the packet captured in memory
+exactly. It also observes the review workspace again, after the pause. The
+critic receives that same packet. The packet does not change if your source
+changes during the pause.
+
+Any other answer means no critic is invoked, no route is recorded and no
+receipt is written. The packet is kept in the lifecycle directory, and
+`packetInspection` in the result records what happened:
+
+| Answer | `packetInspection.state` | `problem` | Exit |
+| --- | --- | --- | --- |
+| `reject` | `declined` | `packet-inspection-declined` | 23 |
+| a challenge or digest that does not match | `mismatch` | `packet-inspection-mismatch` | 23 |
+| no answer within `timeoutMs` | `timed-out` | `packet-inspection-timeout` | 23 |
+| stdin closed (EOF) | `failed` | `packet-inspection-failed` | 24 |
+| the callback threw an error | `failed` | `packet-inspection-failed` | 24 |
+| packet file changed during the pause | `changed` | `packet-changed-during-inspection` | 24 |
+| review workspace changed during the pause | `accepted` | `evidence-time-source-mutation` | 24 |
+| cancelled (SIGINT or SIGTERM) | `aborted` | `aborted` | 24 |
+
+To recover, correct your input or selection and run `torture review` again
+from the start. That run prepares a new subject and a new packet, and you
+accept the new scope it shows. TORTURE does not retry, and the kept packet
+cannot be resumed or edited. Without `--inspect-packet` a change review runs as
+before, and the result has no `packetInspection` field.
+
+### From one-shot shell calls
+
+An agent whose shell calls each end with their command cannot keep the
+review's stdin open between reading the packet and answering. The skill
+ships `scripts/inspect-review.mjs` for that case, so the agent writes no
+background process or answer file:
+
+```sh
+node <skill>/scripts/inspect-review.mjs start -- --current --reviewer <name> --input <file> --expect-version <v>
+node <skill>/scripts/inspect-review.mjs start -- --current --reviewer <name> --input <file> --expect-version <v> --accept-scope <token>
+node <skill>/scripts/inspect-review.mjs status  --session <id> [--wait-ms <n>]
+node <skill>/scripts/inspect-review.mjs accept  --session <id> --packet-sha256 <sha256>
+node <skill>/scripts/inspect-review.mjs decline --session <id>
+```
+
+`start` runs `torture review <arguments> --inspect-packet --json` under a
+short-lived supervisor, which owns the child's stdin and stderr. It always
+runs the `torture` that `PATH` resolves, the one `doctor` and
+`torture review --help` checked, and reports it as `cli`; without one it
+refuses with `torture-not-on-path` and starts nothing. Use it for the scope
+call too, so the token binds the gate. `start` writes the session id to
+stderr at once, then returns when the pause is reached, the review
+finishes, or `--wait-ms` (default 60000) passes. If the host cuts that call
+off, recover the session with `status --session <id>` using the id from the
+call's stderr. A `start` never returns an older session's packet. An
+identical `start` (same directory, `torture` and review arguments) is
+refused with exit 69 and starts nothing in two cases. It gets
+`session-in-progress` while the earlier session runs, and
+`accepted-session-exists` after that session delivered an acceptance. Both
+name the earlier session in `previousSession`, so neither the checks nor the
+critic run twice. The packet a running session shows was captured when it
+started. If you changed the input or source since, decline it and begin
+again with a scope call; the kernel refuses the old token for the changed
+input. After an acceptance, a new cycle of the same request needs its own
+authority; then pass `--supersede <that session>` to `start`. Any other id
+is refused with `supersede-mismatch`, and `--supersede` never replaces a
+running session. A session that ended without an acceptance does not block
+the identical `start`.
+
+At the pause, `inspection` carries the event's `packetPath`,
+`packetSha256`, `challenge` and `deadline`. Read the packet, then `accept`
+with the `packetSha256` of the packet you read, or `decline`. The helper
+refuses, with exit 69 and without using the decision, a digest that is not
+the shown one, a `--challenge` (optional) from another attempt, and a
+decision within two seconds of the deadline or after it. Otherwise it
+forwards this attempt's challenge and your digest once, and the kernel
+checks them again. A session takes one decision. A second `accept` or
+`decline`, a decision when the session is not at the pause, and any
+decision after the supervisor stopped are refused with exit 69 and deliver
+nothing. `delivered: true` means the answer was written to the review's
+stdin; the finished result's `packetInspection.state`, copied to
+`decision.reviewOutcome`, says what the review did with it.
+
+The pause waits 600000 ms by default. When a person may have to act during
+it, because they keep the decision or the agent's host asks them to approve
+the `accept` command, pass a longer `--inspect-packet-timeout-ms` among the
+review arguments and tell them the deadline. The skill uses 14400000 (4
+hours). The helper's runtime bound (`--max-runtime-ms`,
+default two hours plus that timeout) must exceed it.
+
+Each command prints one JSON document. A finished session exits with the
+review's exit code and carries the review result (without `stages`; the
+full document is at `review.resultPath`). Exit 75 means the session is still
+running; exit 69 means the helper refused or lost the session (`problem`);
+exit 64 is a helper usage error. At the runtime bound the supervisor sends
+the review SIGTERM; TORTURE finishes any running check or critic call,
+cleans up, and the session reports `helper-runtime-exceeded`. If the review
+ends without a readable result, the invocation is `not-invoked` when no
+accepting answer was delivered and `unknown` otherwise. `status` reports
+`supervisor-lost`, with the invocation `unknown`, only when the supervisor
+process is gone or far past its runtime bound; a merely late heartbeat is
+reported as `heartbeatStale`. A review still at the pause whose supervisor
+is gone sees its stdin close and stops before the critic.
+
+Sessions are private directories under `$TORTURE_HOME/inspections`, else
+`~/.torture/inspections`. They hold the request arguments, state, the
+review's stdout and stderr, and no environment. Like runs, they are kept
+until you delete them; delete a finished session's directory when you no
+longer need it. The helper never edits the packet or any run artifact,
+reruns checks, retries or resumes.
 
 ## Results
 
