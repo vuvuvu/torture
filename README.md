@@ -10,12 +10,12 @@ The critic receives the packet in a fresh context. It tries to refute the criter
 
 ## Quick start
 
-This guide describes TORTURE **0.2.0**. Use [getting started](docs/getting-started.md) to build and install the tarball outside your project, copy its bundled skill into your agent, and put the CLI on the agent's `PATH`. You need Node.js 24 or 26, Git 2.42 or newer, and a signed-in Claude Code or Codex CLI for live review.
+This guide describes TORTURE **0.2.1**. Use [getting started](docs/getting-started.md) to build and install the tarball outside your project, copy its bundled skill into your agent, and put the CLI on the agent's `PATH`. You need Node.js 24 or 26, Git 2.42 or newer, and a signed-in Claude Code or Codex CLI for live review.
 
 Check readiness in the agent's environment:
 
 ```sh
-torture doctor --expect-version 0.2.0
+torture doctor --expect-version 0.2.1
 ```
 
 Then ask in the conversation where the change was made, for example:

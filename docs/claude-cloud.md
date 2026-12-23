@@ -1,7 +1,6 @@
 # Claude cloud sessions
 
-This page describes TORTURE 0.2.0 as built from this repository, including
-changes that are not in the published 0.2.0 package. It covers running it inside a Claude Code cloud session
+This page describes TORTURE 0.2.1. It covers running it inside a Claude Code cloud session
 (Claude Code on the web). The review itself is the ordinary one in the
 [review guide](high-level-review.md); this page covers what differs in a
 cloud container.
@@ -26,11 +25,11 @@ skill is missing there, run the script in the session, as below.
 In a session that is already running, ask Claude to run
 `bash cloud/setup.sh`.
 
-**Any other repository.** This needs a published release that contains
-`cloud/setup.sh`, which means later than 0.2.0. Name the exact version:
+**Any other repository.** This needs 0.2.1 or later from npm; 0.2.0 has no
+`cloud/setup.sh`. Name the exact version:
 
 ```sh
-npm install --prefix "$HOME/torture-tools" --no-save --ignore-scripts torture@<version>
+npm install --prefix "$HOME/torture-tools" --no-save --ignore-scripts torture@0.2.1
 bash "$HOME/torture-tools/node_modules/torture/cloud/setup.sh"
 ```
 
@@ -63,9 +62,10 @@ environment variables, but has no tool that can read them; see the
 
 Checks run the code under review with your session's file access and network,
 under the environment's network policy. TORTURE passes them the proxy address
-and CA bundle paths, which npm needs, and puts no tokens in their environment.
+and CA bundle paths, which npm needs, and does not pass them its tokens.
 That is not a sandbox: a check can still read files in the home directory,
-including the container's Claude login. Do not declare checks that run code
+including the container's Claude login, and the environment of the `torture`
+process that started it, including tokens. Do not declare checks that run code
 you do not trust. Each check starts from a clean extraction
 without `node_modules`, so include the install step: `npm ci && npm test`.
 JVM build tools take proxy settings from `JAVA_TOOL_OPTIONS`, which is not

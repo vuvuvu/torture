@@ -1,6 +1,6 @@
 # Trust model
 
-This page describes TORTURE 0.2.0.
+This page describes TORTURE 0.2.1.
 
 TORTURE separates the work that produced a change from the review that judges the evidence for that change.
 
@@ -80,6 +80,8 @@ For current uncommitted work, the skill reproduces the requested source state in
 reported canonical byte count include own JSON object keys, including nested
 keys, and exclude the two self-referential fields. The hash does not bind
 the formatting or key order of a pretty-printed packet file.
+
+Declared checks are commands the caller chose, run with the caller's own access. Their scrubbed environment avoids passing secrets on by accident; it is not a secrecy boundary. A check can read files its user can read, and on Linux it can read the environment of the `torture` process through `/proc`.
 
 Declared checks are run by TORTURE and recorded as evidence; a worker statement that a check passed does not replace the recorded check result.
 
