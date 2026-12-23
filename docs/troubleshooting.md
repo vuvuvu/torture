@@ -1,6 +1,6 @@
 # Troubleshooting
 
-This page describes TORTURE 0.3.0-rc.1.
+This page describes TORTURE 0.3.0-rc.2.
 
 Start with `torture doctor`, run in the environment your agent uses. Each
 entry in its `problems` has a code and a `detail`; the codes are listed
@@ -68,6 +68,14 @@ the agent found come from different releases. Two common causes:
 
 Or install the version the skill expects. `detail` names both versions.
 
+### `reviewer-configuration-unsupported`
+
+The selected reviewer is known not to honour `--reviewer-model` or
+`--reviewer-effort` as given. `detail` says why. No check ran and no critic was
+called. Correct the option, or drop it to use the reviewer's defaults;
+TORTURE never substitutes a value. See
+[what is refused](reviewer-setup.md#what-is-refused).
+
 ### `no-admitted-reviewer`
 
 Doctor was run without `--reviewer` and no bundled reviewer runtime is
@@ -100,7 +108,7 @@ comes from, then ask the agent to run `command -v torture` to confirm. See
 Check the invocation for unsupported arguments and run `torture --version`
 and `type -a torture` from the agent. Version 0.1.3 has only `run` and
 `verify`; an older binary on the agent's `PATH` may be the cause. For the
-0.3.0-rc.1 skill, install the matching [CLI version](getting-started.md#3-install-the-cli-outside-your-project).
+0.3.0-rc.2 skill, install the matching [CLI version](getting-started.md#3-install-the-cli-outside-your-project).
 
 ### The skill does not appear in the agent
 

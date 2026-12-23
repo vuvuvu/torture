@@ -1,5 +1,5 @@
-import type { RuntimeProbe } from "../../core/types.ts";
-import type { ReviewerRuntimePort } from "../../ports/reviewer-runtime.ts";
+import type { CriticConfiguration, RuntimeProbe } from "../../core/types.ts";
+import type { ConfigurationSupport, ReviewerRuntimePort } from "../../ports/reviewer-runtime.ts";
 import { createClaudeRuntime } from "./claude.ts";
 import { createCodexRuntime } from "./codex.ts";
 
@@ -25,6 +25,22 @@ export function createRuntimeFactory(pathEnv?: string): (name: string) => Review
     if (create === undefined) throw new Error(`unknown reviewer runtime: ${name}; the bundled runtimes are ${BUNDLED_REVIEWER_RUNTIMES.join(", ")}`);
     return create({ pathEnv });
   };
+}
+
+// Whether a runtime supports the caller's model and effort selection. It never
+// answers with an alternative: an unsupported selection is refused.
+export function configurationSupport(runtime: ReviewerRuntimePort, configuration: CriticConfiguration): ConfigurationSupport {
+  try {
+    return runtime.checkConfiguration?.(configuration) ??
+      { supported: false, detail: `the ${runtime.name} adapter supports no model or effort selection` };
+  } catch (error) {
+    return { supported: false, detail: `the configuration check failed: ${error instanceof Error ? error.message : String(error)}` };
+  }
+}
+
+/** The same question for a bundled runtime by name. */
+export function checkReviewerConfiguration(name: string, configuration: CriticConfiguration): ConfigurationSupport {
+  return configurationSupport(createRuntimeFactory()(name), configuration);
 }
 
 // The caller selects the reviewer runtime; TORTURE never chooses one. Only

@@ -1,4 +1,5 @@
 import type {
+  CriticConfigurationRecord,
   CriticJudgment,
   EvidenceIdentity,
   IsolationEvidence,
@@ -49,7 +50,7 @@ export function buildReceipt(input: BuildReceiptInput): ReviewReceipt {
   };
   return {
     packageType: "torture-receipt",
-    version: packet.snapshot ? "1.5" : "1.4",
+    version: "1.6",
     kernelVersion: input.kernelVersion,
     receiptId: input.receiptId,
     createdAt: input.createdAt,
@@ -70,6 +71,7 @@ export function skippedReviewerBoundary(skipReason: string): ReviewerBoundary {
     runtime: null,
     isolation: null,
     usage: null,
+    configuration: null,
     skipReason
   };
 }
@@ -77,11 +79,13 @@ export function skippedReviewerBoundary(skipReason: string): ReviewerBoundary {
 export function provenanceToBoundary({
   provenance,
   isolation,
-  usage
+  usage,
+  configuration
 }: {
   provenance: RuntimeProvenance;
   isolation: IsolationEvidence | null;
   usage: RuntimeUsageSummary | null;
+  configuration: CriticConfigurationRecord;
 }): ReviewerBoundary {
-  return { runtime: provenance, isolation, usage };
+  return { runtime: provenance, isolation, usage, configuration };
 }

@@ -291,10 +291,33 @@ export interface RuntimeProvenance {
   outputBounded: string;
 }
 
+// The critic's model and reasoning effort (receipt 1.6). `requested` is the
+// caller's selection, forwarded unchanged. `reported` is only what the runtime's
+// own output said it used: unknown when it said nothing, never filled in from
+// the request. A runtime's report is not proof of what the provider served.
+export type CriticSetting = "model" | "effort";
+
+export type CriticConfiguration = Partial<Record<CriticSetting, string>>;
+
+export type RequestedSetting = { state: "omitted" } | { state: "requested"; value: string };
+
+export type ReportedSetting =
+  | { state: "unknown"; reason: string }
+  | { state: "observed"; values: string[]; source: string };
+
+export type ReportedConfiguration = Record<CriticSetting, ReportedSetting>;
+
+export interface CriticConfigurationRecord {
+  requested: Record<CriticSetting, RequestedSetting>;
+  reported: ReportedConfiguration;
+}
+
 export interface ReviewerBoundary {
   runtime: RuntimeProvenance | null;
   isolation: IsolationEvidence | null;
   usage: RuntimeUsageSummary | null;
+  // Present from receipt 1.6; null when no reviewer runtime is recorded.
+  configuration: CriticConfigurationRecord | null;
   skipReason?: string;
 }
 
@@ -317,7 +340,7 @@ export interface PolicyIdentity {
 
 export interface ReviewReceipt {
   packageType: "torture-receipt";
-  version: "1.4" | "1.5";
+  version: "1.6";
   kernelVersion: string;
   receiptId: string;
   createdAt: string;

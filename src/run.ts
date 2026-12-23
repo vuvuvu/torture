@@ -13,9 +13,11 @@ import { validatePacket } from "./core/packet-schema.ts";
 import { validateIntent } from "./core/validate-intent.ts";
 import { validateJudgment } from "./core/validate-judgment.ts";
 import type {
+  CriticConfiguration,
   CriticJudgment,
   IsolationEvidence,
   PolicyIdentity,
+  ReportedConfiguration,
   ReviewIntent,
   ReviewPacket,
   ReviewReceipt,
@@ -32,7 +34,8 @@ import type { ArtifactStorePort, WriteOutcome } from "./ports/artifact-store.ts"
 import type { CriticRequest, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "./ports/reviewer-runtime.ts";
 import { createGitSnapshotReader, readSnapshotEvidence } from "./adapters/git-snapshot-reader.ts";
 import { createFsArtifactStore, resolveDefaultArtifactRoot } from "./adapters/fs-artifact-store.ts";
-import { resolveReviewer, type RuntimeResolution } from "./adapters/reviewer/resolve.ts";
+import { configurationSupport, resolveReviewer, type RuntimeResolution } from "./adapters/reviewer/resolve.ts";
+import { configurationViolations, recordConfiguration, suppliedConfiguration } from "./core/critic-configuration.ts";
 import { boundedStderr } from "./adapters/reviewer/shared.ts";
 
 export const DEFAULT_REVIEWER_TIMEOUT_MS = 1800000;
@@ -64,6 +67,11 @@ export interface CycleOptions {
   outDir?: string;
   maxPacketBytes?: number;
   reviewerTimeoutMs?: number;
+  // The caller's optional model and effort for the critic, forwarded to the
+  // selected runtime unchanged. Absent, the runtime's own defaults apply.
+  // The kernel never supplies either; prepare-only ignores both.
+  reviewerModel?: string;
+  reviewerEffort?: string;
   now?: () => string;
   snapshotReader?: SnapshotReaderPort;
   artifactStore?: ArtifactStorePort;
@@ -164,7 +172,7 @@ function persistReceipt(store: ArtifactStorePort, runDir: string, receipt: Revie
 
 // Operational failure: a stop before any review route can be derived. That is
 // every stop before the critic boundary: unreadable or invalid intent, invalid
-// budget, timeout or artifact-root configuration, an unavailable kernel
+// budget, timeout, critic model or effort, or artifact-root configuration, an unavailable kernel
 // version, an unselected or unadmitted reviewer, an unavailable prompt or
 // schema, range, workspace, evidence, packet and packet-persistence
 // failures, and a review workspace found changed after evidence capture. It is not a review route, builds and writes no receipt, reports
@@ -253,6 +261,7 @@ function executeReviewer(runtime: ReviewerRuntimePort, request: CriticRequest, p
   judgment: CriticJudgment | null;
   outputBounded: string;
   usage: RuntimeUsageSummary | null;
+  reported?: ReportedConfiguration;
 } {
   let invocationFlags: string[] = [];
   let policyIdentity: PolicyIdentity | null = null;
@@ -291,7 +300,8 @@ function executeReviewer(runtime: ReviewerRuntimePort, request: CriticRequest, p
       isolation,
       judgment: extracted.judgment,
       outputBounded: extracted.outputBounded,
-      usage: extracted.usage
+      usage: extracted.usage,
+      reported: extracted.reported
     };
   } catch (error) {
     return {
@@ -536,12 +546,17 @@ function prepareCycleSteps(options: CycleOptions, progress: CycleProgress, inspe
   // A live review without the caller's selection stops here; the kernel
   // never discovers or chooses a reviewer runtime.
   let reviewerTimeoutMs: number | null = null;
+  const configuration: CriticConfiguration = { model: options.reviewerModel, effort: options.reviewerEffort };
   if (options.prepareOnly !== true) {
     if (typeof options.reviewerName !== "string" || options.reviewerName.length === 0) {
       return operationalFailure({
         problem: "reviewer-not-selected",
         detail: "a live review needs the caller to select a reviewer runtime; TORTURE does not choose one"
       });
+    }
+    const configurationProblems = configurationViolations(configuration);
+    if (configurationProblems.length > 0) {
+      return operationalFailure({ problem: "invalid-reviewer-configuration", violations: configurationProblems });
     }
     reviewerTimeoutMs = options.reviewerTimeoutMs ?? resolveReviewerTimeoutMs();
     if (reviewerTimeoutMs === null) {
@@ -595,7 +610,7 @@ function prepareCycleSteps(options: CycleOptions, progress: CycleProgress, inspe
   // critic-specific input.
   let liveReview: LiveReview | null = null;
   if (options.prepareOnly !== true) {
-    const admission = admitLiveReview(options, options.reviewerName as string, reviewerTimeoutMs as number);
+    const admission = admitLiveReview(options, options.reviewerName as string, reviewerTimeoutMs as number, suppliedConfiguration(configuration));
     if (!admission.ok) {
       return operationalFailure({ problem: admission.problem, violations: admission.violations });
     }
@@ -742,7 +757,7 @@ function criticCycleSteps(ready: ReadyCycle, progress: CycleProgress, afterInspe
   // and the output contract. The pre-critic observation above is the
   // baseline for the critic boundary: the kernel itself writes nothing
   // inside the review repository (enforced above).
-  const { runtime, probe, schemaContent, criticPrompt } = liveReview;
+  const { runtime, probe, schemaContent, criticPrompt, configuration } = liveReview;
   const scratchDir = mkdtempSync(path.join(tmpdir(), "torture-review-"));
   let attempt: ReturnType<typeof executeReviewer>;
   try {
@@ -753,14 +768,15 @@ function criticCycleSteps(ready: ReadyCycle, progress: CycleProgress, afterInspe
     writeFileSync(packetCopyPath, canonicalize(packet));
     writeFileSync(schemaPath, schemaContent);
     const promptText = `${criticPrompt.trim()}\n\nThe review packet is packet.json in your working directory. Its packetSha256 is ${packet.packetSha256}.`;
-    const request = {
+    const request: CriticRequest = {
       scratchDir,
       packetPath: packetCopyPath,
       schemaPath,
       schemaContent,
       outputPath,
       promptText,
-      timeoutMs: liveReview.reviewerTimeoutMs
+      timeoutMs: liveReview.reviewerTimeoutMs,
+      ...(configuration === undefined ? {} : { configuration })
     };
     attempt = executeReviewer(runtime, request, packet.packetSha256, progress);
   } finally {
@@ -821,7 +837,8 @@ function criticCycleSteps(ready: ReadyCycle, progress: CycleProgress, afterInspe
     reviewerBoundary: {
       runtime: provenance,
       isolation: attempt.isolation,
-      usage: attempt.usage
+      usage: attempt.usage,
+      configuration: recordConfiguration(configuration ?? {}, attempt.reported)
     },
     judgment: attempt.judgment,
     validation,
@@ -881,13 +898,14 @@ interface LiveReview {
   schemaContent: string;
   criticPrompt: string;
   reviewerTimeoutMs: number;
+  configuration: CriticConfiguration | undefined;
 }
 
 type LiveReviewAdmission =
   | { ok: true; review: LiveReview }
-  | { ok: false; problem: "no-admitted-reviewer" | "schema-unavailable" | "prompt-unavailable"; violations: Violation[] };
+  | { ok: false; problem: "no-admitted-reviewer" | "reviewer-configuration-unsupported" | "schema-unavailable" | "prompt-unavailable"; violations: Violation[] };
 
-function admitLiveReview(options: CycleOptions, reviewerName: string, reviewerTimeoutMs: number): LiveReviewAdmission {
+function admitLiveReview(options: CycleOptions, reviewerName: string, reviewerTimeoutMs: number, configuration: CriticConfiguration | undefined): LiveReviewAdmission {
   const resolve = options.resolveRuntime ?? ((name: string) => resolveReviewer({ name }));
   const resolution = resolve(reviewerName);
   if (!resolution.ok) {
@@ -914,6 +932,15 @@ function admitLiveReview(options: CycleOptions, reviewerName: string, reviewerTi
         detail: probe === null ? `no probe recorded for selected runtime ${resolution.runtime.name}` : summarizeProbes(resolution)
       }]
     };
+  }
+
+  // A selection the runtime would not honour stops here, before any declared
+  // check and any critic call. Nothing is substituted for it.
+  if (configuration !== undefined) {
+    const support = configurationSupport(resolution.runtime, configuration);
+    if (!support.supported) {
+      return { ok: false, problem: "reviewer-configuration-unsupported", violations: [{ rule: "runtime.configuration", detail: support.detail }] };
+    }
   }
 
   let schemaContent: string;
@@ -944,5 +971,5 @@ function admitLiveReview(options: CycleOptions, reviewerName: string, reviewerTi
   } catch (error) {
     return { ok: false, problem: "prompt-unavailable", violations: [{ rule: "run.prompt.unavailable", detail: String((error as Error).message) }] };
   }
-  return { ok: true, review: { runtime: resolution.runtime, probe, schemaContent, criticPrompt, reviewerTimeoutMs } };
+  return { ok: true, review: { runtime: resolution.runtime, probe, schemaContent, criticPrompt, reviewerTimeoutMs, configuration } };
 }

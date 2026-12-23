@@ -1,0 +1,202 @@
+{
+  "packageType": "torture-receipt",
+  "version": "1.6",
+  "kernelVersion": "0.3.0-rc.2",
+  "receiptId": "1b0a0bb010921e5648db88a3554582e8",
+  "createdAt": "2026-12-23T20:53:33.547Z",
+  "subject": {
+    "repo": "/tmp/torture-critic-configuration-s7GznO/source",
+    "base": "c0e7433dc6de40595b16233fe544c3c35a516d24",
+    "candidate": "5a8720c6253d7f061804f5826ff6bb5dfe4a6d9e",
+    "mission": "Update a.txt to the candidate content.",
+    "acceptanceCriteria": [
+      "a.txt contains candidate",
+      "the change is documented"
+    ],
+    "candidateTree": "43e4614827864b764c68534fd3ee460a67416fa1",
+    "intentSource": "harness",
+    "callerRequest": null,
+    "workerClaims": [
+      "I changed a.txt to candidate"
+    ]
+  },
+  "evidenceIdentity": {
+    "packetSha256": "44b2ebf33a4c22b1890a5943ce5182f20618998eaa9d6b6e7d13aa7c806d163e",
+    "packetBytes": 1464
+  },
+  "reviewerBoundary": {
+    "runtime": {
+      "runtime": "claude",
+      "version": "9.9.9 (fake)",
+      "admitted": true,
+      "invocationFlags": [
+        "--print",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "plan",
+        "--no-session-persistence",
+        "--restricted",
+        "--tools",
+        "Read,Glob,Grep",
+        "--disable-slash-commands",
+        "--disallowedTools",
+        "WebSearch",
+        "--strict-mcp-config",
+        "--model",
+        "listed-model",
+        "--effort",
+        "high",
+        "--json-schema",
+        "{\"title\":\"torture Critic Judgment\",\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"packageType\",\"version\",\"packetSha256\",\"status\",\"findings\",\"evidenceChecked\",\"unsupportedOrAmbiguousClaims\",\"obligationVerdicts\",\"criticRouting\"],\"properties\":{\"packageType\":{\"type\":\"string\",\"const\":\"torture-judgment\"},\"version\":{\"type\":\"string\",\"const\":\"1.0\"},\"packetSha256\":{\"type\":\"string\",\"pattern\":\"^[0-9a-f]{64}$\"},\"status\":{\"type\":\"string\",\"enum\":[\"APPROVED\",\"LOOP\",\"BLOCKED\",\"ESCALATE\"]},\"findings\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"severity\",\"faultDomain\",\"confidence\",\"issue\",\"evidence\",\"requiredAction\",\"requiredEvidence\",\"suggestedResolution\"],\"properties\":{\"severity\":{\"type\":\"string\",\"enum\":[\"critical\",\"major\",\"minor\"]},\"faultDomain\":{\"type\":\"string\",\"enum\":[\"IMPLEMENTATION_DEFECT\",\"EVIDENCE_GAP\",\"SPEC_AMBIGUITY\",\"SCHEMA_OR_HARNESS_DEFECT\",\"CRITIC_ERROR\",\"ENVIRONMENT_FAILURE\",\"UNCLASSIFIED\"]},\"confidence\":{\"type\":\"string\",\"enum\":[\"LOW\",\"MEDIUM\",\"HIGH\",\"UNKNOWN\"]},\"issue\":{\"type\":\"string\",\"minLength\":1},\"evidence\":{\"type\":\"string\",\"minLength\":1},\"requiredAction\":{\"type\":\"string\",\"minLength\":1},\"requiredEvidence\":{\"type\":\"string\",\"minLength\":1},\"suggestedResolution\":{\"type\":\"string\",\"minLength\":1}}}},\"evidenceChecked\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"label\",\"result\",\"notes\"],\"properties\":{\"label\":{\"type\":\"string\",\"minLength\":1},\"result\":{\"type\":\"string\",\"enum\":[\"PASS\",\"FAIL\",\"NOT_RUN\"]},\"notes\":{\"type\":\"string\"}}}},\"unsupportedOrAmbiguousClaims\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"claim\",\"status\",\"requiredResolution\"],\"properties\":{\"claim\":{\"type\":\"string\",\"minLength\":1},\"status\":{\"type\":\"string\",\"enum\":[\"AMBIGUOUS\",\"UNSUPPORTED\"]},\"requiredResolution\":{\"type\":\"string\",\"minLength\":1}}}},\"obligationVerdicts\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"obligation\",\"index\",\"result\",\"evidence\"],\"properties\":{\"obligation\":{\"type\":\"string\",\"enum\":[\"criterion\",\"claim\"]},\"index\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":9007199254740991},\"result\":{\"type\":\"string\",\"enum\":[\"PASS\",\"FAIL\",\"UNSUPPORTED\"]},\"evidence\":{\"type\":\"string\",\"minLength\":1}}}},\"criticRouting\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"returnTo\",\"reason\"],\"properties\":{\"returnTo\":{\"type\":\"string\",\"enum\":[\"Worker\",\"Planner\",\"Human\",\"Landing\"]},\"reason\":{\"type\":\"string\",\"minLength\":1}}}}}"
+      ],
+      "execution": {
+        "status": "completed",
+        "failureReason": null,
+        "exitStatus": 0,
+        "signal": null,
+        "errorCode": null
+      },
+      "stderrBounded": "",
+      "outputBounded": "{\"packageType\":\"torture-judgment\",\"version\":\"1.0\",\"packetSha256\":\"44b2ebf33a4c22b1890a5943ce5182f20618998eaa9d6b6e7d13aa7c806d163e\",\"status\":\"BLOCKED\",\"findings\":[],\"evidenceChecked\":[{\"label\":\"touch '/tmp/torture-critic-configuration-s7GznO/check-ran'\",\"result\":\"PASS\",\"notes\":\"exit 0\"}],\"unsupportedOrAmbiguousClaims\":[{\"claim\":\"the change is documented\",\"status\":\"UNSUPPORTED\",\"requiredResolution\":\"Admit the documentation.\"}],\"obligationVerdicts\":[{\"obligation\":\"criterion\",\"index\":0,\"result\":\"PASS\",\"evidence\":\"diff\"},{\"obligation\":\"criterion\",\"index\":1,\"result\":\"UNSUPPORTED\",\"evidence\":\"No documentation is in the packet.\"},{\"obligation\":\"claim\",\"index\":0,\"result\":\"PASS\",\"evidence\":\"diff\"}],\"criticRouting\":{\"returnTo\":\"Human\",\"reason\":\"fixture\"}}"
+    },
+    "isolation": {
+      "contractVersion": "reviewer-isolation-evidence-v2",
+      "trustLevel": "permission-policy-contract",
+      "strongIsolationEquivalent": false,
+      "backend": "direct-cli",
+      "basis": "configured-flags-measured-once-by-canary-probe",
+      "contextBoundary": {
+        "mode": "restricted-file-tools-scratch-directory",
+        "flag": "--restricted",
+        "expectation": "file tools are confined to the scratch directory holding the packet and output contract; code-running tools and WebFetch are removed; user, project and local settings files are ignored"
+      },
+      "toolset": {
+        "mode": "native-flag",
+        "flag": "--tools Read,Glob,Grep --disable-slash-commands",
+        "expectation": "the only built-in tools are read-only file tools and the CLI's structured-output tool; messaging, scheduling, notification, agent, edit and skill tools are not offered"
+      },
+      "mcp": {
+        "mode": "native-flag",
+        "flag": "--strict-mcp-config",
+        "expectation": "no MCP servers are loaded"
+      },
+      "freshContext": {
+        "mode": "native-flag",
+        "flag": "--no-session-persistence"
+      },
+      "readOnly": {
+        "mode": "permission-mode",
+        "flag": "--permission-mode plan",
+        "expectation": "plan mode permits analysis tools but not edits"
+      },
+      "credentialIsolation": {
+        "mode": "no-code-execution",
+        "expectation": "the critic process inherits the kernel's environment, but no tool that could read it is available"
+      },
+      "networkPolicy": {
+        "mode": "not-controlled-by-harness",
+        "expectation": "WebFetch is removed by --restricted; --disallowedTools is configured to remove WebSearch, and that removal has not been measured; other network access is not constrained by the harness"
+      },
+      "gaps": [
+        "boundary properties are configured by CLI flags and were measured once by a canary probe; they are not re-measured on each run",
+        "the canary measurements used Claude Code 2.1.284; they were not repeated on the CLI version this receipt records",
+        "the removal of WebSearch by --disallowedTools is configured but has not been measured",
+        "claude plan mode and --restricted are permission policies, not an OS-level sandbox",
+        "context the Claude CLI injects from its own environment (for example user identity and harness reminders) was observed reaching the critic and is not removed by these flags",
+        "network policy is not controlled by the harness for the direct adapter"
+      ]
+    },
+    "usage": {
+      "source": "claude-result-json",
+      "status": "captured",
+      "inputTokens": 5,
+      "outputTokens": 2,
+      "totalCostUsd": null
+    },
+    "configuration": {
+      "requested": {
+        "model": {
+          "state": "requested",
+          "value": "listed-model"
+        },
+        "effort": {
+          "state": "requested",
+          "value": "high"
+        }
+      },
+      "reported": {
+        "model": {
+          "state": "observed",
+          "values": [
+            "other-model"
+          ],
+          "source": "claude result modelUsage"
+        },
+        "effort": {
+          "state": "unknown",
+          "reason": "claude does not report the effort it used"
+        }
+      }
+    }
+  },
+  "judgment": {
+    "packageType": "torture-judgment",
+    "version": "1.0",
+    "packetSha256": "44b2ebf33a4c22b1890a5943ce5182f20618998eaa9d6b6e7d13aa7c806d163e",
+    "status": "BLOCKED",
+    "findings": [],
+    "evidenceChecked": [
+      {
+        "label": "touch '/tmp/torture-critic-configuration-s7GznO/check-ran'",
+        "result": "PASS",
+        "notes": "exit 0"
+      }
+    ],
+    "unsupportedOrAmbiguousClaims": [
+      {
+        "claim": "the change is documented",
+        "status": "UNSUPPORTED",
+        "requiredResolution": "Admit the documentation."
+      }
+    ],
+    "obligationVerdicts": [
+      {
+        "obligation": "criterion",
+        "index": 0,
+        "result": "PASS",
+        "evidence": "diff"
+      },
+      {
+        "obligation": "criterion",
+        "index": 1,
+        "result": "UNSUPPORTED",
+        "evidence": "No documentation is in the packet."
+      },
+      {
+        "obligation": "claim",
+        "index": 0,
+        "result": "PASS",
+        "evidence": "diff"
+      }
+    ],
+    "criticRouting": {
+      "returnTo": "Human",
+      "reason": "fixture"
+    }
+  },
+  "validation": {
+    "valid": true,
+    "violations": []
+  },
+  "route": "BLOCKED",
+  "routeReason": "valid-judgment",
+  "mutationCheck": {
+    "checked": true,
+    "changed": false
+  },
+  "policyIdentity": {
+    "effectiveCriticPromptSha256": "c29290bd235cd859d9cbf680b92d794c286709de5867e56310e15b4667c93390",
+    "effectiveJudgmentSchemaSha256": "ea09265300c9b25921fe4d7aa37f5764847343698da263e40f1b9923b5ca34fd"
+  }
+}

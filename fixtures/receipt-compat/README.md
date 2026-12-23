@@ -6,11 +6,14 @@ regenerated or edited. `check.ts` requires every one of them to verify with
 the current code, so a change that would make an existing receipt fail
 `torture verify` fails CI instead of surfacing later in someone's archive.
 
-Each receipt came from `runCycle` with a stub critic that returns a fixed
+Each receipt came from the kernel with a stub critic that returns a fixed
 judgment, so every case records a known route and a known list of violations.
 
 | Cases | Receipt / packet | Written by |
 |---|---|---|
+| `v1.6/change-model-differs` | 1.6 / 1.1 | kernel 0.3.0-rc.2 (PR #43), the `claude` adapter with a fake CLI that reports another model than the one requested; no critic finding, one unsupported claim |
+| `v1.6/change-omitted-codex` | 1.6 / 1.1 | the same kernel, the `codex` adapter with a fake CLI, nothing requested and nothing reported |
+| `v1.6/snapshot-model-requested` | 1.6 / 1.2 | the same kernel, an inspected snapshot review through the `claude` adapter with a fake CLI |
 | `v1.5/snapshot-missing-location` | 1.5 / 1.2 | local snapshot kernel based on 641c1dd (reports 0.2.0), inspected stub cycle with an uncited claim PASS |
 | `v1.3/released-0.1.3-*` | 1.3 / 1.0 | the released kernel 0.1.3 (commit 3044215) |
 | `v1.3/approved`, `v1.3/invalid-judgment` | 1.3 / 1.0 | a pre-release repair kernel that still reported 0.1.3 (commit 52d7aa5 in the history of PR #1) |

@@ -1,7 +1,20 @@
+import { validateConfigurationRecord } from "./critic-configuration.ts";
 import { isHex64, isPlainObject, violation } from "./helpers.ts";
 import type { Violation } from "./types.ts";
 
-export type SupportedReceiptVersion = "1.0" | "1.1" | "1.2" | "1.3" | "1.4" | "1.5";
+export const RECEIPT_VERSIONS = ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6"] as const;
+export type SupportedReceiptVersion = (typeof RECEIPT_VERSIONS)[number];
+
+export function receiptAtLeast(version: SupportedReceiptVersion, minimum: SupportedReceiptVersion): boolean {
+  return RECEIPT_VERSIONS.indexOf(version) >= RECEIPT_VERSIONS.indexOf(minimum);
+}
+
+// Receipt 1.5 is always a snapshot review and earlier versions never are.
+// From 1.6 one version covers both kinds, and the subject says which.
+export function isSnapshotReceipt(version: SupportedReceiptVersion, subject: Record<string, unknown>): boolean {
+  return version === "1.5" || (version === "1.6" && "snapshot" in subject);
+}
+
 const INTENT_SOURCE_VALUES = ["verbatim-request", "harness", "worker-reformulation"] as const;
 
 export interface ReceiptShapeResult {
@@ -42,15 +55,16 @@ function validateSubject(value: unknown, version: SupportedReceiptVersion, viola
     violations.push(violation("verify.subject.shape", "subject must be a JSON object"));
     return;
   }
+  const snapshot = isSnapshotReceipt(version, value);
   for (const key of ["repo", "base", "candidate", "mission"] as const) {
-    if (key === "base" && version === "1.5") continue;
+    if (key === "base" && snapshot) continue;
     requireNonEmptyString(value, key, `verify.subject.${key}`, violations);
   }
   requireStringArray(value.acceptanceCriteria, "verify.subject.acceptanceCriteria", violations, false);
-  if (version === "1.5" ? !isPlainObject(value.snapshot) || "base" in value : "snapshot" in value) {
+  if (snapshot ? !isPlainObject(value.snapshot) || "base" in value : "snapshot" in value) {
     violations.push(violation("verify.subject.snapshot", "Subject mode and receipt version disagree"));
   }
-  if (version === "1.4" || version === "1.5") {
+  if (receiptAtLeast(version, "1.4")) {
     if (typeof value.candidateTree !== "string" || !/^[0-9a-f]{40,64}$/.test(value.candidateTree)) {
       violations.push(violation("verify.subject.candidateTree", "must be a 40+ character lowercase hex git object id"));
     }
@@ -60,7 +74,7 @@ function validateSubject(value: unknown, version: SupportedReceiptVersion, viola
     if (value.callerRequest !== null && (typeof value.callerRequest !== "string" || value.callerRequest.length === 0)) {
       violations.push(violation("verify.subject.callerRequest", "must be a non-empty string or null"));
     }
-    requireStringArray(value.workerClaims, "verify.subject.workerClaims", violations, version === "1.5");
+    requireStringArray(value.workerClaims, "verify.subject.workerClaims", violations, snapshot);
   }
 }
 
@@ -142,7 +156,7 @@ function validateRuntime(value: unknown, version: SupportedReceiptVersion, viola
     violations.push(violation("verify.reviewerBoundary.runtime.admitted", "must be a boolean"));
   }
   requireStringArray(value.invocationFlags, "verify.reviewerBoundary.runtime.invocationFlags", violations);
-  if (version === "1.2" || version === "1.3" || version === "1.4" || version === "1.5") {
+  if (receiptAtLeast(version, "1.2")) {
     validateExecution(value.execution, violations);
   } else if (value.exitStatus !== null && !Number.isSafeInteger(value.exitStatus)) {
     violations.push(violation("verify.reviewerBoundary.runtime.exitStatus", "must be an integer or null"));
@@ -189,6 +203,15 @@ function validateReviewerBoundary(value: unknown, version: SupportedReceiptVersi
   validateRuntime(value.runtime, version, violations);
   validateIsolation(value.isolation, violations);
   validateUsage(value.usage, violations);
+  if (receiptAtLeast(version, "1.6")) {
+    if (value.runtime === null) {
+      if (value.configuration !== null) {
+        violations.push(violation("verify.reviewerBoundary.configuration", "must be null when no reviewer runtime is recorded"));
+      }
+    } else {
+      validateConfigurationRecord(value.configuration, violations);
+    }
+  }
   if (value.skipReason !== undefined && (typeof value.skipReason !== "string" || value.skipReason.length === 0)) {
     violations.push(violation("verify.reviewerBoundary.skipReason", "must be a non-empty string when present"));
   }
@@ -263,11 +286,11 @@ export function validateReceiptShape(value: unknown): ReceiptShapeResult {
   if (value.packageType !== "torture-receipt") {
     violations.push(violation("verify.receipt.packageType", `expected "torture-receipt", got ${JSON.stringify(value.packageType)}`));
   }
-  if (value.version !== "1.0" && value.version !== "1.1" && value.version !== "1.2" && value.version !== "1.3" && value.version !== "1.4" && value.version !== "1.5") {
-    violations.push(violation("verify.receipt.version", `expected receipt 1.0 through 1.5, got ${JSON.stringify(value.version)}`));
+  const version = RECEIPT_VERSIONS.find((supported) => supported === value.version);
+  if (version === undefined) {
+    violations.push(violation("verify.receipt.version", `expected receipt ${RECEIPT_VERSIONS[0]} through ${RECEIPT_VERSIONS.at(-1)}, got ${JSON.stringify(value.version)}`));
     return { receipt: value, version: null, violations };
   }
-  const version = value.version;
   if (version !== "1.0") {
     requireNonEmptyString(value, "kernelVersion", "verify.receipt.kernelVersion", violations);
   }
@@ -285,7 +308,7 @@ export function validateReceiptShape(value: unknown): ReceiptShapeResult {
   validateReviewerBoundary(value.reviewerBoundary, version, violations);
   validateRecordedValidation(value.validation, violations);
   validateMutationCheck(value.mutationCheck, violations);
-  if (version === "1.4" || version === "1.5") {
+  if (receiptAtLeast(version, "1.4")) {
     validatePolicyIdentity(value, violations);
   }
   return { receipt: value, version, violations };

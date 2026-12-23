@@ -1,6 +1,6 @@
 # Architecture
 
-This page describes TORTURE 0.3.0-rc.1.
+This page describes TORTURE 0.3.0-rc.2.
 
 TORTURE implements one bounded review cycle for one Git change, one mission, and one evidence set.
 
@@ -101,7 +101,7 @@ Each check from the intent is executed against its own fresh extraction and priv
 
 Reviewer adapters currently support installed Codex and Claude CLIs. The caller names the runtime for each live review (`--reviewer`); TORTURE does not pick one.
 
-TORTURE does not select or attest a model or effort level. The selected CLI's defaults and any configuration it still reads determine them (see [reviewer setup](reviewer-setup.md#model-and-effort)). TORTURE records runtime provenance in the receipt. An explicitly logged-out runtime is not admitted; an unrecognized auth state may still be admitted and fail at invocation.
+TORTURE does not select or attest a model or effort level. It forwards a caller's explicit selection unchanged; without one, the selected CLI's defaults and any configuration it still reads determine them (see [reviewer setup](reviewer-setup.md#model-and-effort)). The receipt records runtime provenance, with the requested settings apart from those the runtime reported. An explicitly logged-out runtime is not admitted; an unrecognized auth state may still be admitted and fail at invocation.
 
 Reviewer invocations are fresh and configured as non-editing. The exact trust boundary is documented in [trust-model.md](trust-model.md).
 

@@ -1,6 +1,6 @@
 # Walkthrough — the single review cycle, stage by stage
 
-This page describes TORTURE 0.3.0-rc.1.
+This page describes TORTURE 0.3.0-rc.2.
 
 TORTURE is a trust kernel that answers one bounded question: **did a
 separate, fresh, non-editing critic find any material problem with this
@@ -137,7 +137,7 @@ worker's explicit `workerClaims`, **at least one declared check**, optional supp
 `knownRisks`/`omittedEvidence` disclosure lists.
 
 This page follows a change review. A pinned snapshot uses intent `"3"`,
-packet 1.2 and receipt 1.5; see the
+packet 1.2 and receipt 1.6; see the
 [review guide](high-level-review.md#pinned-snapshot-explicit-alternative-to-a-change).
 
 **Computed:** pure shape validation. For a change review `intentVersion` must be `"2"` (version `"1"` merged caller intent and
@@ -398,13 +398,15 @@ caught earlier still, as the operational failure `invalid-reviewer-timeout`.
 absent or explicitly reports it is logged out is refused before a live call;
 an unknown auth state is not treated as proof of authentication and may still
 fail when invoked. The refusal is recorded with the same seriousness as a
-review verdict. The adapters never pass a model identifier or reasoning-effort
-flag, and they skip the reviewer CLI's user configuration files — the
-reviewer runs with the CLI's own default model, not one the user configured
+review verdict. The adapters pass a model or reasoning
+effort only when the caller selected one, and a selection the runtime is
+known not to honour is refused here as `reviewer-configuration-unsupported`.
+They skip the reviewer CLI's user configuration files, so without a selection
+the reviewer runs with the CLI's own defaults
 (see [reviewer setup](reviewer-setup.md#model-and-effort)), and TORTURE
 requests read-only/non-editing, ephemeral/fresh, and structured-output behavior
-through the selected CLI's supported controls. The gate enforces this at source
-level: the kernel reviews *an agent's* judgment, not a specific model's.
+through the selected CLI's supported controls. The gate enforces at source
+level that TORTURE names no model: the kernel reviews *an agent's* judgment, not a specific model's.
 
 ## Stage 7 — Contract guards before invocation
 
@@ -638,7 +640,8 @@ persistence through the artifact store.
 **In:** the validation result, the judgment, the mutation check, and the
 recorded provenance. Schema 1.3 provenance includes runtime name and version,
 invocation flags, the closed execution result, bounded stderr and output, and
-usage.
+usage. Schema 1.6 adds the requested model and effort and, apart from them,
+what the runtime reported; neither affects the route.
 
 **Computed:** one pure function derives the schema 1.3 route. The primary
 post-review precedence is: observed workspace change, unavailable workspace

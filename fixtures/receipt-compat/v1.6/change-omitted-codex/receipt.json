@@ -1,0 +1,184 @@
+{
+  "packageType": "torture-receipt",
+  "version": "1.6",
+  "kernelVersion": "0.3.0-rc.2",
+  "receiptId": "ee46217bd24b1a5b71a106e53acf2895",
+  "createdAt": "2026-12-23T20:53:33.867Z",
+  "subject": {
+    "repo": "/tmp/torture-critic-configuration-s7GznO/source",
+    "base": "c0e7433dc6de40595b16233fe544c3c35a516d24",
+    "candidate": "5a8720c6253d7f061804f5826ff6bb5dfe4a6d9e",
+    "mission": "Update a.txt to the candidate content.",
+    "acceptanceCriteria": [
+      "a.txt contains candidate",
+      "the change is documented"
+    ],
+    "candidateTree": "43e4614827864b764c68534fd3ee460a67416fa1",
+    "intentSource": "harness",
+    "callerRequest": null,
+    "workerClaims": [
+      "I changed a.txt to candidate"
+    ]
+  },
+  "evidenceIdentity": {
+    "packetSha256": "7e066465a71ac5f5e67909bdfcd5429035b1d51b0e5f52d031268381fe0b62af",
+    "packetBytes": 1464
+  },
+  "reviewerBoundary": {
+    "runtime": {
+      "runtime": "codex",
+      "version": "9.9.9 (fake)",
+      "admitted": true,
+      "invocationFlags": [
+        "exec",
+        "--skip-git-repo-check",
+        "--ephemeral",
+        "--ignore-user-config",
+        "--json",
+        "--sandbox",
+        "read-only",
+        "--cd",
+        "/tmp/torture-review-WIBnYb",
+        "--output-schema",
+        "/tmp/torture-review-WIBnYb/judgment.schema.json",
+        "--output-last-message",
+        "/tmp/torture-review-WIBnYb/judgment.json"
+      ],
+      "execution": {
+        "status": "completed",
+        "failureReason": null,
+        "exitStatus": 0,
+        "signal": null,
+        "errorCode": null
+      },
+      "stderrBounded": "",
+      "outputBounded": "{\"packageType\":\"torture-judgment\",\"version\":\"1.0\",\"packetSha256\":\"7e066465a71ac5f5e67909bdfcd5429035b1d51b0e5f52d031268381fe0b62af\",\"status\":\"APPROVED\",\"findings\":[],\"evidenceChecked\":[{\"label\":\"touch '/tmp/torture-critic-configuration-s7GznO/check-ran'\",\"result\":\"PASS\",\"notes\":\"exit 0\"}],\"unsupportedOrAmbiguousClaims\":[],\"obligationVerdicts\":[{\"obligation\":\"criterion\",\"index\":0,\"result\":\"PASS\",\"evidence\":\"diff\"},{\"obligation\":\"criterion\",\"index\":1,\"result\":\"PASS\",\"evidence\":\"diff\"},{\"obligation\":\"claim\",\"index\":0,\"result\":\"PASS\",\"evidence\":\"diff\"}],\"criticRouting\":{\"returnTo\":\"Landing\",\"reason\":\"fixture\"}}"
+    },
+    "isolation": {
+      "contractVersion": "reviewer-isolation-evidence-v1",
+      "trustLevel": "adapter-flag-contract",
+      "strongIsolationEquivalent": false,
+      "backend": "direct-cli",
+      "basis": "configured-flags-unmeasured",
+      "contextBoundary": {
+        "mode": "scratch-working-directory-unconfined-reads",
+        "expectation": "the critic starts in a scratch directory holding only the packet and output contract, but the read-only sandbox limits writes, not reads; files outside the scratch directory, including the review repository named in the packet, are not shown to be unreachable"
+      },
+      "freshContext": {
+        "mode": "native-flag",
+        "flag": "--ephemeral"
+      },
+      "readOnly": {
+        "mode": "native-flag",
+        "flag": "--sandbox read-only"
+      },
+      "ignoreUserConfig": {
+        "mode": "native-flag",
+        "flag": "--ignore-user-config"
+      },
+      "credentialIsolation": {
+        "mode": "not-probed",
+        "expectation": "ambient credential access is not measured by the direct adapter"
+      },
+      "networkPolicy": {
+        "mode": "not-controlled-by-harness",
+        "expectation": "network access is not constrained by the harness for the direct adapter"
+      },
+      "gaps": [
+        "direct codex adapter evidence is a CLI flag contract, not an OS-level sandbox probe",
+        "the packet-only information boundary is not enforced or measured for codex: its read-only sandbox does not confine reads to the scratch directory",
+        "ambient credential isolation is not probed by the direct adapter",
+        "network policy is not controlled by the harness for the direct adapter"
+      ]
+    },
+    "usage": {
+      "source": "codex-jsonl",
+      "eventType": "turn.completed",
+      "aggregation": "last-matching-event",
+      "jsonLineCount": 2,
+      "parsedEventCount": 2,
+      "invalidJsonLineCount": 0,
+      "usageEventCount": 1,
+      "status": "captured",
+      "inputTokens": 5,
+      "cachedInputTokens": null,
+      "cacheWriteInputTokens": null,
+      "outputTokens": 2,
+      "reasoningOutputTokens": null,
+      "totalTokens": 7
+    },
+    "configuration": {
+      "requested": {
+        "model": {
+          "state": "omitted"
+        },
+        "effort": {
+          "state": "omitted"
+        }
+      },
+      "reported": {
+        "model": {
+          "state": "unknown",
+          "reason": "codex exec events do not report the model used"
+        },
+        "effort": {
+          "state": "unknown",
+          "reason": "codex exec events do not report the effort used"
+        }
+      }
+    }
+  },
+  "judgment": {
+    "packageType": "torture-judgment",
+    "version": "1.0",
+    "packetSha256": "7e066465a71ac5f5e67909bdfcd5429035b1d51b0e5f52d031268381fe0b62af",
+    "status": "APPROVED",
+    "findings": [],
+    "evidenceChecked": [
+      {
+        "label": "touch '/tmp/torture-critic-configuration-s7GznO/check-ran'",
+        "result": "PASS",
+        "notes": "exit 0"
+      }
+    ],
+    "unsupportedOrAmbiguousClaims": [],
+    "obligationVerdicts": [
+      {
+        "obligation": "criterion",
+        "index": 0,
+        "result": "PASS",
+        "evidence": "diff"
+      },
+      {
+        "obligation": "criterion",
+        "index": 1,
+        "result": "PASS",
+        "evidence": "diff"
+      },
+      {
+        "obligation": "claim",
+        "index": 0,
+        "result": "PASS",
+        "evidence": "diff"
+      }
+    ],
+    "criticRouting": {
+      "returnTo": "Landing",
+      "reason": "fixture"
+    }
+  },
+  "validation": {
+    "valid": true,
+    "violations": []
+  },
+  "route": "APPROVED",
+  "routeReason": "valid-judgment",
+  "mutationCheck": {
+    "checked": true,
+    "changed": false
+  },
+  "policyIdentity": {
+    "effectiveCriticPromptSha256": "daee02e2aeba464769f6eb2d77f6e4a16bf8c7542c2f7405ae5b2b619f2499c2",
+    "effectiveJudgmentSchemaSha256": "bd79d9ab38c0de8dd96d41b5dd9711e77f1d30257dde5b39ccc198be1d4d970c"
+  }
+}

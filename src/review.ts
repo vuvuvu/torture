@@ -4,12 +4,15 @@ import path from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { resolveDefaultArtifactRoot, readJsonFile } from "./adapters/fs-artifact-store.ts";
 import { EVIDENCE_DIFF_OPTIONS } from "./adapters/git-command.ts";
+import { checkReviewerConfiguration } from "./adapters/reviewer/resolve.ts";
 import { buildRunCommandOutput } from "./cli-output.ts";
 import { cleanupSubject } from "./cleanup-subject.ts";
 import { canonicalize, sha256Hex } from "./core/canonical.ts";
+import { claimView } from "./core/claim-view.ts";
+import { configurationViolations, suppliedConfiguration, viewConfiguration } from "./core/critic-configuration.ts";
 import { ROUTE_EXIT_CODES } from "./core/derive-route.ts";
 import { isPlainObject } from "./core/helpers.ts";
-import type { ReviewPacket, ReviewReceipt, SnapshotSubject, Violation } from "./core/types.ts";
+import type { CriticConfiguration, ReviewPacket, ReviewReceipt, SnapshotSubject, Violation } from "./core/types.ts";
 import { validateIntent } from "./core/validate-intent.ts";
 import { runDoctor } from "./doctor.ts";
 import { assembleHandoff, authorityBoundary, type HandoffScope } from "./handoff.ts";
@@ -213,7 +216,7 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
   const persistenceErrors: { record: string; detail: string }[] = [];
   const result: Record<string, unknown> = {
     command: "review", status: "needs-input", exitCode: 23,
-    route: null, routeReason: null, findings: null,
+    route: null, routeReason: null, findings: null, unsupportedClaims: null, unmetObligations: null, reviewerConfiguration: null,
     lifecycle: { state: "incomplete", reasons: ["not-started"] },
     verification: { state: "none" }, invocation: { state: "not-invoked" },
     checks: [], scope: null, cleanup: { state: "not-prepared" }, needsInput: [], ignoredFiles: IGNORED_FILES,
@@ -292,6 +295,12 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
     if (!Number.isSafeInteger(inspectTimeoutMs) || inspectTimeoutMs <= 0 || inspectTimeoutMs > INSPECTION_TIMEOUT_MAX_MS) {
       throw new ReviewStop(64, "usage", `inspectPacketTimeoutMs must be a positive integer of at most ${INSPECTION_TIMEOUT_MAX_MS}`);
     }
+    const requested: CriticConfiguration = { model: request.reviewerModel, effort: request.reviewerEffort };
+    const configurationProblems = configurationViolations(requested);
+    if (configurationProblems.length > 0) {
+      throw new ReviewStop(64, "usage", configurationProblems.map((entry) => `${entry.rule.replace("runtime.configuration.", "reviewer ")} ${entry.detail}`).join("; "));
+    }
+    const reviewerConfiguration = suppliedConfiguration(requested);
     if (needsInput.length > 0) {
       result.needsInput = needsInput;
       throw new ReviewStop(23, "missing-or-invalid-input", "Supply valid caller semantics and command choices before preparing a subject.");
@@ -308,6 +317,14 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
     const doctor = (deps.doctor ?? runDoctor)({ reviewer: request.reviewer, expectVersion: request.expectVersion });
     stages.doctor = doctor;
     if (doctor.exitCode !== 0 || doctor.result.ready !== true) throw new ReviewStop(doctor.exitCode === 1 ? 1 : 24, "readiness-failed", readinessFailureDetail(doctor.result));
+    // Asked here so an unsupported model or effort stops the scope call, not
+    // the accepted one. The kernel asks again before the critic.
+    if (reviewerConfiguration !== undefined) {
+      const support = (deps.checkConfiguration ?? checkReviewerConfiguration)(request.reviewer!, reviewerConfiguration);
+      if (!support.supported) {
+        throw new ReviewStop(24, "reviewer-configuration-unsupported", support.detail, "Select a model and effort the reviewer supports, or omit them for its defaults, then invoke review again. Nothing was substituted and no critic was invoked.");
+      }
+    }
     await safePoint();
 
     stage = "artifacts";
@@ -364,10 +381,12 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
     // with the gate cannot be presented without it (a silent downgrade to an
     // uninspected critic call) or the reverse. Without the gate the hashed
     // value is exactly `identities`, so existing tokens are unchanged; the
-    // scope's fields and schema are unchanged either way.
-    const tokenBasis = inspectCallback === undefined ? identities : { ...identities, inspectPacket: true };
+    // scope's fields and schema are unchanged either way. A supplied critic
+    // model or effort is bound, and shown in the scope, the same way.
+    const configured = reviewerConfiguration === undefined ? {} : { reviewerConfiguration };
+    const tokenBasis = { ...identities, ...configured, ...(inspectCallback === undefined ? {} : { inspectPacket: true }) };
     const scope: ReviewScope = {
-      ...identities, candidate: String(preparation.candidate),
+      ...identities, ...configured, candidate: String(preparation.candidate),
       token: sha256Hex(canonicalize(tokenBasis)), ignoredFiles: IGNORED_FILES
     };
     result.scope = scope;
@@ -384,7 +403,7 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
       // does not match is not a decision about this scope: the gate was not
       // reached for it.
       disposition = request.acceptScope === undefined && deps.acceptScope !== undefined ? "rejected" : "not-reached";
-      result.needsInput = [{ field: "acceptScope", detail: request.acceptScope === undefined ? "Inspect the actual scope and omissions, then resubmit with this scope token and unchanged input." : "Scope token does not match this scope and input: the prepared scope, the review input or the packet inspection setting changed since the token was issued. A token issued with packet inspection (--inspect-packet) is valid only with it, and one issued without it only without it. Inspect the new scope and omissions before accepting its token." }];
+      result.needsInput = [{ field: "acceptScope", detail: request.acceptScope === undefined ? "Inspect the actual scope and omissions, then resubmit with this scope token and unchanged input." : "Scope token does not match this scope and input: the prepared scope, the review input, the critic model or effort, or the packet inspection setting changed since the token was issued. A token issued with packet inspection (--inspect-packet) is valid only with it, and one issued without it only without it. Inspect the new scope and omissions before accepting its token." }];
       throw new ReviewStop(23, request.acceptScope === undefined ? "scope-acceptance-required" : "scope-token-mismatch", "No checks or critic were invoked.");
     }
     disposition = "accepted";
@@ -404,7 +423,7 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
     stage = "run";
     // A throw can leave invocation indeterminate. Never turn that into retry authority.
     result.invocation = { state: "indeterminate" };
-    const cycleOptions: CycleOptions = { intent, reviewerName: request.reviewer, outDir: directory, maxPacketBytes: request.maxPacketBytes, reviewerTimeoutMs: request.reviewerTimeoutMs };
+    const cycleOptions: CycleOptions = { intent, reviewerName: request.reviewer, outDir: directory, maxPacketBytes: request.maxPacketBytes, reviewerTimeoutMs: request.reviewerTimeoutMs, ...(reviewerConfiguration === undefined ? {} : { reviewerModel: reviewerConfiguration.model, reviewerEffort: reviewerConfiguration.effort }) };
     if (inspectCallback === undefined) {
       run = (deps.cycle ?? runCycle)(cycleOptions);
     } else {
@@ -455,6 +474,7 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
           const continuity = object(handoff.result.runResult);
           const durablePacket = packet?.ok ? packet.value as ReviewPacket : undefined;
           const durableReceipt = receipt?.ok ? receipt.value as ReviewReceipt : undefined;
+          const claims = verified?.verified === true && durableReceipt !== undefined && durablePacket !== undefined ? claimView(durableReceipt, durablePacket) : undefined;
           if (handoff.exitCode === 0 && object(handoff.result.lifecycle).state === "verified" &&
               object(handoff.result.verification).state === "verified" && pr.continuity === "verified" &&
               continuity.continuity === "consistent" && verified?.verified === true && durableReceipt !== undefined && durablePacket !== undefined &&
@@ -462,10 +482,14 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
               object(handoff.result.verification).receiptId === durableReceipt.receiptId &&
               canonicalize(run.receipt) === canonicalize(durableReceipt) &&
               hr.route === durableReceipt.route && hr.routeReason === durableReceipt.routeReason &&
-              canonicalize(hr.findings) === canonicalize(durableReceipt.judgment?.findings ?? null)) {
+              canonicalize(hr.findings) === canonicalize(durableReceipt.judgment?.findings ?? null) &&
+              claims !== undefined && canonicalize({ unsupportedClaims: hr.unsupportedClaims, unmetObligations: hr.unmetObligations }) === canonicalize(claims)) {
             result.route = durableReceipt.route;
             result.routeReason = durableReceipt.routeReason;
             result.findings = durableReceipt.judgment?.findings ?? null;
+            Object.assign(result, claims);
+            const record = durableReceipt.reviewerBoundary.configuration;
+            result.reviewerConfiguration = record == null ? null : viewConfiguration(record);
             result.checks = durablePacket.checkEvidence;
             artifacts.packet = run.packetPath!;
             artifacts.receipt = run.receiptPath!;

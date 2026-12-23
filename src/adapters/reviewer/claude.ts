@@ -1,10 +1,13 @@
+import { observedSetting, unknownSetting } from "../../core/critic-configuration.ts";
 import { isPlainObject } from "../../core/helpers.ts";
-import type { CriticJudgment, IsolationEvidence, RuntimeProbe, RuntimeUsageSummary } from "../../core/types.ts";
-import type { CriticRequest, ExtractedJudgment, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "../../ports/reviewer-runtime.ts";
-import { boundedOutput, findBinary, firstLine, isJudgmentShaped, runProbeCommand, spawnDetached, tryParseJson } from "./shared.ts";
+import type { CriticConfiguration, CriticJudgment, IsolationEvidence, ReportedConfiguration, RuntimeProbe, RuntimeUsageSummary } from "../../core/types.ts";
+import type { ConfigurationSupport, CriticRequest, ExtractedJudgment, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "../../ports/reviewer-runtime.ts";
+import { boundedOutput, findBinary, firstLine, isJudgmentShaped, runProbeCommand, spawnDetached, tryParseJson, unsupportedEffort } from "./shared.ts";
 
 export interface ClaudeRuntimeOptions {
   pathEnv?: string;
+  /** Test seam for CLAUDE_CODE_EFFORT_LEVEL; defaults to the process environment. */
+  effortOverride?: string;
 }
 
 // Configured by CLI flags, not re-measured per run. The canary probe in
@@ -87,12 +90,28 @@ export function summarizeClaudeUsage(stdout: string): RuntimeUsageSummary {
   };
 }
 
+// Claude Code's result names, in modelUsage, each model the CLI recorded using.
+// That is the CLI's own record, not the model name in the provider's response.
+// The result has no effort field, and the CLI omits effort without a message
+// for a model that does not take one, so effort stays unknown.
+export function claudeReportedConfiguration(stdout: string): ReportedConfiguration {
+  const parsed = tryParseJson(stdout);
+  const modelUsage = parsed.ok && isPlainObject(parsed.value) ? parsed.value.modelUsage : undefined;
+  return {
+    model: isPlainObject(modelUsage)
+      ? observedSetting(Object.keys(modelUsage), "claude result modelUsage")
+      : unknownSetting("the claude result held no modelUsage"),
+    effort: unknownSetting("claude does not report the effort it used")
+  };
+}
+
 function optionalTokenCount(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
 export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): ReviewerRuntimePort {
   const pathEnv = options.pathEnv ?? process.env.PATH ?? "";
+  const effortOverride = options.effortOverride ?? process.env.CLAUDE_CODE_EFFORT_LEVEL ?? "";
   return {
     name: "claude",
 
@@ -144,6 +163,29 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
       };
     },
 
+    checkConfiguration(configuration: CriticConfiguration): ConfigurationSupport {
+      const { model, effort } = configuration;
+      // Claude Code only warns about an effort it does not know and then runs
+      // with its default, so the name is checked here.
+      const effortProblem = unsupportedEffort("claude", effort);
+      if (effortProblem !== null) return { supported: false, detail: effortProblem };
+      // This variable outranks --effort without any message.
+      if (effort !== undefined && effortOverride.length > 0 && effortOverride !== effort) {
+        return { supported: false, detail: `CLAUDE_CODE_EFFORT_LEVEL is set and would replace the selected effort ${effort}; unset it or select the same value` };
+      }
+      const binaryPath = findBinary(pathEnv, "claude");
+      const help = binaryPath === null ? null : runProbeCommand(binaryPath, ["--help"]);
+      const missing = [...(model === undefined ? [] : ["--model"]), ...(effort === undefined ? [] : ["--effort"])]
+        .filter((flag) => help === null || help.status !== 0 || !help.stdout.includes(`${flag} <`));
+      if (missing.length > 0) return { supported: false, detail: `the installed claude does not list ${missing.join(" or ")} in its help` };
+      // An older CLI can have --effort without every level and would replace
+      // the missing one with its default, so its own list must name the level.
+      const listed: string[] = /--effort <[^]*?(?=\n\s*-|$)/.exec(help?.stdout ?? "")?.[0].match(/[a-z]+/g) ?? [];
+      return effort === undefined || listed.includes(effort)
+        ? { supported: true }
+        : { supported: false, detail: `the installed claude does not list effort ${effort} in its help` };
+    },
+
     isolationEvidence(): IsolationEvidence {
       return CLAUDE_ISOLATION;
     },
@@ -176,6 +218,8 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
         "--disallowedTools",
         "WebSearch",
         "--strict-mcp-config",
+        ...(request.configuration?.model === undefined ? [] : ["--model", request.configuration.model]),
+        ...(request.configuration?.effort === undefined ? [] : ["--effort", request.configuration.effort]),
         "--json-schema",
         effectiveSchema,
         promptWithPacket(request)
@@ -204,7 +248,8 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
       return {
         judgment,
         outputBounded: boundedOutput(rawOutput),
-        usage: summarizeClaudeUsage(result.stdout)
+        usage: summarizeClaudeUsage(result.stdout),
+        reported: claudeReportedConfiguration(result.stdout)
       };
     }
   };

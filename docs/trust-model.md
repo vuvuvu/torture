@@ -1,6 +1,6 @@
 # Trust model
 
-This page describes TORTURE 0.3.0-rc.1.
+This page describes TORTURE 0.3.0-rc.2.
 
 TORTURE separates the work that produced a change from the review that judges the evidence for that change.
 
@@ -118,7 +118,7 @@ Reviewer runtimes are adapters around installed coding-agent CLIs.
 
 The current adapters support Codex and Claude. The caller selects which one runs a live review; TORTURE never chooses or substitutes a runtime.
 
-TORTURE does not pass a model identifier or reasoning-effort override. Both adapters request that the CLI skip user configuration files. The CLI's defaults and any other configuration it reads determine the model and effort; TORTURE does not attest either. See [reviewer setup](reviewer-setup.md#model-and-effort). An explicitly logged-out runtime is not admitted; an unrecognized authentication state may still be admitted and fail at invocation.
+TORTURE never chooses a model or reasoning effort. It forwards a caller's explicit selection unchanged and otherwise passes neither. Both adapters request that the CLI skip user configuration files, so without a selection the CLI's defaults and any other configuration it reads determine both. The receipt records what was requested and, separately, what the runtime reported, which can be unknown. The report comes from the CLI, not the provider: TORTURE does not attest which model answered. See [reviewer setup](reviewer-setup.md#model-and-effort). An explicitly logged-out runtime is not admitted; an unrecognized authentication state may still be admitted and fail at invocation.
 
 The adapters request fresh, non-editing execution and record the runtime facts used for the review.
 

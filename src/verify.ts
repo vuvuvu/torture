@@ -3,7 +3,7 @@ import { canonicalize } from "./core/canonical.ts";
 import { SNAPSHOT_PACKET_VERSION } from "./core/types.ts";
 import { deriveRoute, type RouteDerivation } from "./core/derive-route.ts";
 import { validatePacket } from "./core/packet-schema.ts";
-import { validateReceiptShape } from "./core/receipt-schema.ts";
+import { isSnapshotReceipt, receiptAtLeast, validateReceiptShape } from "./core/receipt-schema.ts";
 import { validateJudgment } from "./core/validate-judgment.ts";
 import type { JudgmentStatus, ReviewPacket, RuntimeExecution, ValidationResult, Violation } from "./core/types.ts";
 
@@ -94,11 +94,11 @@ export function verifyReceipt(input: VerifyReceiptInput): VerifyOutcome {
       );
     }
   }
-  const snapshot = receiptShape.version === "1.5";
+  const snapshot = isSnapshotReceipt(receiptShape.version, subject);
   if (snapshot !== (packet.version === SNAPSHOT_PACKET_VERSION) || (snapshot && canonicalize(subject.snapshot) !== canonicalize(packet.snapshot))) {
     violations.push(violation("verify.binding.subject.snapshot", "Snapshot mode or evidence manifest differs"));
   }
-  if (receiptShape.version === "1.4" || snapshot) {
+  if (receiptAtLeast(receiptShape.version, "1.4")) {
     for (const key of ["candidateTree", "intentSource", "callerRequest"] as const) {
       if (subject[key] !== packet[key]) {
         violations.push(violation(`verify.binding.subject.${key}`, `receipt records ${JSON.stringify(subject[key])}, packet records ${JSON.stringify(packet[key])}`));
@@ -144,7 +144,7 @@ export function verifyReceipt(input: VerifyReceiptInput): VerifyOutcome {
   // preserve the historical interpretation by treating its mutation check
   // as available. Schema 1.3 derives directly from its recorded checked and
   // changed facts.
-  const observedExit = receiptShape.version === "1.3" || receiptShape.version === "1.4" || snapshot;
+  const observedExit = receiptAtLeast(receiptShape.version, "1.3");
   const modernVersion = receiptShape.version === "1.2" || observedExit;
   const routeMutationCheck = {
     checked: observedExit ? mutationCheck.checked === true : true,

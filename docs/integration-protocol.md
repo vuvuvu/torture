@@ -1,6 +1,6 @@
 # TORTURE Integration Protocol
 
-This page describes TORTURE 0.3.0-rc.1.
+This page describes TORTURE 0.3.0-rc.2.
 
 Status: normative baseline. Integrations must meet the requirements below.
 [What integrations must account for](#what-integrations-must-account-for)
@@ -71,12 +71,16 @@ review without a selection is a usage or input failure, not a review, and no
 reviewer is probed or invoked. Discovery for convenience belongs to a caller
 or integration layer, such as the bundled skill, which then passes its choice
 explicitly. A prepare-only operation needs no selection. The selection names
-a reviewer runtime, not a model. TORTURE passes no model or reasoning setting,
-and the bundled adapters do not load the runtime's user configuration files,
-so the model and reasoning effort are whatever the runtime uses without them:
-its defaults and any configuration it still reads, including environment
-variables, since the runtime inherits the caller's environment. The receipt
-records neither that environment nor the model that answered (D2).
+a reviewer runtime. The caller may also select a model and a reasoning effort
+for it. TORTURE forwards them unchanged, never supplies or substitutes one, and
+refuses a selection the adapter knows the runtime would not honour before any
+declared check or critic call. Without a selection the model and effort are
+whatever the runtime uses: its defaults and any configuration it still reads,
+including environment variables, since the runtime inherits the caller's
+environment. The bundled adapters do not load the runtime's user configuration
+files. The receipt records the request and, separately, what the runtime
+reported. It does not record that environment or attest the model that
+answered (D2).
 
 ## Protocol artifacts
 
@@ -345,8 +349,8 @@ The contract has three layers, kept separate:
 3. **Critic diligence.** Whether the critic searched hard enough, found the
    material problems and avoided immaterial ones is a property of the
    critic. It is measured empirically against the recorded reviewer
-   configuration and provenance (runtime, runtime version, kernel version,
-   effective policy identity), and is never protocol conformance. The
+   configuration and provenance (runtime, runtime version, requested and
+   reported model and effort, kernel version, effective policy identity), and is never protocol conformance. The
    underlying model identity may be unknown: current measurements do not
    attest it (D2), and results may depend on the model even when it is not
    observable through the reviewer boundary.
@@ -485,12 +489,13 @@ a reconstruction must not be represented as original caller authority.
 
 Established: the effective prompt and schema hashes identify important review
 configuration; they do not prove which model a remote runtime actually used.
-Governance (GOV-04) currently keeps model and reasoning-effort selection out
-of the adapters. The caller selects the reviewer runtime, and the receipt
-records the runtime that was invoked (see Actors and authority).
+Decided: the caller may select the critic's model and effort, TORTURE never
+does (GOV-04), and receipt 1.6 records the request apart from the runtime's
+report (see Actors and authority). A difference between them is shown and does
+not change the route.
 
-Unresolved: **what reviewer identity, selection and attestation information
-belongs in TORTURE's trust claim?** Existing governance stands until this is
+Unresolved: **what attestation of the model that answered, if any, belongs in
+TORTURE's trust claim, and should a difference ever affect a route?** Existing governance stands until this is
 deliberately decided.
 
 ### D3 TORTURE reviewing TORTURE
