@@ -13,6 +13,7 @@ import { createInterface, type Interface } from "node:readline/promises";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { readJsonFile } from "./adapters/fs-artifact-store.ts";
+import { configurationViolations } from "./core/critic-configuration.ts";
 import { parseDoctorArgs } from "./doctor.ts";
 import type { ReviewDependencies, ReviewOutcome, ReviewRequest, ReviewScope } from "./review-types.ts";
 
@@ -69,6 +70,12 @@ options:
   --expect-version <v>    forwarded to the readiness check
   --max-packet-bytes <n>  packet byte budget
   --reviewer-timeout-ms <n>  critic call timeout
+  --reviewer-model <m>    critic model, passed to the reviewer unchanged
+  --reviewer-effort <e>   critic reasoning effort: low, medium, high, xhigh, max.
+                          Without these the reviewer's defaults apply. A
+                          selection it is known not to support is refused
+                          before checks, never replaced. The scope token
+                          binds both when given
   --json                  print one JSON document; never prompts (with
                           --inspect-packet it still waits for the answer)
   --inspect-packet        after the packet is persisted and before the
@@ -125,6 +132,8 @@ interface ReviewFlags {
   expectVersion?: string;
   maxPacketBytes?: number;
   reviewerTimeoutMs?: number;
+  reviewerModel?: string;
+  reviewerEffort?: string;
   inspectPacketTimeoutMs?: number;
   json: boolean;
   interactive: boolean;
@@ -146,6 +155,8 @@ const VALUE_FLAGS: Record<string, keyof ReviewFlags> = {
   "--expect-version": "expectVersion",
   "--max-packet-bytes": "maxPacketBytes",
   "--reviewer-timeout-ms": "reviewerTimeoutMs",
+  "--reviewer-model": "reviewerModel",
+  "--reviewer-effort": "reviewerEffort",
   "--inspect-packet-timeout-ms": "inspectPacketTimeoutMs"
 };
 const BOOLEAN_FLAGS: Record<string, "current" | "json" | "interactive" | "inspectPacket"> = {
@@ -211,6 +222,10 @@ export function parseReviewArgs(argv: string[]): ParseResult {
   }
   if (flags.inspectPacket && (flags.input === undefined || flags.input === "-")) {
     return fail("--inspect-packet reads its answer from stdin, so the semantic input must come from --input <file>.");
+  }
+  const configurationProblem = configurationViolations({ model: flags.reviewerModel, effort: flags.reviewerEffort })[0];
+  if (configurationProblem !== undefined) {
+    return fail(`${configurationProblem.rule.endsWith(".model") ? "--reviewer-model" : "--reviewer-effort"} ${configurationProblem.detail}.`);
   }
   if (flags.inspectPacketTimeoutMs !== undefined && !flags.inspectPacket) {
     return fail("--inspect-packet-timeout-ms bounds the --inspect-packet wait and needs --inspect-packet.");
@@ -492,6 +507,41 @@ function checkLines(checks: unknown): string[] {
   return lines;
 }
 
+// The critic's own unsupported claims and unmet verdicts, under headings of
+// their own so neither reads as a finding.
+function claimLines(result: Record<string, unknown>): string[] {
+  const lines: string[] = [];
+  if (Array.isArray(result.unsupportedClaims) && result.unsupportedClaims.length > 0) {
+    lines.push(`Unsupported or ambiguous claims recorded by the critic (not findings): ${result.unsupportedClaims.length}`);
+    for (const entry of result.unsupportedClaims.filter(isRecord)) {
+      lines.push(`  - [${String(entry.status)}] ${String(entry.claim)}`, `    Needs: ${String(entry.requiredResolution)}`);
+    }
+  }
+  if (Array.isArray(result.unmetObligations) && result.unmetObligations.length > 0) {
+    lines.push(`Criteria and claims without a PASS verdict (not findings): ${result.unmetObligations.length}`);
+    for (const entry of result.unmetObligations.filter(isRecord)) {
+      lines.push(`  - ${String(entry.id)} [${String(entry.result)}] ${String(entry.statement)}`, `    Reason: ${String(entry.evidence)}`);
+    }
+  }
+  return lines;
+}
+
+// Requested and reported stay side by side; a difference is named, not judged.
+function configurationLines(view: unknown): string[] {
+  if (!isRecord(view) || !isRecord(view.requested) || !isRecord(view.reported) || !isRecord(view.comparison)) return [];
+  const { requested, reported, comparison } = view;
+  return ["model", "effort"].map((setting) => {
+    const request = isRecord(requested[setting]) ? requested[setting] : {};
+    const report = isRecord(reported[setting]) ? reported[setting] : {};
+    const asked = request.state === "requested" ? `requested ${String(request.value)}` : "not requested";
+    const said = Array.isArray(report.values) ? `runtime reported ${report.values.join(", ")}` : `used value unknown (${String(report.reason)})`;
+    const difference = comparison[setting] === "not-identical"
+      ? "; DIFFERS from the request (an alias is not resolved)"
+      : comparison[setting] === "additional-values" ? "; the runtime reported additional models" : "";
+    return `Critic ${setting}: ${asked}; ${said}${difference}`;
+  });
+}
+
 function scopeSummary(scope: unknown): string[] {
   if (!isRecord(scope)) return [];
   const lines: string[] = [];
@@ -508,6 +558,10 @@ function scopeSummary(scope: unknown): string[] {
   }
   if (text(scope.ignoredFiles) !== undefined) lines.push(`Ignored files: ${scope.ignoredFiles as string}`);
   if (text(scope.inputSha256) !== undefined) lines.push(`Review input: sha256 ${scope.inputSha256 as string}`);
+  if (isRecord(scope.reviewerConfiguration)) {
+    const requested = scope.reviewerConfiguration;
+    lines.push(`Requested critic: model ${text(requested.model) ?? "reviewer default"}, effort ${text(requested.effort) ?? "reviewer default"}`);
+  }
   if (text(scope.token) !== undefined) lines.push(`Scope token: ${scope.token as string}`);
   if (text(scope.decision) !== undefined) lines.push(`Scope decision: ${scope.decision as string}`);
   return lines;
@@ -579,7 +633,7 @@ export function renderHuman(result: Record<string, unknown>): string {
       lines.push(isRecord(entry) ? `  - ${String(entry.field)}: ${String(entry.detail)}` : `  - ${JSON.stringify(entry)}`);
     }
   }
-  lines.push(...findingLines(result.findings));
+  lines.push(...findingLines(result.findings), ...claimLines(result));
   const verifiedReview = isRecord(verifiedHandoff(result)?.review) ? verifiedHandoff(result)?.review as Record<string, unknown> : undefined;
   if (verifiedReview !== undefined) {
     if (result.findings === null) lines.push("Findings: none (the verified receipt records no critic judgment)");
@@ -602,6 +656,7 @@ export function renderHuman(result: Record<string, unknown>): string {
   if (invocation !== undefined) lines.push(invocation);
   const reviewer = verifiedReviewer(result);
   if (reviewer !== undefined) lines.push(`Reviewer runtime (verified handoff provenance): ${reviewer}`);
+  lines.push(...configurationLines(result.reviewerConfiguration));
   lines.push(...scopeSummary(result.scope));
   if (isRecord(result.packetInspection)) {
     const packetPath = text(result.packetInspection.packetPath);
@@ -756,6 +811,8 @@ async function execute(
     expectVersion: flags.expectVersion,
     maxPacketBytes: flags.maxPacketBytes,
     reviewerTimeoutMs: flags.reviewerTimeoutMs,
+    reviewerModel: flags.reviewerModel,
+    reviewerEffort: flags.reviewerEffort,
     inspectPacketTimeoutMs: flags.inspectPacketTimeoutMs
   };
   const coreDependencies: ReviewDependencies = { ...io.core, signal };

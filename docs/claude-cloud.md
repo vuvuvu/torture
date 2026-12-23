@@ -1,6 +1,6 @@
 # Claude cloud sessions
 
-This page describes TORTURE 0.3.0-rc.1. It covers running it inside a Claude Code cloud session
+This page describes TORTURE 0.3.0-rc.2. It covers running it inside a Claude Code cloud session
 (Claude Code on the web). The review itself is the ordinary one in the
 [review guide](high-level-review.md); this page covers what differs in a
 cloud container.

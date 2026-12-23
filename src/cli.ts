@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import path from "node:path";
 import { readJsonFile } from "./adapters/fs-artifact-store.ts";
+import { configurationViolations } from "./core/critic-configuration.ts";
 import { buildRunCommandOutput } from "./cli-output.ts";
 import { CLEANUP_SUBJECT_USAGE, cleanupSubject, parseCleanupSubjectArgs } from "./cleanup-subject.ts";
 import { DOCTOR_USAGE, parseDoctorArgs, runDoctor } from "./doctor.ts";
@@ -23,6 +24,12 @@ const RUN_OPTIONS = `run options:
                           (default: $TORTURE_HOME/runs, else ~/.torture/runs)
   --max-packet-bytes <n>  packet byte budget (default: 180000, env TORTURE_MAX_PACKET_BYTES)
   --reviewer-timeout-ms <n>  critic call timeout (default: 1800000, env TORTURE_REVIEWER_TIMEOUT_MS)
+  --reviewer-model <m>    critic model, passed to the reviewer unchanged
+  --reviewer-effort <e>   critic reasoning effort: low, medium, high, xhigh, max.
+                          Without these the reviewer's defaults apply. A
+                          selection it is known not to support is refused
+                          before checks, never replaced. The receipt records
+                          the request and what the runtime reported.
   --help                  show this help
   --version               print the package version
 `;
@@ -116,6 +123,8 @@ interface RunFlags {
   out?: string;
   maxPacketBytes?: number;
   reviewerTimeoutMs?: number;
+  reviewerModel?: string;
+  reviewerEffort?: string;
 }
 
 // Reviewer-selection usage errors are named on their own line; the full
@@ -124,6 +133,8 @@ interface RunFlags {
 const MISSING_REVIEWER = "torture run: a live review needs --reviewer <name> (codex or claude); TORTURE does not choose one. Use --prepare-only to build the packet without a review.";
 const INVALID_REVIEWER = "torture run: --reviewer needs a runtime name (codex or claude), not a missing, empty or option value.";
 const REVIEWER_WITH_PREPARE_ONLY = "torture run: --reviewer and --prepare-only cannot be combined; --prepare-only builds the packet and invokes no reviewer.";
+
+const CONFIGURATION_WITH_PREPARE_ONLY = "torture run: --reviewer-model and --reviewer-effort configure the critic and cannot be combined with --prepare-only, which invokes none.";
 
 function parseFlags(args: string[]): RunFlags | string | null {
   const flags: RunFlags = { prepareOnly: false };
@@ -169,12 +180,25 @@ function parseFlags(args: string[]): RunFlags | string | null {
         index += 1;
         break;
       }
+      case "--reviewer-model":
+      case "--reviewer-effort": {
+        const setting = arg === "--reviewer-model" ? "model" : "effort";
+        const key = setting === "model" ? "reviewerModel" : "reviewerEffort";
+        const value = args[index + 1] ?? "";
+        const problem = configurationViolations({ [setting]: value })[0];
+        if (flags[key] !== undefined) return `torture run: ${arg} may be given once.`;
+        if (problem !== undefined) return `torture run: ${arg} ${problem.detail}.`;
+        flags[key] = value;
+        index += 1;
+        break;
+      }
       default:
         return null;
     }
   }
   if (flags.intent === undefined) return null;
   if (flags.prepareOnly && flags.reviewer !== undefined) return REVIEWER_WITH_PREPARE_ONLY;
+  if (flags.prepareOnly && (flags.reviewerModel !== undefined || flags.reviewerEffort !== undefined)) return CONFIGURATION_WITH_PREPARE_ONLY;
   // A live review runs only the reviewer runtime the caller names.
   if (!flags.prepareOnly && flags.reviewer === undefined) return MISSING_REVIEWER;
   return flags;
@@ -265,7 +289,9 @@ if (command === "review") {
         prepareOnly: flags.prepareOnly,
         outDir: flags.out,
         maxPacketBytes: flags.maxPacketBytes,
-        reviewerTimeoutMs: flags.reviewerTimeoutMs
+        reviewerTimeoutMs: flags.reviewerTimeoutMs,
+        reviewerModel: flags.reviewerModel,
+        reviewerEffort: flags.reviewerEffort
       });
       printJson(buildRunCommandOutput(outcome));
       process.exitCode = outcome.exitCode;

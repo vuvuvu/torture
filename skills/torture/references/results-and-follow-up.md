@@ -1,6 +1,6 @@
 # Results and follow-up
 
-Skill version 0.3.0-rc.1. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
+Skill version 0.3.0-rc.2. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
 
 `torture review --json` prints one JSON document. Read it even on a nonzero exit: an early stop still reports what happened. Missing or malformed output is an execution problem, never approval or proof that no critic was invoked. Inspect available records without replaying the review. Read `status` first; it is authoritative for command completion. Report lifecycle, verification, invocation, persistence and cleanup separately, using the actual fields rather than inferring one from another.
 
@@ -24,6 +24,8 @@ Exit 21 from `torture review` is always a verified `BLOCKED`. Never infer a rout
 ## Fields
 
 - `route`, `routeReason`, `findings`: set only when TORTURE verified the persisted packet and receipt and the handoff matched them; otherwise `null`. A verified `BLOCKED` is still `BLOCKED`. A later cleanup refusal or failure, record-write failure or interruption can leave the verified route set while the command fails. Report both the terminal failure and verified route; an `APPROVED` receipt does not make failed finalization successful.
+- `unsupportedClaims` and `unmetObligations`: what an admitted, verified judgment left unestablished, taken from the receipt; `null` when there is none. The first is the critic's own list, without ids. The second is every criterion or claim whose verdict is not `PASS`, with an `id` such as `claim:0` and the critic's reason in `evidence`. They are not findings: report them separately, and also when `findings` is empty.
+- `reviewerConfiguration`: the critic model and effort that were `requested`, what the runtime `reported`, and a literal `comparison`. Never report a requested value as the one used. `unknown` means the runtime did not say, and `observed` is the runtime's own record, not proof from the provider.
 - `lifecycle.state` and `lifecycle.reasons`: `verified`, `unverified` or `incomplete`. This is about the lifecycle around the receipt, not the receipt: `unverified` means the receipt verified but a lifecycle check could not be made, which `torture review` does not produce in normal use. Do not describe an `unverified` or `incomplete` lifecycle as verified.
 - `verification.state` and `verification.receiptPath`: only `verified` makes the review result usable.
 - `invocation.state`: whether a critic was called: `not-invoked`, `invoked` or `indeterminate`. Only `not-invoked` may preserve retry authority, under the protocol's same-review conditions; `invoked` and `indeterminate` never do.
@@ -103,10 +105,11 @@ Write the summary from the review result. If you discuss individual criterion or
 - **Route or stop:** always report `status`; include `problem`, `detail` and `failedStage` for a failure or stop, plus `route` and `routeReason` when set. Never replace a terminal failure with a route alone.
 - **Claim tested:** the mission and criteria from your input, and the worker claims.
 - **Findings, cause or refusal:** `findings`, as the critic's claims, with each example labelled as above; for a `BLOCKED` route, the cause from `routeReason`; for `invalid-judgment`, the refused rules from `review.judgmentValidation`, marked as verified or as recorded only.
+- **Unestablished claims:** every `unsupportedClaims` and `unmetObligations` entry, apart from the findings.
 - **Checks:** each declared check and its outcome from `checks`, including failures and timeouts.
 - **Disputes:** any finding, example or suggested test that packet evidence or your own observation contradicts or leaves unresolved, with the provenance of that evidence, kept apart from the route.
 - **Evidence scope:** which source state was requested, the base, the exact candidate, whether it is a temporary review commit created only in the review repository, the included untracked files, every omission, and how you judged the scope before accepting it. For a committed candidate, make clear that current dirty source files were outside the review.
-- **Reviewer runtime:** the verified `provenance.reviewer` runtime and version, and who chose it: the human, or you because it was the only installed reviewer runtime.
+- **Reviewer runtime:** the verified `provenance.reviewer` runtime and version, and who chose it: the human, or you because it was the only installed reviewer runtime. Add `reviewerConfiguration`: what was requested, what the runtime reported, and any difference or unknown.
 - **Invocation:** `invocation.state`.
 - **Verification and receipt:** `verification.state` and the receipt path.
 - **Cleanup:** whether the disposable repository was removed, or why cleanup refused.

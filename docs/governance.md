@@ -1,6 +1,6 @@
 # Governance
 
-This page describes TORTURE 0.3.0-rc.1.
+This page describes TORTURE 0.3.0-rc.2.
 
 TORTURE makes a small set of product guarantees. This document states each
 guarantee, what enforces it in this repository, and where its boundary lies.
@@ -106,11 +106,22 @@ not detected, and the result's authority statement says so.
 
 ### GOV-04: model-agnostic, honestly bounded reviewer isolation
 
-Reviewer CLIs sit behind `ReviewerRuntimePort`. Adapters must not pass a
-model identifier or reasoning override, and they skip the reviewer CLI's user
-configuration files (Claude `--restricted`, Codex `--ignore-user-config`).
-The selected CLI's defaults and any other configuration it reads determine
-the model and effort. A runtime that explicitly reports it is logged out is not
+Reviewer CLIs sit behind `ReviewerRuntimePort`. TORTURE must not choose,
+default or hardcode a critic model or reasoning effort. An adapter may forward
+one the caller selected explicitly, unchanged, and must refuse a selection it
+knows the runtime would reject or replace. It never falls back to another
+value. Without a selection it passes neither setting, and the selected CLI's
+defaults and any other configuration it reads determine both. Adapters skip
+the reviewer CLI's user configuration files (Claude `--restricted`, Codex
+`--ignore-user-config`).
+
+A receipt records the request and the runtime's own report separately. A
+requested value is never recorded as the one used, and a missing report is
+recorded as unknown. For the bundled runtimes, verification refuses a request
+that contradicts the recorded invocation flags. A runtime's report is not attestation of the model that
+answered.
+
+A runtime that explicitly reports it is logged out is not
 admitted; unknown auth status can still be admitted. Adapters request fresh,
 non-editing, structured execution and
 record the boundary they actually used. `strongIsolationEquivalent: false`
@@ -136,9 +147,12 @@ Enforced by:
 - `src/adapters/reviewer/resolve.ts` resolves by name only;
 - `tests/protocol-conformance.ts` V1 and V2 prove the selection boundary;
 - `src/adapters/reviewer/codex.ts` and `src/adapters/reviewer/claude.ts`
-  record each runtime's boundary and invocation flags; and
-- `check.ts` forbids model pins and requires non-editing, hash-bound,
-  schema-enforced invocation.
+  record each runtime's boundary and invocation flags;
+- `check.ts` forbids a model name anywhere in `src`, keeps the runtimes' model
+  and effort flags inside the two adapters, and requires non-editing,
+  hash-bound, schema-enforced invocation; and
+- `tests/critic-configuration.ts` pins the invocations with and without a
+  selection, the refusals, and the separation of requested and reported values.
 
 Boundary: ambient credential access and network policy are not controlled by
 the direct adapters. Fresh and non-editing do not imply stronger process,

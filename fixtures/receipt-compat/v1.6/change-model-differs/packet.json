@@ -1,0 +1,47 @@
+{
+  "packageType": "torture-packet",
+  "version": "1.1",
+  "canonicalization": "packetSha256 is the SHA-256 of the UTF-8 JSON serialization of this packet with object keys recursively sorted and the self-referential packetSha256 and packetBytes fields excluded; packetBytes is the byte length of that canonical form, not of the pretty-printed file",
+  "packetSha256": "44b2ebf33a4c22b1890a5943ce5182f20618998eaa9d6b6e7d13aa7c806d163e",
+  "packetBytes": 1464,
+  "maxPacketBytes": 180000,
+  "createdAt": "2026-12-23T20:53:33.490Z",
+  "repo": "/tmp/torture-critic-configuration-s7GznO/source",
+  "base": "c0e7433dc6de40595b16233fe544c3c35a516d24",
+  "candidate": "5a8720c6253d7f061804f5826ff6bb5dfe4a6d9e",
+  "mission": "Update a.txt to the candidate content.",
+  "acceptanceCriteria": [
+    "a.txt contains candidate",
+    "the change is documented"
+  ],
+  "intentSource": "harness",
+  "callerRequest": null,
+  "workerClaims": [
+    "I changed a.txt to candidate"
+  ],
+  "candidateTree": "43e4614827864b764c68534fd3ee460a67416fa1",
+  "diff": "diff --git a/a.txt b/a.txt\nindex df967b9..02e8acd 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-base\n+candidate\n",
+  "diffStat": " a.txt | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\n",
+  "changedFiles": [
+    "a.txt"
+  ],
+  "checkEvidence": [
+    {
+      "command": "touch '/tmp/torture-critic-configuration-s7GznO/check-ran'",
+      "commit": "5a8720c6253d7f061804f5826ff6bb5dfe4a6d9e",
+      "cwd": "/tmp/torture-checks-mZOl0Y/tree",
+      "exitStatus": 0,
+      "timedOut": false,
+      "durationMs": 3,
+      "stdout": "",
+      "stderr": ""
+    }
+  ],
+  "supportingContents": [],
+  "knownRisks": [],
+  "omittedEvidence": [],
+  "reviewInstructions": {
+    "doNotEditFiles": true,
+    "outputFormat": "ReviewJudgment"
+  }
+}

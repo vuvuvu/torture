@@ -1,6 +1,6 @@
 # Reviewer setup
 
-This page describes TORTURE 0.3.0-rc.1.
+This page describes TORTURE 0.3.0-rc.2.
 
 TORTURE's critic is an installed coding-agent CLI that you have already
 logged in to. The two bundled adapters are this subscription-CLI family:
@@ -72,29 +72,93 @@ The receipt records the boundary each adapter used. The
 
 ## Model and effort
 
-TORTURE passes no model or reasoning setting, and both adapters skip the
-reviewer CLI's user configuration files:
+TORTURE never chooses a model or a reasoning effort. You can, for one review:
+
+```sh
+torture review --base main --input review.json --reviewer claude \
+  --reviewer-model <model> --reviewer-effort high
+```
+
+`torture run` takes the same two options, and both work with
+`--inspect-packet`. Each is optional and independent. TORTURE passes the value
+to the reviewer unchanged:
+
+| Reviewer | `--reviewer-model` becomes | `--reviewer-effort` becomes |
+| --- | --- | --- |
+| `claude` | `--model <model>` | `--effort <effort>` |
+| `codex` | `--model <model>` | `--config model_reasoning_effort="<effort>"` |
+
+Effort is one of `low`, `medium`, `high`, `xhigh` or `max`. A model is any name
+the reviewer accepts, including an alias. The scope token of `torture review`
+binds both, so repeat them on the accepting call.
+
+### What is refused
+
+A selection the reviewer is known not to honour stops with
+`reviewer-configuration-unsupported`, before declared checks and the critic.
+Nothing is substituted. These cases were measured with the real CLIs against a
+local stub server, with no provider call (Claude Code 2.1.357, codex 0.179.0
+and 0.180.0):
+
+- **Any other effort name.** Claude Code only warns about one it does not know
+  and runs with its default. Codex lists `ultra` but sends `xhigh`, and
+  describes it as delegating tasks, which does not fit one critic.
+- **Claude with `CLAUDE_CODE_EFFORT_LEVEL` set to another value.** That variable
+  replaces `--effort` without a message. Unset it or select the same value.
+- **Claude without the option or the effort level.** The installed CLI's help
+  must list both, because an older CLI replaces a level it does not know.
+- **Codex with an effort its bundled catalog does not list for that model.** A
+  model the catalog does not know is forwarded as given.
+
+Some cases cannot be settled beforehand. An unknown model name fails at the
+provider, as a `BLOCKED` receipt. Claude Code leaves effort out, without a
+message, for a model that does not take one, and TORTURE cannot detect that:
+check that your Claude model supports effort.
+
+### What the receipt records
+
+Receipt 1.6 holds `reviewerBoundary.configuration`:
+
+- `requested`: each setting is `omitted`, or `requested` with your value.
+- `reported`: each setting is `observed` with the values the runtime's own
+  output named and their source, or `unknown` with the reason. It is never
+  filled in from the request.
+
+| Reviewer | Model reported | Effort reported |
+| --- | --- | --- |
+| `claude` | yes, from the result's `modelUsage` | no |
+| `codex` | no | no |
+
+`torture verify` refuses a 1.6 receipt whose `requested` values differ from
+the model and effort in its recorded invocation flags. That shows the receipt
+agrees with itself. It is not attestation of the model a provider served.
+
+`modelUsage` is Claude Code's own record of the models it used. It is not the
+model name in the provider's response, so `observed` is not proof of which
+model answered.
+
+`torture review` returns the same record as `reviewerConfiguration` with a
+literal `comparison` for each setting: `not-requested`, `unknown`, `identical`,
+`not-identical` or `additional-values`. An alias is not resolved, so it reads
+as `not-identical` beside the full name. A difference is shown and never
+changes the route.
+
+### Without a selection
+
+The reviewer CLI's defaults, and any configuration it still reads, decide both
+settings. Both adapters skip its user configuration files:
 
 - **Claude:** `--restricted` ignores user, project and local settings files.
   Managed settings still apply.
 - **Codex:** `--ignore-user-config` skips `$CODEX_HOME/config.toml`.
   Authentication still uses `CODEX_HOME`.
 
-A model or effort you set in those files therefore does not reach the critic.
-
-The reviewer CLI does inherit the environment of the process that runs
-TORTURE: the adapters pass it no environment of their own, unlike declared
-checks, which run with a scrubbed one. An environment variable that the CLI
-reads as configuration can therefore still set the model or effort. Which
-variables a CLI reads is that CLI's behaviour; TORTURE neither lists nor
-checks them.
-
-The CLI's defaults, and any configuration it still reads from files or the
-environment, decide the model and effort, and review quality depends partly
-on them. The receipt records the runtime, its version and the flags it was
-invoked with. It does not record the inherited environment, and it does not
-attest which model answered. What reviewer identity a receipt should carry is
-open question D2 in the
+A model or effort you set in those files does not reach the critic. The
+reviewer does inherit the environment of the process that runs TORTURE, unlike
+declared checks, which run with a scrubbed one. A variable the CLI reads as
+configuration can therefore still set either one, and the receipt does not
+record that environment. What attestation a receipt should carry is open
+question D2 in the
 [integration protocol](integration-protocol.md#d2-reviewer-and-policy-identity).
 
 ## Cost

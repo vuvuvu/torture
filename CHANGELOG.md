@@ -2,18 +2,17 @@
 
 ## 0.3.0 (planned)
 
-This changelog describes TORTURE **0.3.0-rc.1**, an unpublished development
+This changelog describes TORTURE **0.3.0-rc.2**, an unpublished development
 candidate. Stable 0.3.0 is a future release. The minor version changes because
-0.2.1 cannot verify the new receipt 1.5. Upgrade the CLI and the copied skill
+0.2.1 cannot verify the new receipts. Upgrade the CLI and the copied skill
 together: the skill stops when the two versions differ.
 
 - `torture review` accepts a pinned snapshot: an input with `snapshot` reviews
   attributed claims against selected files of one commit, without a base or
   diff. It needs `--inspect-packet`. See the
   [review guide](docs/high-level-review.md#pinned-snapshot-explicit-alternative-to-a-change).
-  These reviews write intent 3, packet 1.2 and receipt 1.5, which 0.2.0 and
-  0.2.1 cannot verify. Change reviews keep their versions,
-  and older receipts still verify.
+  These reviews write intent 3 and packet 1.2, which 0.2.0 and 0.2.1 cannot
+  verify. Change reviews keep intent 2 and packet 1.1.
 - `torture review --inspect-packet` (opt-in, needs `--input <file>`) pauses
   after the checks and before the critic. The review prints a
   `torture.packet-inspection` event with the packet path, its SHA-256 and a
@@ -31,8 +30,23 @@ together: the skill stops when the two versions differ.
 - `inspect-review.mjs` no longer offers a decision when the review's pause
   arrives after the helper has begun stopping it. The session stays
   `stopping` and then finishes with exit 69.
-- Known limit: TORTURE neither selects nor records the critic's model or
-  effort. Reviews of the same evidence can end on different routes; see the
+- `torture run` and `torture review` accept `--reviewer-model` and
+  `--reviewer-effort` for the critic. TORTURE passes them to the selected
+  reviewer unchanged and never supplies one itself; without them the
+  reviewer's defaults apply as before. A selection the reviewer is known not to
+  honour is refused before checks and the critic. See
+  [reviewer setup](docs/reviewer-setup.md#model-and-effort).
+- New receipts are version 1.6, for change and snapshot reviews alike. They
+  record the requested model and effort apart from what the runtime reported,
+  which can be unknown. `torture verify` refuses a request that contradicts the
+  receipt's own invocation flags. 0.3.0-rc.1 and earlier cannot verify them; receipts
+  1.0 through 1.5 still verify.
+- `torture review` and `torture handoff` return `unsupportedClaims` and
+  `unmetObligations` beside `findings`, so a review with no finding still shows
+  what the critic could not establish. Routes and judgments are unchanged.
+- Known limit: a runtime's report is not proof of the model that answered, and
+  neither runtime reports effort. Reviews of the same evidence can end on
+  different routes; see the
   [validation record](docs/maintainer/0.3.0-rc.1-validation.md).
 - The skill's evidence guide adds a packet inspection checklist.
 - The skill tells agents to check sandbox limits before doctor and request

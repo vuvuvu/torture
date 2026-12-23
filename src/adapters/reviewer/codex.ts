@@ -1,9 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { tryParseJson, isJudgmentShaped } from "./shared.ts";
+import { unknownSetting } from "../../core/critic-configuration.ts";
 import { isPlainObject } from "../../core/helpers.ts";
-import type { IsolationEvidence, RuntimeProbe, RuntimeUsageSummary } from "../../core/types.ts";
-import type { CriticRequest, ExtractedJudgment, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "../../ports/reviewer-runtime.ts";
-import { boundedOutput, findBinary, firstLine, readOutputFile, runProbeCommand, spawnDetached } from "./shared.ts";
+import type { CriticConfiguration, CriticSetting, IsolationEvidence, ReportedConfiguration, RuntimeProbe, RuntimeUsageSummary } from "../../core/types.ts";
+import type { ConfigurationSupport, CriticRequest, ExtractedJudgment, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "../../ports/reviewer-runtime.ts";
+import { boundedOutput, findBinary, firstLine, readOutputFile, runProbeCommand, spawnDetached, optionValues, unsupportedEffort } from "./shared.ts";
 
 export interface CodexRuntimeOptions {
   pathEnv?: string;
@@ -102,6 +103,35 @@ const CODEX_ISOLATION: IsolationEvidence = {
   ]
 };
 
+// The events of codex exec --json (measured on 0.180.0) name neither the model
+// nor the effort, whether or not one was requested.
+const CODEX_REPORTED: ReportedConfiguration = {
+  model: unknownSetting("codex exec events do not report the model used"),
+  effort: unknownSetting("codex exec events do not report the effort used")
+};
+
+// Reads the selection back from flags this adapter recorded, for verification.
+// Receipts outlive releases: keep reading every form a 1.6 receipt can hold.
+export function codexRecordedSelection(flags: readonly string[]): Record<CriticSetting, string[]> {
+  const configured = (key: string) => optionValues(flags, "--config", "-c")
+    .filter((entry) => entry.startsWith(`${key}=`))
+    .map((entry) => entry.slice(key.length + 1).replace(/^"(.*)"$/, "$1"));
+  return {
+    model: [...optionValues(flags, "--model", "-m"), ...configured("model")],
+    effort: [...optionValues(flags, "--effort"), ...configured("model_reasoning_effort")]
+  };
+}
+
+function catalogEfforts(catalog: unknown, model: string): string[] | null {
+  const models = isPlainObject(catalog) && Array.isArray(catalog.models) ? catalog.models : [];
+  const entry: unknown = models.find((candidate) => isPlainObject(candidate) && candidate.slug === model);
+  if (!isPlainObject(entry) || !Array.isArray(entry.supported_reasoning_levels)) return null;
+  const efforts = entry.supported_reasoning_levels
+    .map((level) => (isPlainObject(level) ? level.effort : undefined))
+    .filter((effort) => typeof effort === "string");
+  return efforts.length === 0 ? null : efforts;
+}
+
 export function createCodexRuntime(options: CodexRuntimeOptions = {}): ReviewerRuntimePort {
   const pathEnv = options.pathEnv ?? process.env.PATH ?? "";
   return {
@@ -147,6 +177,23 @@ export function createCodexRuntime(options: CodexRuntimeOptions = {}): ReviewerR
       };
     },
 
+    checkConfiguration(configuration: CriticConfiguration): ConfigurationSupport {
+      const { model, effort } = configuration;
+      const effortProblem = unsupportedEffort("codex", effort);
+      if (effortProblem !== null) return { supported: false, detail: effortProblem };
+      if (model === undefined || effort === undefined) return { supported: true };
+      // The catalog bundled in the binary, read offline, lists the efforts of
+      // each model it knows. A model it does not list, or a catalog that cannot
+      // be read, settles nothing: codex sends both values as given, so the
+      // provider decides.
+      const binaryPath = findBinary(pathEnv, "codex");
+      const catalog = binaryPath === null ? null : tryParseJson(runProbeCommand(binaryPath, ["debug", "models", "--bundled"]).stdout);
+      const efforts = catalog?.ok ? catalogEfforts(catalog.value, model) : null;
+      return efforts === null || efforts.includes(effort)
+        ? { supported: true }
+        : { supported: false, detail: `the installed codex lists ${efforts.join(", ")} for model ${model}, not effort ${effort}` };
+    },
+
     isolationEvidence(): IsolationEvidence {
       return CODEX_ISOLATION;
     },
@@ -160,6 +207,10 @@ export function createCodexRuntime(options: CodexRuntimeOptions = {}): ReviewerR
         "--json",
         "--sandbox",
         "read-only",
+        ...(request.configuration?.model === undefined ? [] : ["--model", request.configuration.model]),
+        // The configuration key rather than --effort, which codex 0.179.0 lacks.
+        // The value is one checked word, so the TOML string needs no escaping.
+        ...(request.configuration?.effort === undefined ? [] : ["--config", `model_reasoning_effort="${request.configuration.effort}"`]),
         "--cd",
         request.scratchDir,
         "--output-schema",
@@ -184,7 +235,8 @@ export function createCodexRuntime(options: CodexRuntimeOptions = {}): ReviewerR
       return {
         judgment,
         outputBounded: boundedOutput(raw),
-        usage: summarizeCodexUsage(result.stdout)
+        usage: summarizeCodexUsage(result.stdout),
+        reported: CODEX_REPORTED
       };
     }
   };

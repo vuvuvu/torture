@@ -29,7 +29,7 @@ only selected evidence enters the packet. Checks are caller-authorized shell
 commands, not sandboxed. Use only trusted static probes for untrusted source.
 Inspect the actual packet (at most 180,000 canonical bytes) and echo that
 attempt's challenge and digest only if authorized. Prepare-only is not resumable.
-Snapshot intent 3, packet 1.2 and receipt 1.5 carry the manifest. Claim verdicts
+Snapshot intent 3, packet 1.2 and the receipt carry the manifest. Claim verdicts
 index external assertions, not worker accomplishments. A verified receipt
 establishes consistency, not authenticity, proof validity or repository-wide coverage.
 
@@ -42,7 +42,7 @@ the prepared scope is the one you meant. TORTURE owns the mechanics and
 every lifecycle file. You do not save preparation results, write
 `intent.json`, sequence low-level commands or clean up by hand.
 
-This page describes TORTURE 0.3.0-rc.1.
+This page describes TORTURE 0.3.0-rc.2.
 
 ## Two ways to run it
 
@@ -396,6 +396,20 @@ Key fields:
   shows they are recorded consistently, not that a finding, its examples or
   its suggested tests are correct; the human output heads them as the
   critic's claims and the `authority` statement says the same.
+- `unsupportedClaims`: the claims the critic recorded as unsupported or
+  ambiguous, each with its `claim`, `status` and `requiredResolution`, exactly
+  as in the judgment. The judgment gives them no id.
+- `unmetObligations`: every criterion or claim whose verdict is not `PASS`,
+  with an `id` such as `claim:0`, its `statement` from the packet, the `result`
+  and the critic's `evidence` text as the reason.
+  Neither list is a finding, and neither changes `findings` or the route. Read
+  them even when `findings` is empty. An empty list means none was recorded.
+  Both are `null` when there is no verified, admitted judgment;
+  `unmetObligations` is also `null` for older packets without verdicts.
+- `reviewerConfiguration`: the critic model and effort that were `requested`,
+  what the runtime `reported`, and a `comparison`; see
+  [reviewer setup](reviewer-setup.md#what-the-receipt-records). `null` without
+  a verified receipt 1.6.
 - `checks`: each declared check's outcome, read from the verified packet.
 - `lifecycle.state` and `verification.state`: `verified` only when both
   were established. `verification.receiptPath` is the durable receipt.
@@ -436,7 +450,9 @@ Key fields:
   authorize repair, another review, commits, merges or deploys.
 
 `--max-packet-bytes` and `--reviewer-timeout-ms` are passed to the cycle
-unchanged.
+unchanged. `--reviewer-model` and `--reviewer-effort` select the critic's
+model and effort for this review. The scope shows them and its token binds
+them. See [reviewer setup](reviewer-setup.md#model-and-effort).
 
 ## What is kept
 

@@ -1,14 +1,18 @@
 import type {
+  CriticConfiguration,
   CriticJudgment,
   IsolationEvidence,
+  ReportedConfiguration,
   RuntimeExecution,
   RuntimeProbe,
   RuntimeUsageSummary
 } from "../core/types.ts";
 
 // Port: one fresh critic invocation behind an installed CLI coding agent.
-// Adapters never pin a model identifier; they control execution
-// with non-editing, ephemeral, and structured-output flags only.
+// Adapters control execution with non-editing, ephemeral, and
+// structured-output flags. They never choose or name a model or a reasoning
+// effort: they forward exactly what the caller selected, and without a
+// selection they pass neither flag and the runtime's own defaults apply.
 export interface CriticRequest {
   scratchDir: string;
   packetPath: string;
@@ -19,7 +23,11 @@ export interface CriticRequest {
   outputPath: string;
   promptText: string;
   timeoutMs: number;
+  // The caller's selection. Absent settings were not selected.
+  configuration?: CriticConfiguration;
 }
+
+export type ConfigurationSupport = { supported: true } | { supported: false; detail: string };
 
 export type RuntimeInvocationResult = RuntimeExecution & {
   stdout: string;
@@ -30,6 +38,9 @@ export interface ExtractedJudgment {
   judgment: CriticJudgment | null;
   outputBounded: string;
   usage: RuntimeUsageSummary | null;
+  // The model and effort the runtime's own output reported. Never derived
+  // from the request; absent means the adapter reads neither.
+  reported?: ReportedConfiguration;
 }
 
 export interface RuntimeInvocation {
@@ -45,6 +56,11 @@ export interface RuntimeInvocation {
 export interface ReviewerRuntimePort {
   readonly name: string;
   probe(): RuntimeProbe;
+  // Called only when the caller selected a model or effort, before any check
+  // or critic call. Refuses what the runtime is known not to honour, above
+  // all what it would replace silently. An adapter without it supports no
+  // selection. It makes no model call.
+  checkConfiguration?(configuration: CriticConfiguration): ConfigurationSupport;
   isolationEvidence(): IsolationEvidence;
   buildInvocation(request: CriticRequest): RuntimeInvocation;
   // Executes exactly the invocation the kernel built and hashed; an adapter

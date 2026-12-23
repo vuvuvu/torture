@@ -2,6 +2,8 @@ import type { DoctorArgs, DoctorOutcome } from "./doctor.ts";
 import type { PrepareSubjectRequest, PrepareSubjectOutcome } from "./prepare-subject.ts";
 import type { CycleOptions, CycleOutcome, PacketInspector } from "./run.ts";
 import type { HandoffInput, HandoffOutcome } from "./handoff.ts";
+import type { CriticConfiguration } from "./core/types.ts";
+import type { ConfigurationSupport } from "./ports/reviewer-runtime.ts";
 import type { CleanupSubjectInput, CleanupSubjectOutcome } from "./cleanup-subject.ts";
 
 /** Caller semantics and command choices. Prepared identities are tool-owned. */
@@ -17,6 +19,9 @@ export interface ReviewRequest {
   expectVersion?: string;
   maxPacketBytes?: number;
   reviewerTimeoutMs?: number;
+  /** Optional critic model and effort, forwarded unchanged; absent, the runtime's defaults apply. */
+  reviewerModel?: string;
+  reviewerEffort?: string;
   /** Bound on the packet inspection wait; only read when inspectPacket is set. Default 600000. */
   inspectPacketTimeoutMs?: number;
 }
@@ -56,12 +61,15 @@ export interface ReviewScope {
   /** SHA-256 of the canonical caller semantics this token was issued for. */
   inputSha256: string;
   ignoredFiles: string;
+  /** The requested critic model and effort, present only when either was supplied. */
+  reviewerConfiguration?: CriticConfiguration;
 }
 
 /** Named existing stages and bounded interaction/I/O seams for testing. */
 export interface ReviewDependencies {
   doctor?: (args: DoctorArgs) => DoctorOutcome;
   prepare?: (request: PrepareSubjectRequest) => PrepareSubjectOutcome;
+  checkConfiguration?: (reviewer: string, configuration: CriticConfiguration) => ConfigurationSupport;
   cycle?: (options: CycleOptions) => CycleOutcome;
   handoff?: (input: HandoffInput) => HandoffOutcome;
   cleanup?: (input: CleanupSubjectInput) => CleanupSubjectOutcome;

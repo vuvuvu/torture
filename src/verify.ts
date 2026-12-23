@@ -1,11 +1,13 @@
+import { recordedSelection } from "./adapters/reviewer/resolve.ts";
+import { CRITIC_SETTINGS } from "./core/critic-configuration.ts";
 import { isPlainObject, violation } from "./core/helpers.ts";
 import { canonicalize } from "./core/canonical.ts";
 import { SNAPSHOT_PACKET_VERSION } from "./core/types.ts";
 import { deriveRoute, type RouteDerivation } from "./core/derive-route.ts";
 import { validatePacket } from "./core/packet-schema.ts";
-import { validateReceiptShape } from "./core/receipt-schema.ts";
+import { isSnapshotReceipt, receiptAtLeast, validateReceiptShape } from "./core/receipt-schema.ts";
 import { validateJudgment } from "./core/validate-judgment.ts";
-import type { JudgmentStatus, ReviewPacket, RuntimeExecution, ValidationResult, Violation } from "./core/types.ts";
+import type { CriticConfigurationRecord, JudgmentStatus, ReviewPacket, RuntimeExecution, ValidationResult, Violation } from "./core/types.ts";
 
 export interface VerifyReceiptInput {
   receipt: unknown;
@@ -53,6 +55,30 @@ function compareRoute(receipt: Record<string, unknown>, derived: RouteDerivation
   }
 }
 
+// Receipt 1.6 records the requested model and effort twice: as the request and
+// in the flags of the invocation. For a bundled runtime the two must say the
+// same. A receipt without flags whose reviewer did not complete built no
+// invocation, so there is nothing to compare. This is consistency within the
+// receipt; it says nothing about the model a provider served.
+function compareRequestedConfiguration(boundary: Record<string, unknown>, violations: Violation[]): void {
+  const runtime = boundary.runtime;
+  if (!isPlainObject(runtime) || !Array.isArray(runtime.invocationFlags) || !isPlainObject(runtime.execution)) return;
+  if (runtime.invocationFlags.length === 0 && runtime.execution.status !== "completed") return;
+  const passed = recordedSelection(runtime.runtime, runtime.invocationFlags as string[]);
+  if (passed === null) return;
+  const requested = (boundary.configuration as CriticConfigurationRecord).requested;
+  for (const setting of CRITIC_SETTINGS) {
+    const request = requested[setting];
+    const expected = request.state === "requested" ? [request.value] : [];
+    if (!equalStringArrays(passed[setting], expected)) {
+      violations.push(violation(
+        `verify.binding.configuration.requested.${setting}`,
+        `receipt records ${JSON.stringify(request)}, its invocation flags pass ${JSON.stringify(passed[setting])}`
+      ));
+    }
+  }
+}
+
 // Consumer-side verification re-derives artifact consistency only. It does
 // not authenticate the reviewer or prove that recorded events occurred.
 export function verifyReceipt(input: VerifyReceiptInput): VerifyOutcome {
@@ -94,11 +120,11 @@ export function verifyReceipt(input: VerifyReceiptInput): VerifyOutcome {
       );
     }
   }
-  const snapshot = receiptShape.version === "1.5";
+  const snapshot = isSnapshotReceipt(receiptShape.version, subject);
   if (snapshot !== (packet.version === SNAPSHOT_PACKET_VERSION) || (snapshot && canonicalize(subject.snapshot) !== canonicalize(packet.snapshot))) {
     violations.push(violation("verify.binding.subject.snapshot", "Snapshot mode or evidence manifest differs"));
   }
-  if (receiptShape.version === "1.4" || snapshot) {
+  if (receiptAtLeast(receiptShape.version, "1.4")) {
     for (const key of ["candidateTree", "intentSource", "callerRequest"] as const) {
       if (subject[key] !== packet[key]) {
         violations.push(violation(`verify.binding.subject.${key}`, `receipt records ${JSON.stringify(subject[key])}, packet records ${JSON.stringify(packet[key])}`));
@@ -136,6 +162,10 @@ export function verifyReceipt(input: VerifyReceiptInput): VerifyOutcome {
   }
 
   const reviewerBoundary = receipt.reviewerBoundary as Record<string, unknown>;
+  // Only over a well-formed receipt; a malformed one is already refused above.
+  if (receiptAtLeast(receiptShape.version, "1.6") && receiptShape.violations.length === 0) {
+    compareRequestedConfiguration(reviewerBoundary, violations);
+  }
   const validation = recordedValidation(receipt);
   const mutationCheck = receipt.mutationCheck as Record<string, unknown>;
   const judgment = receipt.judgment;
@@ -144,7 +174,7 @@ export function verifyReceipt(input: VerifyReceiptInput): VerifyOutcome {
   // preserve the historical interpretation by treating its mutation check
   // as available. Schema 1.3 derives directly from its recorded checked and
   // changed facts.
-  const observedExit = receiptShape.version === "1.3" || receiptShape.version === "1.4" || snapshot;
+  const observedExit = receiptAtLeast(receiptShape.version, "1.3");
   const modernVersion = receiptShape.version === "1.2" || observedExit;
   const routeMutationCheck = {
     checked: observedExit ? mutationCheck.checked === true : true,

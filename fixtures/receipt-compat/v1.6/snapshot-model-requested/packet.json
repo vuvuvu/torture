@@ -1,0 +1,83 @@
+{
+  "packageType": "torture-packet",
+  "version": "1.2",
+  "canonicalization": "packetSha256 is the SHA-256 of the UTF-8 JSON serialization of this packet with object keys recursively sorted and the self-referential packetSha256 and packetBytes fields excluded; packetBytes is the byte length of that canonical form, not of the pretty-printed file",
+  "packetSha256": "81c37505017bbf90955eef1f39bf5ea0e68651ce820f028faea3076499ea4bca",
+  "packetBytes": 1875,
+  "maxPacketBytes": 180000,
+  "createdAt": "2026-12-23T20:53:34.164Z",
+  "repo": "/tmp/torture-review-Vd04zq/repo",
+  "snapshot": {
+    "repository": "fixture",
+    "commit": "5a8720c6253d7f061804f5826ff6bb5dfe4a6d9e",
+    "tree": "43e4614827864b764c68534fd3ee460a67416fa1",
+    "claims": [
+      {
+        "speaker": "fixture",
+        "path": "a.txt",
+        "line": 1,
+        "quote": "candidate",
+        "qualifications": "one line",
+        "criterion": 0
+      }
+    ],
+    "requiredByCriterion": [
+      [
+        "a.txt"
+      ],
+      [
+        "a.txt"
+      ]
+    ],
+    "files": [
+      {
+        "path": "a.txt",
+        "startLine": 1,
+        "endLine": 1,
+        "commit": "5a8720c6253d7f061804f5826ff6bb5dfe4a6d9e",
+        "blob": "02e8acdcc44da4d68465994d590e44bcab3296b2",
+        "includedContentSha256": "dda18a0e21ae47c53b4309434cbc02ae8bf764fa83a6defbb719431242722aa7"
+      }
+    ]
+  },
+  "candidate": "5a8720c6253d7f061804f5826ff6bb5dfe4a6d9e",
+  "mission": "Update a.txt to the candidate content.",
+  "acceptanceCriteria": [
+    "a.txt contains candidate",
+    "the change is documented"
+  ],
+  "intentSource": "harness",
+  "callerRequest": null,
+  "workerClaims": [],
+  "candidateTree": "43e4614827864b764c68534fd3ee460a67416fa1",
+  "checkEvidence": [
+    {
+      "command": "touch '/tmp/torture-critic-configuration-s7GznO/check-ran'",
+      "commit": "5a8720c6253d7f061804f5826ff6bb5dfe4a6d9e",
+      "cwd": "/tmp/torture-checks-rlQdLp/tree",
+      "exitStatus": 0,
+      "timedOut": false,
+      "durationMs": 4,
+      "stdout": "",
+      "stderr": ""
+    }
+  ],
+  "supportingContents": [
+    {
+      "path": "a.txt",
+      "selection": {
+        "kind": "line-range",
+        "startLine": 1,
+        "endLine": 1
+      },
+      "content": "candidate",
+      "includedContentSha256": "dda18a0e21ae47c53b4309434cbc02ae8bf764fa83a6defbb719431242722aa7"
+    }
+  ],
+  "knownRisks": [],
+  "omittedEvidence": [],
+  "reviewInstructions": {
+    "doNotEditFiles": true,
+    "outputFormat": "ReviewJudgment"
+  }
+}

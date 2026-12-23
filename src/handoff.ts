@@ -9,9 +9,11 @@ import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { readJsonFile } from "./adapters/fs-artifact-store.ts";
 import { canonicalize } from "./core/canonical.ts";
+import { claimView } from "./core/claim-view.ts";
+import { viewConfiguration } from "./core/critic-configuration.ts";
 import { isPlainObject, violation } from "./core/helpers.ts";
 import { validatePacket } from "./core/packet-schema.ts";
-import type { Violation } from "./core/types.ts";
+import type { CriticConfigurationRecord, ReviewPacket, ReviewReceipt, Violation } from "./core/types.ts";
 import { OWNERSHIP_MARKER } from "./prepare-subject.ts";
 import { readKernelVersion } from "./run.ts";
 import { verifyReceipt } from "./verify.ts";
@@ -545,6 +547,12 @@ function assemble(input: HandoffInput, dependencies: HandoffDependencies): Hando
         omittedEvidence: packet.omittedEvidence
       },
       findings: judgment === null ? null : judgment.findings ?? null,
+      // What the critic recorded as not established, kept apart from its
+      // findings. Read only from a verified receipt whose judgment was
+      // admitted; null otherwise.
+      ...(verificationState === "verified"
+        ? claimView(receipt as unknown as ReviewReceipt, packet as unknown as ReviewPacket)
+        : { unsupportedClaims: null, unmetObligations: null }),
       blocker,
       // The persisted receipt's recorded admission outcome, verbatim, so a
       // refused judgment's handoff names the rules that refused it. Like the
@@ -585,6 +593,11 @@ function assemble(input: HandoffInput, dependencies: HandoffDependencies): Hando
       reviewKernelVersion,
       versionsDiffer: preparationKernelVersion !== null && reviewKernelVersion !== null && preparationKernelVersion !== reviewKernelVersion,
       reviewer: runtime === null ? null : { runtime: runtime.runtime, version: runtime.version, admitted: runtime.admitted },
+      // Requested and reported model and effort; null before receipt 1.6,
+      // which recorded neither.
+      reviewerConfiguration: verificationState === "verified" && receipt?.version === "1.6" && isPlainObject(reviewer?.configuration)
+        ? viewConfiguration(reviewer.configuration as unknown as CriticConfigurationRecord)
+        : null,
       isolation: isolation === null ? null : {
         contractVersion: isolation.contractVersion,
         trustLevel: isolation.trustLevel,

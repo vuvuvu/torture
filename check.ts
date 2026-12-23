@@ -557,12 +557,23 @@ function corePurityViolations(coreDir: string): string[] {
 }
 
 function runSourceInvariants(): void {
-  const adapterNames = ["codex.ts", "claude.ts", "resolve.ts"];
-  for (const name of adapterNames) {
-    const source = readFileSync(path.join(root, "src", "adapters", "reviewer", name), "utf8");
-    for (const pin of ['"--model"', '"-m"', "model_reasoning_effort", "reasoningEffort", "gpt-", "claude-opus", "claude-sonnet"]) {
-      assert.ok(!source.includes(pin), `${name} must not contain model pin ${pin}`);
+  // GOV-04: TORTURE never chooses a critic model or effort; the adapters only
+  // forward the caller's selection. No source file names a provider's model,
+  // so none can become a default, and only an adapter passes the settings on.
+  // What each invocation holds with and without a selection is pinned by
+  // tests/critic-configuration.ts.
+  for (const name of readdirSync(path.join(root, "src"), { recursive: true, encoding: "utf8" }).filter((entry) => entry.endsWith(".ts"))) {
+    const source = readFileSync(path.join(root, "src", name), "utf8");
+    assert.doesNotMatch(source, /\bgpt-|\bclaude-(?:opus|sonnet|haiku|fable|\d)/i, `${name} must not name a model`);
+    if (!/^adapters[\\/]reviewer[\\/](?:claude|codex)\.ts$/.test(name)) {
+      assert.ok(!/"--model"|"--effort"|model_reasoning_effort/.test(source), `${name} must leave the runtime's own model and effort flags to the adapters`);
     }
+  }
+  for (const runtime of [createClaudeRuntime(), createCodexRuntime()]) {
+    const request = { scratchDir: "/s", packetPath: "", schemaPath: "/s/schema.json", schemaContent: "{}", outputPath: "/s/out", promptText: "p", timeoutMs: 1 };
+    const flags = (invocation: RuntimeInvocation) => invocation.args.slice(0, -1).join(" ");
+    assert.doesNotMatch(flags(runtime.buildInvocation(request)), /model|effort/, `${runtime.name} passes no model or effort unless the caller selected one`);
+    assert.match(flags(runtime.buildInvocation({ ...request, configuration: { model: "caller-model", effort: "high" } })), /--model caller-model .*effort\W+high/, `${runtime.name} forwards the caller's selection`);
   }
   const promptSource = readFileSync(path.join(root, "prompts", "critic.md"), "utf8");
   assert.ok(promptSource.includes("Do not edit files"), "critic prompt must forbid edits");
@@ -1300,7 +1311,7 @@ function runReviewCycleScenario(): void {
     assert.equal(approve.receipt.kernelVersion, JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).version, "receipt kernel provenance must be the package identity, build metadata included");
     assert.equal(approve.receipt.reviewerBoundary.isolation?.strongIsolationEquivalent, false);
     assert.equal(approve.receipt.reviewerBoundary.runtime?.runtime, "stub");
-    assert.equal(approve.receipt.version, "1.4");
+    assert.equal(approve.receipt.version, "1.6");
     assert.equal(approve.receipt.subject.intentSource, "verbatim-request", "the receipt must carry the declared caller-intent source");
     assert.deepEqual(approve.receipt.subject.workerClaims, ["Changed a.txt line 2", "Added b.txt"], "the receipt must carry the worker's explicit claims");
     assert.deepEqual(approve.receipt.reviewerBoundary.runtime?.execution, completedExecution());
@@ -2658,7 +2669,7 @@ function runVerifyScenario(): void {
     assert.equal(attemptedVerification.verified, true, JSON.stringify(attemptedVerification.violations));
 
     const noProvenance = structuredClone(receipt);
-    (noProvenance.reviewerBoundary as Record<string, unknown>).runtime = null;
+    Object.assign(noProvenance.reviewerBoundary as Record<string, unknown>, { runtime: null, configuration: null });
     expectRule(noProvenance, packet, "verify.reviewer.runtime");
 
     const changedValidation = structuredClone(receipt);

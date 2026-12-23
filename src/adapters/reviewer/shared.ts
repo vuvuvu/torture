@@ -27,12 +27,33 @@ export function findBinary(pathEnv: string, name: string): string | null {
 }
 
 export function runProbeCommand(binaryPath: string, args: string[]): { status: number | null; stdout: string; stderr: string } {
-  const result = spawnSync(binaryPath, args, { encoding: "utf8", timeout: PROBE_TIMEOUT_MS });
+  const result = spawnSync(binaryPath, args, { encoding: "utf8", timeout: PROBE_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 });
   return {
     status: result.status,
     stdout: typeof result.stdout === "string" ? result.stdout : "",
     stderr: typeof result.stderr === "string" ? result.stderr : ""
   };
+}
+
+// The effort names both bundled runtimes accept and send as given. Codex also
+// lists "ultra" (delegates to further agents, and is sent as xhigh) and
+// "persistent" (open-ended work); neither fits one bounded critic.
+// Reference: docs/reviewer-setup.md "Model and effort".
+const CRITIC_EFFORTS: readonly string[] = ["low", "medium", "high", "xhigh", "max"];
+
+export function unsupportedEffort(runtime: string, effort: string | undefined): string | null {
+  return effort === undefined || CRITIC_EFFORTS.includes(effort)
+    ? null
+    : `effort ${JSON.stringify(effort)} is not one TORTURE forwards to ${runtime}; use ${CRITIC_EFFORTS.join(", ")}`;
+}
+
+// Every value recorded flags give an option, in either spelling of it.
+export function optionValues(flags: readonly string[], ...names: string[]): string[] {
+  return flags.flatMap((flag, index) => {
+    if (names.includes(flag)) return [flags[index + 1] ?? ""];
+    const name = names.find((candidate) => candidate.startsWith("--") && flag.startsWith(`${candidate}=`));
+    return name === undefined ? [] : [flag.slice(name.length + 1)];
+  });
 }
 
 export function firstLine(text: string): string | null {
