@@ -102,6 +102,8 @@ export function validateIntent(intent: unknown): Violation[] {
     (supportingFiles as unknown[]).forEach((entry, index) => {
       if (!isPlainObject(entry) || typeof entry.path !== "string" || entry.path.length === 0) {
         violations.push(violation("intent.schema.supportingFiles", `entry ${index} must declare a path`));
+      } else if (["startLine", "endLine"].some((key) => key in entry && !(Number.isInteger(entry[key]) && (entry[key] as number) >= 1)) || ("startLine" in entry) !== ("endLine" in entry)) {
+        violations.push(violation("intent.schema.supportingFiles", `entry ${index} must give startLine and endLine together, as whole numbers from 1, or neither`));
       }
     });
   }

@@ -10,6 +10,7 @@ import { assemblePacket } from "./core/build-packet.ts";
 import { resolveMaxPacketBytes } from "./core/budget.ts";
 import { buildReceipt } from "./core/receipt.ts";
 import { validatePacket } from "./core/packet-schema.ts";
+import { packetView } from "./core/packet-view.ts";
 import { validateIntent } from "./core/validate-intent.ts";
 import { validateJudgment } from "./core/validate-judgment.ts";
 import type {
@@ -39,6 +40,10 @@ import { configurationViolations, recordConfiguration, suppliedConfiguration } f
 import { boundedStderr } from "./adapters/reviewer/shared.ts";
 
 export const DEFAULT_REVIEWER_TIMEOUT_MS = 1800000;
+
+// The same words for every packet: they are part of the recorded policy
+// identity, so what varies by packet belongs in packet/index.json.
+export const PACKET_VIEW_PROMPT = `packet.json is a single line, which your file tools may cut short. packet/index.json holds the same packet laid out for reading. Where a field there is {"file", "lines"}, that file holds the field's whole text and has that many lines. Read packet/index.json and every file it names, to the last line; if a read stops early, continue from where it stopped. You need not read packet.json as well. Cite evidence by the field names, repository paths and original line numbers the packet records, never by a packet/ file name. Line 1 of a supporting file with a line-range selection is line startLine of the original.`;
 
 const JUDGMENT_SCHEMA_PATH = fileURLToPath(new URL("../schemas/judgment.schema.json", import.meta.url));
 const CRITIC_PROMPT_PATH = fileURLToPath(new URL("../prompts/critic.md", import.meta.url));
@@ -753,8 +758,8 @@ function criticCycleSteps(ready: ReadyCycle, progress: CycleProgress, afterInspe
     });
   }
 
-  // K3: one fresh critic from a scratch directory holding only the packet
-  // and the output contract. The pre-critic observation above is the
+  // K3: one fresh critic from a scratch directory holding only the packet,
+  // as hashed and as readable files, and the output contract. The pre-critic observation above is the
   // baseline for the critic boundary: the kernel itself writes nothing
   // inside the review repository (enforced above).
   const { runtime, probe, schemaContent, criticPrompt, configuration } = liveReview;
@@ -766,8 +771,10 @@ function criticCycleSteps(ready: ReadyCycle, progress: CycleProgress, afterInspe
     const outputPath = path.join(scratchDir, "judgment.json");
     mkdirSync(scratchDir, { recursive: true });
     writeFileSync(packetCopyPath, canonicalize(packet));
+    mkdirSync(path.join(scratchDir, "packet"));
+    for (const file of packetView(packet)) writeFileSync(path.join(scratchDir, file.path), file.content);
     writeFileSync(schemaPath, schemaContent);
-    const promptText = `${criticPrompt.trim()}\n\nThe review packet is packet.json in your working directory. Its packetSha256 is ${packet.packetSha256}.`;
+    const promptText = `${criticPrompt.trim()}\n\nThe review packet is packet.json in your working directory. Its packetSha256 is ${packet.packetSha256}.\n\n${PACKET_VIEW_PROMPT}`;
     const request: CriticRequest = {
       scratchDir,
       packetPath: packetCopyPath,
