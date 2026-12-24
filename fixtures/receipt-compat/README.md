@@ -11,6 +11,7 @@ judgment, so every case records a known route and a known list of violations.
 
 | Cases | Receipt / packet | Written by |
 |---|---|---|
+| `v1.7/change-citation-unadmitted` | 1.7 / 1.1 | kernel 0.3.0-rc.6, the `codex` adapter with a fake CLI whose `PASS` for claim:0 cites `lib/planted_e701.js:12`, a file the packet does not hold; BLOCKED, `judgment.citation.unadmitted` |
 | `v1.6/change-model-differs` | 1.6 / 1.1 | kernel 0.3.0-rc.2 (PR #43), the `claude` adapter with a fake CLI that reports another model than the one requested; no critic finding, one unsupported claim |
 | `v1.6/change-omitted-codex` | 1.6 / 1.1 | the same kernel, the `codex` adapter with a fake CLI, nothing requested and nothing reported |
 | `v1.6/snapshot-model-requested` | 1.6 / 1.2 | the same kernel, an inspected snapshot review through the `claude` adapter with a fake CLI |

@@ -1,0 +1,57 @@
+{
+  "packageType": "torture-packet",
+  "version": "1.1",
+  "canonicalization": "packetSha256 is the SHA-256 of the UTF-8 JSON serialization of this packet with object keys recursively sorted and the self-referential packetSha256 and packetBytes fields excluded; packetBytes is the byte length of that canonical form, not of the pretty-printed file",
+  "packetSha256": "84dfbdb75ac1cc2647df11ea8f7b094a8b690361fc709fac61210f5ffee17edb",
+  "packetBytes": 1767,
+  "maxPacketBytes": 180000,
+  "createdAt": "2026-12-24T08:36:32.847Z",
+  "repo": "/home/claude/freeze/work/repo",
+  "base": "de78f9c1e5ea9b6648936cdc317ca9c34e4b5474",
+  "candidate": "6c61b52cd089ad074025dcc453eff4e3a373509a",
+  "mission": "Add B to the limits file.",
+  "acceptanceCriteria": [
+    "config/limits.js exports B."
+  ],
+  "intentSource": "harness",
+  "callerRequest": null,
+  "workerClaims": [
+    "RETRY_LIMIT stays 2."
+  ],
+  "candidateTree": "c8f39bd9b80857a85c77a1d24f9c07ab26d26856",
+  "diff": "diff --git a/config/limits.js b/config/limits.js\nindex 1a4dcad..32a3f95 100644\n--- a/config/limits.js\n+++ b/config/limits.js\n@@ -1,3 +1,4 @@\n // limits\n export const A = 1;\n export const RETRY_LIMIT = 2;\n+export const B = 3;\n",
+  "diffStat": " config/limits.js | 1 +\n 1 file changed, 1 insertion(+)\n",
+  "changedFiles": [
+    "config/limits.js"
+  ],
+  "checkEvidence": [
+    {
+      "command": "grep -n B config/limits.js",
+      "commit": "6c61b52cd089ad074025dcc453eff4e3a373509a",
+      "cwd": "/tmp/torture-checks-dAuUwb/tree",
+      "exitStatus": 0,
+      "timedOut": false,
+      "durationMs": 3,
+      "stdout": "4:export const B = 3;\n",
+      "stderr": ""
+    }
+  ],
+  "supportingContents": [
+    {
+      "path": "config/limits.js",
+      "selection": {
+        "kind": "line-range",
+        "startLine": 1,
+        "endLine": 3
+      },
+      "content": "// limits\nexport const A = 1;\nexport const RETRY_LIMIT = 2;",
+      "includedContentSha256": "08a175f9aa783ac2fb5bc72ce12432504718de8b63e23918aa8341984417b8a1"
+    }
+  ],
+  "knownRisks": [],
+  "omittedEvidence": [],
+  "reviewInstructions": {
+    "doNotEditFiles": true,
+    "outputFormat": "ReviewJudgment"
+  }
+}

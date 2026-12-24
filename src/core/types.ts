@@ -342,7 +342,7 @@ export interface PolicyIdentity {
 
 export interface ReviewReceipt {
   packageType: "torture-receipt";
-  version: "1.6";
+  version: "1.7";
   kernelVersion: string;
   receiptId: string;
   createdAt: string;

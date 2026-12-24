@@ -1,4 +1,5 @@
 import { violation } from "./helpers.ts";
+import { packetView } from "./packet-view.ts";
 import { isHex64, isPlainObject } from "./helpers.ts";
 import { JUDGMENT_STATUSES, validateJudgmentShape } from "./judgment-schema.ts";
 import { PACKET_VERSION, SNAPSHOT_PACKET_VERSION, type CriticJudgment, type ObligationKind, type ReviewPacket, type ValidationResult, type Violation } from "./types.ts";
@@ -17,7 +18,11 @@ import { PACKET_VERSION, SNAPSHOT_PACKET_VERSION, type CriticJudgment, type Obli
 // conformance A2-A7; the validate-judgment fixtures in
 // fixtures/check-plan.json; check plan "frozen receipts from earlier kernels
 // still verify".
-export function validateJudgment({ judgment, packet }: { judgment: unknown; packet: ReviewPacket }): ValidationResult {
+// receiptVersion is the version of the receipt that records (or will record)
+// this validation. Rules added after receipt 1.6 apply only from their own
+// version, so a receipt from an earlier kernel re-validates as it was written
+// (fixtures/receipt-compat/README.md, "Changing a judgment rule").
+export function validateJudgment({ judgment, packet, receiptVersion }: { judgment: unknown; packet: ReviewPacket; receiptVersion?: string }): ValidationResult {
   const violations: Violation[] = validateJudgmentShape(judgment);
   if (!isPlainObject(judgment)) {
     return { valid: false, violations };
@@ -28,11 +33,11 @@ export function validateJudgment({ judgment, packet }: { judgment: unknown; pack
       detail: `judgment is bound to ${judgment.packetSha256} but the reviewed packet is ${packet.packetSha256}`
     });
   }
-  violations.push(...deriveLogicalViolations(judgment as unknown as CriticJudgment, packet));
+  violations.push(...deriveLogicalViolations(judgment as unknown as CriticJudgment, packet, receiptVersion === "1.7"));
   return { valid: violations.length === 0, violations };
 }
 
-function deriveLogicalViolations(judgment: CriticJudgment, packet: ReviewPacket): Violation[] {
+function deriveLogicalViolations(judgment: CriticJudgment, packet: ReviewPacket, citationRule: boolean): Violation[] {
   const violations: Violation[] = [];
   const status = judgment.status;
   if (!JUDGMENT_STATUSES.includes(status)) {
@@ -46,7 +51,7 @@ function deriveLogicalViolations(judgment: CriticJudgment, packet: ReviewPacket)
   // but deriveLogicalViolations must never dereference a non-object: the
   // gate fails closed with violations, it never throws.
   const isPass = (entry: unknown): boolean => isPlainObject(entry) && entry.result === "PASS";
-  const coverage = obligationCoverage(judgment, packet, violations);
+  const coverage = obligationCoverage(judgment, packet, violations, citationRule);
 
   if (status === "APPROVED") {
     // Every recorded finding blocks approval, minor included: findings are
@@ -140,7 +145,7 @@ function deriveLogicalViolations(judgment: CriticJudgment, packet: ReviewPacket)
 // still covers every index passes, so the packet's arrays must keep the
 // intent's order exactly (build-packet.ts).
 // Reference: prompts/critic.md (obligationVerdicts); conformance A2 and A3.
-function obligationCoverage(judgment: CriticJudgment, packet: ReviewPacket, violations: Violation[]): { unmet: number } {
+function obligationCoverage(judgment: CriticJudgment, packet: ReviewPacket, violations: Violation[], citationRule: boolean): { unmet: number } {
   if (packet.version !== PACKET_VERSION && packet.version !== SNAPSHOT_PACKET_VERSION) {
     return { unmet: 0 };
   }
@@ -171,6 +176,11 @@ function obligationCoverage(judgment: CriticJudgment, packet: ReviewPacket, viol
       continue;
     }
     seen.add(key);
+    if (citationRule && !packet.snapshot && entry.result === "PASS") {
+      for (const cited of unadmittedCitations(String(entry.evidence), packet)) {
+        violations.push(violation("judgment.citation.unadmitted", `${key} PASS cites ${cited}, which is not in the packet's admitted evidence`));
+      }
+    }
     if (packet.snapshot && entry.result === "PASS") {
       const criterion = kind === "criterion" ? index : packet.snapshot.claims[index]!.criterion;
       const paths = packet.snapshot.requiredByCriterion[criterion]!;
@@ -200,6 +210,50 @@ function obligationCoverage(judgment: CriticJudgment, packet: ReviewPacket, viol
     violations.push({ rule: "judgment.coverage.missingObligation", detail: `no verdict for ${missing.join(", ")}` });
   }
   return { unmet };
+}
+
+// A change packet's PASS rests on admitted evidence (eligibility), so every
+// path:line it cites must name something the packet contains: a changed
+// file, a supporting file within its admitted lines, or a file of the
+// packet view within its length. Missing citations are not checked here,
+// only wrong ones, so judgments from earlier kernels that cite nothing still
+// verify. Snapshot packets have the stronger rule above. Changed-file line
+// numbers are not checked against the diff.
+// Reference: prompts/critic.md (verdict evidence); docs/trust-model.md.
+const CITATION = /(?<![\w./:@~+-])((?:[\w@~+-][\w@~+.-]*\/)*[\w@~+-][\w@~+.-]*\.[A-Za-z][A-Za-z0-9]*):([0-9]+)(?:[-\u2013]([0-9]+))?/g;
+
+export function unadmittedCitations(evidence: string, packet: ReviewPacket): string[] {
+  const out: string[] = [];
+  let view: { path: string; lines: number }[] | null = null;
+  for (const match of evidence.matchAll(CITATION)) {
+    const [whole, path, first, last] = match as unknown as [string, string, string, string | undefined];
+    const start = Number(first);
+    const end = last === undefined ? start : Number(last);
+    if (path === "packet.json") continue;
+    if (Array.isArray(packet.changedFiles) && packet.changedFiles.includes(path)) continue;
+    if (typeof packet.diff === "string" && (packet.diff.includes(`+++ b/${path}\n`) || packet.diff.includes(`--- a/${path}\n`))) continue;
+    const supporting = (packet.supportingContents ?? []).filter((file) => file.path === path);
+    if (supporting.some((file) => {
+      const from = file.selection.kind === "full-file" ? 1 : file.selection.startLine;
+      const to = file.selection.kind === "full-file" ? file.content.replace(/\n$/, "").split("\n").length : file.selection.endLine;
+      return start >= from && end <= to && start <= end;
+    })) continue;
+    if (supporting.length === 0) {
+      view ??= viewFiles(packet);
+      const file = view.find((entry) => entry.path === path || entry.path === `packet/${path}`);
+      if (file !== undefined && start >= 1 && end <= file.lines && start <= end) continue;
+    }
+    out.push(whole);
+  }
+  return out;
+}
+
+function viewFiles(packet: ReviewPacket): { path: string; lines: number }[] {
+  try {
+    return packetView(packet).map((file) => ({ path: file.path, lines: file.content.replace(/\n$/, "").split("\n").length }));
+  } catch {
+    return [];
+  }
 }
 
 export function invalidResult(violations: Violation[]): ValidationResult {

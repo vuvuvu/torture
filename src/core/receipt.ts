@@ -15,6 +15,11 @@ import type {
   ValidationResult
 } from "./types.ts";
 
+// The receipt version this kernel writes. Receipt 1.7 adds no field: it marks
+// receipts whose judgments were validated under the admitted-citation rule
+// (validate-judgment.ts), so earlier receipts keep verifying unchanged.
+export const RECEIPT_VERSION_WRITTEN = "1.7" as const;
+
 export interface BuildReceiptInput {
   receiptId: string;
   createdAt: string;
@@ -50,7 +55,7 @@ export function buildReceipt(input: BuildReceiptInput): ReviewReceipt {
   };
   return {
     packageType: "torture-receipt",
-    version: "1.6",
+    version: RECEIPT_VERSION_WRITTEN,
     kernelVersion: input.kernelVersion,
     receiptId: input.receiptId,
     createdAt: input.createdAt,

@@ -1,6 +1,6 @@
 # Walkthrough — the single review cycle, stage by stage
 
-This page describes TORTURE 0.3.0-rc.5.
+This page describes TORTURE 0.3.0-rc.6.
 
 TORTURE is a trust kernel that answers one bounded question: **did a
 separate, fresh, non-editing critic find any material problem with this
@@ -137,7 +137,7 @@ worker's explicit `workerClaims`, **at least one declared check**, optional supp
 `knownRisks`/`omittedEvidence` disclosure lists.
 
 This page follows a change review. A pinned snapshot uses intent `"3"`,
-packet 1.2 and receipt 1.6; see the
+packet 1.2 and receipt 1.7; see the
 [review guide](high-level-review.md#pinned-snapshot-explicit-alternative-to-a-change).
 
 **Computed:** pure shape validation. For a change review `intentVersion` must be `"2"` (version `"1"` merged caller intent and

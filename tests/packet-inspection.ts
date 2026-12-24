@@ -179,7 +179,7 @@ try {
     assert.deepEqual(packet.snapshot, snapshot);
     assert.equal(packet.supportingContents[0].content, "candidate");
     for (const key of ["base", "diff", "diffStat", "changedFiles"]) assert.equal(key in packet, false);
-    assert.equal(receipt.version, "1.6");
+    assert.equal(receipt.version, "1.7");
     assert.equal(verifyReceipt({ packet, receipt }).verified, true);
     for (const changed of [{ ...receipt, version: "1.4" }, { ...receipt, subject: { ...receipt.subject, snapshot: { ...snapshot, tree: base } } }]) {
       assert.equal(verifyReceipt({ packet, receipt: changed }).verified, false);

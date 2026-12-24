@@ -2,7 +2,7 @@ import { validateConfigurationRecord } from "./critic-configuration.ts";
 import { isHex64, isPlainObject, violation } from "./helpers.ts";
 import type { Violation } from "./types.ts";
 
-export const RECEIPT_VERSIONS = ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6"] as const;
+export const RECEIPT_VERSIONS = ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7"] as const;
 export type SupportedReceiptVersion = (typeof RECEIPT_VERSIONS)[number];
 
 export function receiptAtLeast(version: SupportedReceiptVersion, minimum: SupportedReceiptVersion): boolean {
@@ -12,7 +12,7 @@ export function receiptAtLeast(version: SupportedReceiptVersion, minimum: Suppor
 // Receipt 1.5 is always a snapshot review and earlier versions never are.
 // From 1.6 one version covers both kinds, and the subject says which.
 export function isSnapshotReceipt(version: SupportedReceiptVersion, subject: Record<string, unknown>): boolean {
-  return version === "1.5" || (version === "1.6" && "snapshot" in subject);
+  return version === "1.5" || (receiptAtLeast(version, "1.6") && "snapshot" in subject);
 }
 
 const INTENT_SOURCE_VALUES = ["verbatim-request", "harness", "worker-reformulation"] as const;

@@ -91,7 +91,10 @@ claim": readers count from 1 and would look at the wrong one.
 
 In each verdict's `evidence`, cite what you examined. The validator rejects a
 judgment that skips, duplicates, or invents an obligation, and rejects
-`APPROVED` unless every verdict is `PASS`.
+`APPROVED` unless every verdict is `PASS`. In a change review, a `PASS` rests
+only on what the packet admitted: every `path:line` it cites must name a
+changed file, or a supporting file at a line its selection includes. The
+validator rejects a `PASS` that cites any other file or line.
 
 For packet 1.2 only (snapshot), there is no change or worker accomplishment.
 Use `snapshot.claims` instead of `workerClaims` for every claim index. Judge

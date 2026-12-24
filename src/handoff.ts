@@ -595,7 +595,7 @@ function assemble(input: HandoffInput, dependencies: HandoffDependencies): Hando
       reviewer: runtime === null ? null : { runtime: runtime.runtime, version: runtime.version, admitted: runtime.admitted },
       // Requested and reported model and effort; null before receipt 1.6,
       // which recorded neither.
-      reviewerConfiguration: verificationState === "verified" && receipt?.version === "1.6" && isPlainObject(reviewer?.configuration)
+      reviewerConfiguration: verificationState === "verified" && (receipt?.version === "1.6" || receipt?.version === "1.7") && isPlainObject(reviewer?.configuration)
         ? viewConfiguration(reviewer.configuration as unknown as CriticConfigurationRecord)
         : null,
       isolation: isolation === null ? null : {

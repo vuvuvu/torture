@@ -42,7 +42,7 @@ the prepared scope is the one you meant. TORTURE owns the mechanics and
 every lifecycle file. You do not save preparation results, write
 `intent.json`, sequence low-level commands or clean up by hand.
 
-This page describes TORTURE 0.3.0-rc.5.
+This page describes TORTURE 0.3.0-rc.6.
 
 ## Two ways to run it
 
@@ -410,7 +410,7 @@ Key fields:
 - `reviewerConfiguration`: the critic model and effort that were `requested`,
   what the runtime `reported`, and a `comparison`; see
   [reviewer setup](reviewer-setup.md#what-the-receipt-records). `null` without
-  a verified receipt 1.6.
+  a verified receipt 1.6 or later.
 - `checks`: each declared check's outcome, read from the verified packet.
 - `lifecycle.state` and `verification.state`: `verified` only when both
   were established. `verification.receiptPath` is the durable receipt.

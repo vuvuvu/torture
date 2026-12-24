@@ -1311,7 +1311,7 @@ function runReviewCycleScenario(): void {
     assert.equal(approve.receipt.kernelVersion, JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).version, "receipt kernel provenance must be the package identity, build metadata included");
     assert.equal(approve.receipt.reviewerBoundary.isolation?.strongIsolationEquivalent, false);
     assert.equal(approve.receipt.reviewerBoundary.runtime?.runtime, "stub");
-    assert.equal(approve.receipt.version, "1.6");
+    assert.equal(approve.receipt.version, "1.7");
     assert.equal(approve.receipt.subject.intentSource, "verbatim-request", "the receipt must carry the declared caller-intent source");
     assert.deepEqual(approve.receipt.subject.workerClaims, ["Changed a.txt line 2", "Added b.txt"], "the receipt must carry the worker's explicit claims");
     assert.deepEqual(approve.receipt.reviewerBoundary.runtime?.execution, completedExecution());

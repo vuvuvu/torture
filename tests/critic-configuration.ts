@@ -147,7 +147,7 @@ try {
       assert.equal(made[0]!.args[made[0]!.args.indexOf("--model") + 1], "listed-model");
       assert.equal(occurrences(made[0]!.args, effortArgument), 1);
       const { receipt } = result;
-      assert.equal(receipt.version, "1.6");
+      assert.equal(receipt.version, "1.7");
       assert.deepEqual(receipt.reviewerBoundary.runtime.invocationFlags, made[0]!.args.slice(0, -1));
       assert.deepEqual(configurationOf(result).requested, { model: { state: "requested", value: "listed-model" }, effort: { state: "requested", value: "high" } });
       // Claude names the model it recorded and never the effort; codex names
@@ -343,7 +343,7 @@ try {
     const artifacts = outcome.result.artifacts as Record<string, string>;
     const packet = json(artifacts.packet!), receipt = json(artifacts.receipt!);
     assert.equal(packet.version, "1.2");
-    assert.equal(receipt.version, "1.6");
+    assert.equal(receipt.version, "1.7");
     assert.deepEqual(outcome.result.unmetObligations, [{ id: "claim:0", obligation: "claim", index: 0, statement: "candidate", result: "UNSUPPORTED", evidence: "No admitted source shows it." }]);
     const { snapshot: _snapshot, ...rest } = receipt.subject;
     for (const subject of [{ ...rest, base }, rest, { ...receipt.subject, base }, { ...receipt.subject, snapshot: null }]) {

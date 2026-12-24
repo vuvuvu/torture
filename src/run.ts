@@ -8,7 +8,7 @@ import { canonicalize, sha256Hex } from "./core/canonical.ts";
 import { deriveRoute, ROUTE_EXIT_CODES } from "./core/derive-route.ts";
 import { assemblePacket } from "./core/build-packet.ts";
 import { resolveMaxPacketBytes } from "./core/budget.ts";
-import { buildReceipt } from "./core/receipt.ts";
+import { buildReceipt, RECEIPT_VERSION_WRITTEN } from "./core/receipt.ts";
 import { validatePacket } from "./core/packet-schema.ts";
 import { packetView } from "./core/packet-view.ts";
 import { validateIntent } from "./core/validate-intent.ts";
@@ -791,7 +791,7 @@ function criticCycleSteps(ready: ReadyCycle, progress: CycleProgress, afterInspe
   }
 
   // K4: deterministic validation plus provenance.
-  const validation: ValidationResult = validateJudgment({ judgment: attempt.judgment, packet });
+  const validation: ValidationResult = validateJudgment({ judgment: attempt.judgment, packet, receiptVersion: RECEIPT_VERSION_WRITTEN });
   const outcomeViolations = validation.valid ? undefined : validation.violations;
 
   // Exit observation: the same closed observation must hold after

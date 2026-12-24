@@ -224,7 +224,7 @@ export function verifyReceipt(input: VerifyReceiptInput): VerifyOutcome {
     violations.push(violation("verify.reviewer.runtime", "a receipt with a judgment must record reviewer runtime provenance"));
   }
 
-  const derivedValidation = validateJudgment({ judgment, packet: packet as unknown as ReviewPacket });
+  const derivedValidation = validateJudgment({ judgment, packet: packet as unknown as ReviewPacket, receiptVersion: typeof receipt.version === "string" ? receipt.version : undefined });
   if (!equalValidation(validation, derivedValidation)) {
     violations.push(
       violation(

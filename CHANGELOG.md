@@ -2,11 +2,18 @@
 
 ## 0.3.0 (planned)
 
-This changelog describes TORTURE **0.3.0-rc.5**, an unpublished development
+This changelog describes TORTURE **0.3.0-rc.6**, an unpublished development
 candidate. Stable 0.3.0 is a future release. The minor version changes because
 0.2.1 cannot verify the new receipts. Upgrade the CLI and the copied skill
 together: the skill stops when the two versions differ.
 
+- A change review's `PASS` verdict may cite only what the packet admitted.
+  Every `path:line` in its `evidence` must name a changed file, a supporting
+  file within its selected lines, or a packet view file within its length;
+  otherwise the judgment is invalid (`judgment.citation.unadmitted`) and the
+  run routes BLOCKED. A verdict that cites nothing is still accepted. The rule
+  applies from receipt 1.7, which adds no field, so earlier receipts verify as
+  they were written.
 - `torture review` accepts a pinned snapshot: an input with `snapshot` reviews
   attributed claims against selected files of one commit, without a base or
   diff. It needs `--inspect-packet`. See the
