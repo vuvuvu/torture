@@ -373,6 +373,7 @@ try {
     assert.deepEqual([handed.findings, handed.unsupportedClaims, handed.unmetObligations], [[], result.unsupportedClaims, result.unmetObligations]);
     const text = renderHuman(result);
     assert.match(text, /Unsupported or ambiguous claims recorded by the critic \(not findings\): 1\n  - \[UNSUPPORTED\] the change is documented\n    Needs: Admit the documentation\./);
+    assert.match(text, /Criteria and claims without a PASS verdict \(not findings; criterion:N and claim:N count from 0\): 1\n/);
     assert.match(text, /- criterion:1 \[UNSUPPORTED\] the change is documented\n    Reason: No documentation is in the packet\./);
   });
 

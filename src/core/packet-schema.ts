@@ -178,7 +178,7 @@ export function validatePacketShape(packet: unknown): Violation[] {
   } else {
     criteria.forEach((entry, index) => {
       if (typeof entry !== "string" || entry.length === 0) {
-        violations.push(violation("packet.schema.acceptanceCriteria", `entry ${index} must be a non-empty string`));
+        violations.push(violation("packet.schema.acceptanceCriteria", `criterion:${index} must be a non-empty string`));
       }
     });
   }
@@ -224,7 +224,7 @@ function validateChange(packet: Record<string, unknown>, violations: Violation[]
   } else {
     changedFiles.forEach((entry, index) => {
       if (typeof entry !== "string" || entry.length === 0) {
-        violations.push(violation("packet.schema.changedFiles", `entry ${index} must be a non-empty string`));
+        violations.push(violation("packet.schema.changedFiles", `changedFiles[${index}] must be a non-empty string`));
       }
     });
   }

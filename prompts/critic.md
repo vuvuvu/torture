@@ -77,6 +77,11 @@ each acceptance criterion (`obligation: "criterion"`, `index` = its 0-based
 position in `acceptanceCriteria`) and one for each worker claim
 (`obligation: "claim"`, `index` = its 0-based position in `workerClaims`).
 
+In every text you write, name an obligation by its address and a few words of
+it, such as `criterion:0 (retries stop at two)` or `claim:2 (...)`. The number
+is the same `index`, counted from 0. Never write "criterion 1" or "the first
+claim": readers count from 1 and would look at the wrong one.
+
 - `PASS`: you looked for evidence that would make the obligation fail, did not
   find it, and relevant observed evidence positively supports the whole
   obligation within its stated scope. Finding no contradiction is not support.

@@ -4,13 +4,16 @@ Dated record, 24 December 2026, for the change after `de02597` (0.3.0-rc.2).
 The sections up to "Expected interpretation" were committed before any
 instruction was edited; the rest was added with the edits. A review of the first
 version (`56202e3`) then led to the changes under "Revision". No live critic was
-called.
+called for any of that. Two calls made after the merge are under "Live checks".
 
 ## What the five Rattle reviews show
 
-The [validation record](0.3.0-rc.1-validation.md) lists five reviews of one
-packet (`packetSha256` `fcb1a0e2…`). Their receipts were read again here. They
-are kept outside the repository because the packet holds third-party source.
+The [validation record](0.3.0-rc.1-validation.md) lists five reviews of the
+same input. Each has its own packet, and so its own `packetSha256`, because a
+packet records its creation time and temporary paths. The five are otherwise
+identical. (This record first gave run 1's hash, `fcb1a0e2…`, as if all five
+shared it.) Their receipts were read again here. They are kept outside the
+repository because the packets hold third-party source.
 
 - The quoted claim says a function's contracts "are lifted into proof
   obligations". All five said that the code joining the two, `Callee::claim`,
@@ -64,8 +67,8 @@ ones. It does not show what a live critic will decide.
 | The requirement itself needs a human decision | `ESCALATE` |
 
 For the Rattle packet, most of the five reviews gave the quoted claim
-`UNSUPPORTED`. That is agreement, not an established answer: nobody has read the
-missing code or settled what "trusted" was meant to cover.
+`UNSUPPORTED`. That was agreement, not an established answer, because nobody had
+read the missing code. "Live checks" says what it shows.
 
 ## Revision
 
@@ -117,6 +120,51 @@ show that a critic judges better, which remains a hypothesis. Only a separately
 authorized live comparison can test it. Because the wording came from the Rattle
 reviews, a better result on that packet alone would not be enough.
 
+## Live checks
+
+Two critic calls after the merge, both Opus 5.6 at high effort, the setting that
+had approved. Both receipts verified. One run each is an observation, not a
+measurement.
+
+| | Same input as the five | Corrected input |
+| --- | --- | --- |
+| Version | 0.3.0-rc.3 | 0.3.0-rc.4 |
+| Packet | `8b828f3d…`, same content as the five | `6b87524f…`, ten more files, criteria reworded as conditions |
+| Route | `LOOP` | `BLOCKED` |
+| `criterion:0`, `criterion:3`, `claim:0`, `claim:3` | `PASS` | `PASS` |
+| `criterion:1`, `claim:1` (contracts become goals) | `UNSUPPORTED` | `UNSUPPORTED` |
+| `criterion:2`, `claim:2` (callers prove the bound) | `UNSUPPORTED` | `UNSUPPORTED` |
+
+The corrected input was meant to show that the critic passes `criterion:1` once
+the evidence is there. Expectations were written down before the call. It did
+not show that, because the input was still incomplete:
+
+- The critic said the step that defines a function's `requires` and `ensures`
+  from the written clauses was missing. That is correct. It is in the same
+  source file as an excerpt that was admitted, before the excerpt starts.
+- It said that `Vec::clone` also calls the accessor, although the input called
+  `Node::sum` the only caller shown. That is correct too.
+
+So both runs withheld `PASS` for gaps that were real when checked against the
+source, and the caller made both mistakes. No run yet shows the new prompt
+passing a long chain of evidence that is complete. Until one does, the prompt
+may be too strict, or may ask for one more step each time.
+
+The pinned source was also read directly. The written clauses become definitions,
+the contract cites those definitions, and the goal is built from the contract and
+the function's MIR. By that reading `claim:1` looks true, and the packets did not
+show it. Nothing was built or proved.
+
+In the first run the critic wrote "criterion 1" for the second criterion.
+0.3.0-rc.4 tells it to write `criterion:1`, counted from 0. In the second run
+every reference used that form. The prompt identity in 0.3.0-rc.4 is:
+
+| | 0.3.0-rc.4 |
+| --- | --- |
+| `prompts/critic.md` | `ca9eb1224c6f6881a424d12c20b3022529003638674d34efcc31c5459f1c7a7b` |
+| Effective, `claude` | `9e472fd6921686116beade0918835851cac5d5833d6c9c12d7cb190027df071f` |
+| Effective, `codex` | `434c64d58f1b6e671d38f128d94a95fd6a7898c548c48babfcace2711fcf9012` |
+
 ## Open questions
 
 - `criticRouting.returnTo` does not say whether evidence repair belongs to
@@ -126,3 +174,5 @@ reviews, a better result on that packet alone would not be enough.
   finding; why it varied is not known.
 - The validator cannot see a `PASS` whose own text names a missing link. Row 4
   relies on the critic. A rule that reads prose would be a new admission rule.
+- How far a chain of evidence must go is not defined. Each added step can expose
+  an earlier one.

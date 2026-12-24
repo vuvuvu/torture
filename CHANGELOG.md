@@ -2,7 +2,7 @@
 
 ## 0.3.0 (planned)
 
-This changelog describes TORTURE **0.3.0-rc.3**, an unpublished development
+This changelog describes TORTURE **0.3.0-rc.4**, an unpublished development
 candidate. Stable 0.3.0 is a future release. The minor version changes because
 0.2.1 cannot verify the new receipts. Upgrade the CLI and the copied skill
 together: the skill stops when the two versions differ.
@@ -54,6 +54,9 @@ together: the skill stops when the two versions differ.
 - The skill asks for evidence that connects the parts of a claim. At the packet
   inspection it separates a packet that must never be sent from an honestly
   disclosed gap that can be.
+- Criteria and claims are named one way: `criterion:0` is the first criterion
+  and `claim:0` the first claim, in the critic's text, the human output, error
+  details and the docs. Recorded indices are unchanged.
 - Known limit: a runtime's report is not proof of the model that answered, and
   neither runtime reports effort. Reviews of the same evidence can end on
   different routes; see the
