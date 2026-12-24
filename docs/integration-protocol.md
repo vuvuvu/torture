@@ -1,6 +1,6 @@
 # TORTURE Integration Protocol
 
-This page describes TORTURE 0.3.0-rc.3.
+This page describes TORTURE 0.3.0-rc.5.
 
 Status: normative baseline. Integrations must meet the requirements below.
 [What integrations must account for](#what-integrations-must-account-for)

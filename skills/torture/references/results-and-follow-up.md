@@ -1,6 +1,6 @@
 # Results and follow-up
 
-Skill version 0.3.0-rc.3. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
+Skill version 0.3.0-rc.5. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
 
 `torture review --json` prints one JSON document. Read it even on a nonzero exit: an early stop still reports what happened. Missing or malformed output is an execution problem, never approval or proof that no critic was invoked. Inspect available records without replaying the review. Read `status` first; it is authoritative for command completion. Report lifecycle, verification, invocation, persistence and cleanup separately, using the actual fields rather than inferring one from another.
 
@@ -100,7 +100,7 @@ For a diagnostic failure, record the stage/command, observed problem, relevant n
 
 ## Summary for the human
 
-Write the summary from the review result. If you discuss individual criterion or claim verdicts, read the persisted receipt's `judgment.obligationVerdicts` at `artifacts.receipt`; their indices are zero-based positions in the packet's criteria and claims. Never re-derive a route, a lifecycle state or a verification state. If the lifecycle is `incomplete` or `unverified`, say so first.
+Write the summary from the review result. If you discuss individual criterion or claim verdicts, read the persisted receipt's `judgment.obligationVerdicts` at `artifacts.receipt`; their indices count from 0 in the packet's criteria and claims, so `criterion:0` is the first. For the human, quote or summarize the criterion or claim beside its address and never give a bare number. Older critics wrote "criterion 1" for `criterion:1`; check which entry they meant. Never re-derive a route, a lifecycle state or a verification state. If the lifecycle is `incomplete` or `unverified`, say so first.
 
 - **Route or stop:** always report `status`; include `problem`, `detail` and `failedStage` for a failure or stop, plus `route` and `routeReason` when set. Never replace a terminal failure with a route alone.
 - **Claim tested:** the mission and criteria from your input, and the worker claims.

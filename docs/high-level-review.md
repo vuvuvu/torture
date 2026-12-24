@@ -42,7 +42,7 @@ the prepared scope is the one you meant. TORTURE owns the mechanics and
 every lifecycle file. You do not save preparation results, write
 `intent.json`, sequence low-level commands or clean up by hand.
 
-This page describes TORTURE 0.3.0-rc.3.
+This page describes TORTURE 0.3.0-rc.5.
 
 ## Two ways to run it
 
@@ -400,7 +400,8 @@ Key fields:
   ambiguous, each with its `claim`, `status` and `requiredResolution`, exactly
   as in the judgment. The judgment gives them no id.
 - `unmetObligations`: every criterion or claim whose verdict is not `PASS`,
-  with an `id` such as `claim:0`, its `statement` from the packet, the `result`
+  with an `id` such as `claim:0` (counted from 0, so `claim:0` is the first
+  claim), its `statement` from the packet, the `result`
   and the critic's `evidence` text as the reason.
   Neither list is a finding, and neither changes `findings` or the route. Read
   them even when `findings` is empty. An empty list means none was recorded.

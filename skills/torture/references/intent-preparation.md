@@ -1,6 +1,6 @@
 # Intent preparation
 
-Skill version 0.3.0-rc.3. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
+Skill version 0.3.0-rc.5. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
 
 The human states the goal. The caller turns it into standalone review intent so the critic needs no worker conversation.
 
@@ -10,7 +10,7 @@ Intent carries two authorities. `mission` and `acceptanceCriteria` are the calle
 
 In a change review `workerClaims` must be non-empty. The one exception is an explicitly requested [pinned snapshot](#pinned-snapshot-input), which reviews existing content rather than a worker's change and requires `workerClaims: []`. When reviewing another worker's change and no explicit claims are available, ask for the missing worker account before running a review. Do not invent claims from the implementation to pass validation. When you are also the worker, state your own actual claims explicitly and keep them separate from the caller's requirements.
 
-Each `acceptanceCriteria` and `workerClaims` entry is one criterion or one claim that can be assessed on its own. The critic gives every entry its own verdict and cites it by its zero-based position in the array (in a pinned snapshot, claims are the `snapshot.claims` entries), not by any label in its text, so an entry that is not a criterion or claim (a heading, a pasted message, a summary of the others) shifts or drops verdicts and can make the judgment invalid.
+Each `acceptanceCriteria` and `workerClaims` entry is one criterion or one claim that can be assessed on its own. The critic gives every entry its own verdict and cites it by its position in the array counted from 0, so `criterion:0` is the first criterion and `claim:0` the first claim (in a pinned snapshot, claims are the `snapshot.claims` entries), not by any label in its text, so an entry that is not a criterion or claim (a heading, a pasted message, a summary of the others) shifts or drops verdicts and can make the judgment invalid.
 
 A commit message, PR description or other worker-authored text is not caller authority. It says what the worker intended or claims to have done, and a review must not let the worker define, or quietly narrow, the standard its own work is judged by. Do not copy such text wholesale into `mission`, `callerRequest` or an extra `workerClaims` entry just to keep it; a source label does not change what the field means. State each claim it makes as its own `workerClaims` entry, which stays untrusted. Only the human's own request, word for word, goes in `callerRequest`, under the `intentSource` rules above. Without that request, a mission you reconstruct from the worker's text is declared `worker-reformulation`: it is your reading, not authenticated caller intent. Keep the source text with your own preparation records, outside the review repository. If relevant source text is already a file in the candidate, such as a changelog entry, you may admit that file as a supporting file. Do not present text from outside the candidate as evidence, and do not use `mission` or `acceptanceCriteria` to stand in for source material you cannot admit. If the critic needs source text it cannot see for a material check, for example whether the claims faithfully represent what the worker said, disclose that in `omittedEvidence`.
 
@@ -162,7 +162,7 @@ The mission, criteria, `intentSource`, `callerRequest`, checks, `knownRisks` and
 | `files[].startLine`, `endLine` | Leave both out for the whole file, or give both for an excerpt: 1-based, inclusive and within the file. |
 | `files[].includedContentSha256` | SHA-256 of exactly what is included. Whole file: every byte, including a final newline. Excerpt: the selected lines joined by LF, with no newline after the last. |
 | `requiredByCriterion` | One non-empty array of paths for each acceptance criterion, in the same order. Every path must be in `files`. |
-| `claims[]` | At least one. `speaker` is who makes the statement. `quote` is the exact text, starting on `line` of the original file, even when `files` selects an excerpt, and lying within that selection. `criterion` is a zero-based index, and `path` must be listed in `requiredByCriterion` for it. |
+| `claims[]` | At least one. `speaker` is who makes the statement. `quote` is the exact text, starting on `line` of the original file, even when `files` selects an excerpt, and lying within that selection. `criterion` is the criterion's position counted from 0, and `path` must be listed in `requiredByCriterion` for it. |
 | `claims[].qualifications` | Required, non-blank. Say what limits the statement: its conditions, its hedges, or what it does not show. If the source states none, say that. |
 
 Quote only what the source says; never write a claim for it or drop a qualifier that changes its meaning. Read the values from the commit, not from working files:

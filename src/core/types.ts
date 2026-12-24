@@ -193,7 +193,9 @@ export interface UnsupportedClaim {
 }
 
 // One verdict per declared obligation, addressed by packet-controlled
-// position: acceptanceCriteria[index] or workerClaims[index].
+// position, counted from 0: acceptanceCriteria[index], and workerClaims[index]
+// or, in a snapshot packet, snapshot.claims[index]. Text names one as
+// `criterion:0` or `claim:0`, never "criterion 1".
 export type ObligationKind = "criterion" | "claim";
 export type ObligationResult = "PASS" | "FAIL" | "UNSUPPORTED";
 

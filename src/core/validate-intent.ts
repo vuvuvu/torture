@@ -91,7 +91,7 @@ export function validateIntent(intent: unknown): Violation[] {
   } else {
     (checks as unknown[]).forEach((check, index) => {
       if (!isPlainObject(check) || !hasContent(check.command)) {
-        violations.push(violation("intent.schema.checks", `check ${index} must declare a command string with non-whitespace content`));
+        violations.push(violation("intent.schema.checks", `checks[${index}] must declare a command string with non-whitespace content`));
       }
     });
   }
@@ -101,9 +101,9 @@ export function validateIntent(intent: unknown): Violation[] {
   } else {
     (supportingFiles as unknown[]).forEach((entry, index) => {
       if (!isPlainObject(entry) || typeof entry.path !== "string" || entry.path.length === 0) {
-        violations.push(violation("intent.schema.supportingFiles", `entry ${index} must declare a path`));
+        violations.push(violation("intent.schema.supportingFiles", `supportingFiles[${index}] must declare a path`));
       } else if (["startLine", "endLine"].some((key) => key in entry && !(Number.isInteger(entry[key]) && (entry[key] as number) >= 1)) || ("startLine" in entry) !== ("endLine" in entry)) {
-        violations.push(violation("intent.schema.supportingFiles", `entry ${index} must give startLine and endLine together, as whole numbers from 1, or neither`));
+        violations.push(violation("intent.schema.supportingFiles", `supportingFiles[${index}] must give startLine and endLine together, as whole numbers from 1, or neither`));
       }
     });
   }
