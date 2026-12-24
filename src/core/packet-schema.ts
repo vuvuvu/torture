@@ -33,7 +33,7 @@ function requireStringArray(object: Record<string, unknown>, key: string, rule: 
   }
   value.forEach((entry, index) => {
     if (typeof entry !== "string" || entry.length === 0) {
-      violations.push(violation(rule, `entry ${index} must be a non-empty string`));
+      violations.push(violation(rule, `${key}[${index}] must be a non-empty string`));
     }
   });
 }
