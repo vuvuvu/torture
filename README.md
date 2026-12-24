@@ -10,14 +10,14 @@ The critic receives the packet in a fresh context. It tries to refute the criter
 
 ## Quick start
 
-This README describes TORTURE **0.3.0-rc.2** and ships in the package with everything setup needs. You need Node.js 24 or 26, Git 2.42 or newer, and a signed-in Claude Code or Codex CLI for live review.
+This README describes TORTURE **0.3.0-rc.3** and ships in the package with everything setup needs. You need Node.js 24 or 26, Git 2.42 or newer, and a signed-in Claude Code or Codex CLI for live review.
 
-1. Install the CLI and copy the bundled skill. Keep `TOOLING_DIR` outside every project you review. Use the `torture-0.3.0-rc.2.tgz` you were given, after comparing its SHA-256 with the handoff, or one built with `npm pack` from a clean checkout of the release commit. This is an unpublished development candidate: npm has no such version, and npm `latest` is an older release.
+1. Install the CLI and copy the bundled skill. Keep `TOOLING_DIR` outside every project you review. Use the `torture-0.3.0-rc.3.tgz` you were given, after comparing its SHA-256 with the handoff, or one built with `npm pack` from a clean checkout of the release commit. This is an unpublished development candidate: npm has no such version, and npm `latest` is an older release.
 
    ```sh
    TOOLING_DIR="$HOME/torture-tools"
    AGENT_SKILLS_DIR="$HOME/.claude/skills"   # Claude Code; Codex uses "$HOME/.agents/skills"
-   npm install --prefix "$TOOLING_DIR" --no-save /absolute/path/to/torture-0.3.0-rc.2.tgz
+   npm install --prefix "$TOOLING_DIR" --no-save /absolute/path/to/torture-0.3.0-rc.3.tgz
    mkdir -p "$AGENT_SKILLS_DIR/torture"
    cp -R "$TOOLING_DIR/node_modules/torture/skills/torture/." "$AGENT_SKILLS_DIR/torture/"
    ```
@@ -29,7 +29,7 @@ This README describes TORTURE **0.3.0-rc.2** and ships in the package with every
 3. Ask the agent to run the readiness check through its own shell tool:
 
    ```sh
-   torture doctor --expect-version 0.3.0-rc.2
+   torture doctor --expect-version 0.3.0-rc.3
    ```
 
    Exit 0 means ready. Otherwise each entry in `problems` names a cause; the skill's [doctor problems](skills/torture/references/environment-and-diagnostics.md#doctor-problems) table gives the remedies.

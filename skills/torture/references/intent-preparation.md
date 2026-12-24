@@ -1,6 +1,6 @@
 # Intent preparation
 
-Skill version 0.3.0-rc.2. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
+Skill version 0.3.0-rc.3. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
 
 The human states the goal. The caller turns it into standalone review intent so the critic needs no worker conversation.
 
@@ -52,7 +52,7 @@ Do not default to `HEAD~1`. If the user asks about current work and the source h
 
 Preparation uses a disposable repository outside the source and makes any temporary candidate commit only there. It does not write to the source. In current mode it refuses tracked entries Git marks assume-unchanged or skip-worktree, without clearing the flags. Use a checkout without those flags or select a committed candidate. The scope can include unrelated work, since preparation includes all non-ignored untracked files.
 
-Preparation does not include uncommitted files inside a submodule; for initialized submodules whose dirty working state it observes, it reports the exclusion in the scope's `omittedEvidence`. Ignored untracked files are never enumerated or included (a file explicitly staged in the source index stays tracked even if it matches an ignore rule). Check yourself whether any ignored file materially affects the requested review; if so, incorporate it into the candidate with a disclosed method, or list it in `omittedEvidence` and narrow or block the claim. Do not call a candidate complete when material files are absent.
+Preparation does not include uncommitted files inside a submodule; for initialized submodules whose dirty working state it observes, it reports the exclusion in the scope's `omittedEvidence`. Ignored untracked files are never enumerated or included (a file explicitly staged in the source index stays tracked even if it matches an ignore rule). Check yourself whether any ignored file materially affects the requested review; if so, incorporate it into the candidate with a disclosed method, or list it in `omittedEvidence` and leave the claim as stated. Do not call a candidate complete when material files are absent.
 
 ## Write the semantic input
 
@@ -87,13 +87,22 @@ At least one meaningful check is required. Each check runs in its own fresh extr
 
 Before finalising the intent, for every declared acceptance criterion and worker claim, name what would defeat it or leave it unsupported: a candidate behaviour, code path, check observation or missing fact. Then select evidence capable of revealing that failure: checks already in the candidate, and the diff and supporting files that show what those checks exercise, including unchanged context and adverse code paths. Prioritise material challenges: an item is material when, if it were false or stayed untested, the review could not support approval without changing the candidate, narrowing a claim or adding evidence. A passing check that never exercises a claim is not evidence for it. One check may cover several items, but every criterion and claim stays declared and the critic still judges each one.
 
+Then check that the evidence is enough for what each item says:
+
+- **Scope.** Match the evidence to the wording. One caller or example does not support "every". Keep the caller's wording and each quotation's qualifications.
+- **Connections.** When a claim joins parts, such as a contract and the goal that proves it, admit the code that joins them, not only each part. A name that admitted code calls or imports at that point, and that no admitted file defines, marks a missing link.
+- **Criteria you write.** State a condition the evidence can meet or fail. "Trace X and identify missing links" can be met by naming the gap. Do not reword criteria the human or a harness supplied.
+- **Trust.** If a qualification calls something trusted, name exactly what. Do not use it to cover a link the claim is about.
+
+If you cannot find evidence that an item needs, name that specific gap in `omittedEvidence` and leave the item as stated. One reasonable search is enough. Do not keep searching, or reword the item, until the packet looks likely to pass.
+
 Do not avoid a relevant check or leave out a relevant file because it makes a claim harder to approve. Observations made during preparation are not independently admitted evidence unless their relevant contents are captured in the packet as the diff, supporting files or a declared check's recorded output. They may inform `workerClaims` or `knownRisks`, but those declarations are not evidence and must not replace the captured observations; do not rewrite caller `acceptanceCriteria` to match what you observed. Disclose an untested material premise, including one in the mission, in `knownRisks`, and a missing material source or observation in `omittedEvidence`. Neither declaration is evidence that the premise is true or false. A suspected concrete failure becomes evidence only as a declared check's recorded output, for example a read-only probe that prints the values in question. Never claim a probe ran when it did not.
 
 Do not add test files or otherwise change the candidate to prepare the review; that changes the subject. A short inline check command is acceptable only if it is read-only toward source and shared state, readable, and deterministic enough to interpret; it is still your code, not independent verification. The check runner is not an operating-system sandbox: run nothing destructive, change no production or shared state, expose no secrets, and avoid network-dependent probes unless the environment is known to allow them; disclose a probe you cannot run safely instead. A negative test must exit zero when the expected failure handling is correct. Any failed or timed-out check prevents `APPROVED`, even when the probe or its environment failed rather than the candidate, so avoid fragile bespoke probes.
 
 Checks are selected before the review and executed during it, before the one critic call; you cannot see their results and revise the selection within that review. If no meaningful criterion or claim, or no legitimate check, can be declared, stop before calling `torture review` and explain the limitation; never invent a criterion or check to pass validation. Otherwise review with the gap disclosed. The critic, not you, judges the claims.
 
-Records, packet and receipt are written to one new `review-*` directory under `~/.torture/runs` (or `$TORTURE_HOME/runs` when `TORTURE_HOME` is set to an absolute path), whatever the invocation directory. Use `--out` only when a harness or CI needs a specific location, and keep it outside the source. These directories are retained after the review repository is removed; they contain your input, source, diffs and check output. A packet over budget calls for less irrelevant context or an honestly narrower mission, never silent omission of material evidence.
+Records, packet and receipt are written to one new `review-*` directory under `~/.torture/runs` (or `$TORTURE_HOME/runs` when `TORTURE_HOME` is set to an absolute path), whatever the invocation directory. Use `--out` only when a harness or CI needs a specific location, and keep it outside the source. These directories are retained after the review repository is removed; they contain your input, source, diffs and check output. A packet over budget calls for less irrelevant context, or a narrower mission that the human agreed to, never silent omission of material evidence.
 
 ## Pinned snapshot input
 

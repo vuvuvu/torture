@@ -1,7 +1,9 @@
 # Evidence sufficiency review
 
 Dated record, 24 December 2026, for the change after `de02597` (0.3.0-rc.2).
-It was written before any instruction was edited. No live critic was called.
+The sections up to "Expected interpretation" were committed before any
+instruction was edited; the rest was added with the edits. No live critic was
+called.
 
 ## What the five Rattle reviews show
 
@@ -63,3 +65,36 @@ ones. It does not show what a live critic will decide.
 For the Rattle packet this gives `UNSUPPORTED` for the quoted claim, an
 `EVIDENCE_GAP` finding and `LOOP`: admitted `stating.rt` calls the missing code
 and imports it from a named crate.
+
+## Outcome
+
+Every row above was corrected in 0.3.0-rc.3: rows 1 to 5 in `prompts/critic.md`
+and the integration protocol, 6 and 7 in `intent-preparation.md`, 8 and 10 in
+`evidence-guide.md`, 9 in `results-and-follow-up.md`, and 2 and 10 in
+`routes.md`. Schemas, admission rules, route precedence, packets, receipts and
+the inspection mechanism are unchanged.
+
+The prompt identity changed. The effective value is what a receipt records as
+`effectiveCriticPromptSha256`; the earlier `claude` value is the one in the five
+Rattle receipts.
+
+| | 0.3.0-rc.2 | 0.3.0-rc.3 |
+| --- | --- | --- |
+| `prompts/critic.md` | `b74519d917efa029b8a003f93ccaf6d95bcec1f5a32ae6c94c6241ddd9d95804` | `867263417fca2096be3ec5f1450910123cdbd9577ee50aa102ec6b46c4beef9c` |
+| Effective, `claude` | `c29290bd235cd859d9cbf680b92d794c286709de5867e56310e15b4667c93390` | `4cfa5697a724a613139e46173b8b88bac92d62d2c99830e15df418c3ced80fa8` |
+| Effective, `codex` | `daee02e2aeba464769f6eb2d77f6e4a16bf8c7542c2f7405ae5b2b619f2499c2` | `d2896141daa961a6fb3274b671124f282bcfe9ca5cd67ca1ca2a7edd346a0efd` |
+
+That a critic follows the new wording more consistently is a hypothesis. Only a
+separately authorized live comparison can test it.
+
+## Open questions
+
+- A review can hold one gap with a known repair and another without. Both
+  `LOOP` and `BLOCKED` then fit, and no rule chooses.
+- `criticRouting.returnTo` does not say whether evidence repair belongs to
+  `Worker` or `Planner`. The runs used both. It is a label with no effect.
+- Two of the five Rattle reviews also reported that the mission was narrower
+  than the caller's request, and three did not. The prompt already asks for that
+  finding; why it varied is not known.
+- The validator cannot see a `PASS` whose own text names a missing link. Row 4
+  relies on the critic. A rule that reads prose would be a new admission rule.

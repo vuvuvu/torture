@@ -2,7 +2,7 @@
 
 ## 0.3.0 (planned)
 
-This changelog describes TORTURE **0.3.0-rc.2**, an unpublished development
+This changelog describes TORTURE **0.3.0-rc.3**, an unpublished development
 candidate. Stable 0.3.0 is a future release. The minor version changes because
 0.2.1 cannot verify the new receipts. Upgrade the CLI and the copied skill
 together: the skill stops when the two versions differ.
@@ -44,6 +44,15 @@ together: the skill stops when the two versions differ.
 - `torture review` and `torture handoff` return `unsupportedClaims` and
   `unmetObligations` beside `findings`, so a review with no finding still shows
   what the critic could not establish. Routes and judgments are unchanged.
+- The critic prompt says when evidence is enough for `PASS`, when missing
+  evidence is also a finding, and which route follows. `LOOP` needs a finding
+  that names a concrete repair, which can be evidence to admit; `BLOCKED` is for
+  a gap with no known repair. New receipts record a different prompt identity.
+  Admission rules, schemas and route precedence are unchanged, and the effect on
+  live reviews has not been measured. See the
+  [review record](docs/maintainer/evidence-sufficiency-review.md).
+- The skill asks for evidence that connects the parts of a claim. At the packet
+  inspection it separates a gap you can correct from one to disclose.
 - Known limit: a runtime's report is not proof of the model that answered, and
   neither runtime reports effort. Reviews of the same evidence can end on
   different routes; see the

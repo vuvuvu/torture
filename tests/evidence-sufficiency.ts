@@ -3,6 +3,7 @@
 // refuse each contradictory one. A canned judgment shows what the kernel
 // accepts; it says nothing about what a live critic decides.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { deriveRoute } from "../src/core/derive-route.ts";
 import type { JudgmentStatus, ReviewPacket } from "../src/core/types.ts";
 import { validateJudgment } from "../src/core/validate-judgment.ts";
@@ -137,6 +138,30 @@ test("limit: a snapshot PASS needs an admitted location, which does not make the
   const approve = (evidence: string) => judgment("APPROVED", "PASS", evidence, { obligationVerdicts: [verdict("criterion", "PASS", evidence), verdict("claim", "PASS", evidence)] });
   assert.ok(decide(packet, approve("the source shows it")).rules.includes("judgment.coverage.snapshotLocation"));
   assert.deepEqual(decide(packet, approve("src/state.rs:1 is a comment")).rules, []);
+});
+
+// The critic, the caller and the protocol are told the same thing. Presence only.
+test("the prompt, the skill and the protocol state the same evidence rules", () => {
+  const flat = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8").replace(/\s+/g, " ");
+  const statements: [string, string[]][] = [
+    ["prompts/critic.md", [
+      "Finding no contradiction is not support.", "This does not mean the obligation is false.", "not a claim about every one",
+      "the evidence must show the connection, not only each part", "does not make the line relevant or enough",
+      "is no reason to withhold `PASS`", "do not invent one or record a finding for the gap",
+      "Use `LOOP` when a finding names a concrete repair that keeps the task as stated", "the packet shows no concrete repair. Name exactly what is missing",
+      "Use `ESCALATE` when the next step is a human decision", "Do not offer narrowing them as a repair"
+    ]],
+    ["docs/integration-protocol.md", ["it does not mean false", "One example does not support a universal claim", "It is also a finding when the packet shows a concrete repair", "a finding names a concrete repair that keeps the task as stated"]],
+    ["docs/routes.md", ["a finding names a concrete repair that keeps the task as stated", "an evidence repair keeps the same candidate", "the packet shows no concrete repair"]],
+    ["skills/torture/references/intent-preparation.md", ["admit the code that joins them, not only each part", "name that specific gap in `omittedEvidence` and leave the item as stated", "Do not keep searching, or reword the item"]],
+    ["skills/torture/references/evidence-guide.md", ["first ask whether you can correct it", "Expect `UNSUPPORTED` for that item; it is an honest result", "Do not decline again and again"]],
+    ["skills/torture/references/results-and-follow-up.md", ["it does not say the work is wrong", "report what it could not establish from `unsupportedClaims` and `unmetObligations`"]]
+  ];
+  for (const [file, sentences] of statements) {
+    const text = flat(file);
+    for (const sentence of sentences) assert.ok(text.includes(sentence), `${file} must state "${sentence}"`);
+  }
+  assert.ok(!flat("prompts/critic.md").includes("an unmet obligation is a finding"), "a gap is not a finding merely because a verdict is not PASS");
 });
 
 console.log(`evidence sufficiency: PASS (${completed} tests)`);
