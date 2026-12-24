@@ -71,10 +71,12 @@
         "type": "object",
         "required": ["path"],
         "properties": {
-          "path": { "type": "string", "minLength": 1 }
-        }
+          "path": { "type": "string", "minLength": 1 },
+          "startLine": { "type": "integer", "minimum": 1 }, "endLine": { "type": "integer", "minimum": 1 }
+        },
+        "if": { "required": ["startLine"] }, "then": { "required": ["endLine"] }, "else": { "not": { "required": ["endLine"] } }
       },
-      "description": "Optional files read from the candidate commit and embedded (content-hashed) in the packet. Null is accepted and treated as absent."
+      "description": "Optional files read from the candidate commit and embedded (content-hashed) in the packet: the whole file, or the lines from startLine to endLine (1-based, inclusive, both or neither, within the file). Null is accepted and treated as absent."
     },
     "knownRisks": {
       "type": ["array", "null"],

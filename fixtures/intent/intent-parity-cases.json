@@ -491,6 +491,102 @@
       "name": "disclosure entries with content are accepted by both",
       "expectedValid": true,
       "intent": { "intentVersion": "2", "intentSource": "harness", "workerClaims": ["Added retries"], "repo": "/tmp/scenario-repo", "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0", "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f", "mission": "Add the retry policy.", "acceptanceCriteria": ["Transient 503s retry twice"], "checks": [{ "command": "npm test" }], "knownRisks": [" Retry storm risk "], "omittedEvidence": ["Load test not run"] }
+    },
+    {
+      "name": "supporting file excerpt is accepted by both",
+      "expectedValid": true,
+      "intent": {
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "command": "npm test" }],
+        "supportingFiles": [{ "path": "src/retry.ts", "startLine": 1, "endLine": 1 }]
+      }
+    },
+    {
+      "name": "supporting file with startLine only is rejected by both",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "command": "npm test" }],
+        "supportingFiles": [{ "path": "src/retry.ts", "startLine": 1 }]
+      }
+    },
+    {
+      "name": "supporting file with endLine only is rejected by both",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "command": "npm test" }],
+        "supportingFiles": [{ "path": "src/retry.ts", "endLine": 4 }]
+      }
+    },
+    {
+      "name": "supporting file with line 0 is rejected by both",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "command": "npm test" }],
+        "supportingFiles": [{ "path": "src/retry.ts", "startLine": 0, "endLine": 4 }]
+      }
+    },
+    {
+      "name": "supporting file with a fractional line is rejected by both",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "command": "npm test" }],
+        "supportingFiles": [{ "path": "src/retry.ts", "startLine": 1, "endLine": 2.5 }]
+      }
+    },
+    {
+      "name": "supporting file with a null range is rejected by both",
+      "expectedValid": false,
+      "intent": {
+        "intentVersion": "2",
+        "intentSource": "worker-reformulation",
+        "workerClaims": ["Added the retry policy"],
+        "repo": "/tmp/scenario-repo",
+        "base": "c0ce163714549ab91c27eb2b0899888da08fe7a0",
+        "candidate": "0db4b1206db83cdc1aa2136159a8b62cfaff2f4f",
+        "mission": "Add the retry policy and nothing else.",
+        "acceptanceCriteria": ["Transient 503s retry twice"],
+        "checks": [{ "command": "npm test" }],
+        "supportingFiles": [{ "path": "src/retry.ts", "startLine": null, "endLine": null }]
+      }
     }
   ]
 }

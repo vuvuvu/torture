@@ -22,7 +22,7 @@ import { createClaudeRuntime } from "./src/adapters/reviewer/claude.ts";
 import { createCodexRuntime } from "./src/adapters/reviewer/codex.ts";
 import { spawnDetached } from "./src/adapters/reviewer/shared.ts";
 import { buildRunCommandOutput } from "./src/cli-output.ts";
-import { policyIdentityFor, resolveReviewerTimeoutMs, runCycle } from "./src/run.ts";
+import { PACKET_VIEW_PROMPT, policyIdentityFor, resolveReviewerTimeoutMs, runCycle } from "./src/run.ts";
 import { verifyReceipt } from "./src/verify.ts";
 import type { CriticRequest, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "./src/ports/reviewer-runtime.ts";
 import type { ArtifactStorePort } from "./src/ports/artifact-store.ts";
@@ -1326,7 +1326,7 @@ function runReviewCycleScenario(): void {
       const packet = JSON.parse(readFileSync(request.packetPath, "utf8"));
       writeJudgmentFile(request.outputPath, approvedJudgment(packet.packetSha256));
     };
-    const kernelPrompt = (source: string): string => `${source.trim()}\n\nThe review packet is packet.json in your working directory. Its packetSha256 is <packetSha256>.`;
+    const kernelPrompt = (source: string): string => `${source.trim()}\n\nThe review packet is packet.json in your working directory. Its packetSha256 is <packetSha256>.\n\n${PACKET_VIEW_PROMPT}`;
     const policy = approve.receipt.policyIdentity;
     assert.ok(policy, "an approved receipt must record the critic policy identity");
     assert.equal(policy.effectiveCriticPromptSha256, sha256Hex(kernelPrompt(readFileSync(CRITIC_PROMPT_PATH, "utf8"))), "the prompt hash must identify the exact prompt the reviewer received, packet hash abstracted");

@@ -1,6 +1,6 @@
 # Intent preparation
 
-Skill version 0.3.0-rc.4. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
+Skill version 0.3.0-rc.5. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
 
 The human states the goal. The caller turns it into standalone review intent so the critic needs no worker conversation.
 
@@ -82,6 +82,8 @@ Write the caller-owned fields to a JSON file outside the source repository, or p
 Replace example values with observed facts. Leave out `intentVersion`, `repo`, `base` and `candidate`: `torture review` binds them to the subject it prepared and appends every omission preparation reported to your `omittedEvidence`. Use only the field names shown, plus `snapshot` for a pinned snapshot: any other top-level key stops the review as needs-input, and an empty or whitespace-only `knownRisks` or `omittedEvidence` entry is refused. This file is your semantic input; every other file the review writes is a tool-owned lifecycle record that you do not create, edit or pass back.
 
 At least one meaningful check is required. Each check runs in its own fresh extraction of committed candidate files without `.git` or preinstalled `node_modules`, so put dependency setup in the same command, for example `npm ci && npm test`. Checks run on the user's machine with normal access. Select relevant supporting files from the candidate, including unchanged context when necessary. Record consequential omissions in `omittedEvidence` and known limitations in `knownRisks`.
+
+**Attach what the diff does not show.** The whole diff is always in the packet, so a file the change adds needs no entry. When an item depends on part of a file, give that part: `{ "path": "src/retry-policy.ts", "startLine": 40, "endLine": 95 }` (1-based, inclusive, both or neither). Take whole functions, with the conditions, definitions and callers the item relies on; one file may have several entries. Attach the whole file when it is short, when the item is about all of it, or when you are not sure which part matters. An excerpt leaves out irrelevant text. It is never a way to make an item easier to approve or to fit the budget by hiding evidence: if you leave out a part that bears on an item, name it in `omittedEvidence`.
 
 ### Choose evidence that could expose failure
 

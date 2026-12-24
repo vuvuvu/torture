@@ -1,6 +1,6 @@
 # Governance
 
-This page describes TORTURE 0.3.0-rc.4.
+This page describes TORTURE 0.3.0-rc.5.
 
 TORTURE makes a small set of product guarantees. This document states each
 guarantee, what enforces it in this repository, and where its boundary lies.

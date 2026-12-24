@@ -2,7 +2,7 @@
 
 ## 0.3.0 (planned)
 
-This changelog describes TORTURE **0.3.0-rc.4**, an unpublished development
+This changelog describes TORTURE **0.3.0-rc.5**, an unpublished development
 candidate. Stable 0.3.0 is a future release. The minor version changes because
 0.2.1 cannot verify the new receipts. Upgrade the CLI and the copied skill
 together: the skill stops when the two versions differ.
@@ -62,6 +62,14 @@ together: the skill stops when the two versions differ.
   different routes; see the
   [validation record](docs/maintainer/0.3.0-rc.1-validation.md).
 - The skill's evidence guide adds a packet inspection checklist.
+- The critic also gets the packet as files it can read by line:
+  `packet/index.json` and one file for each long text. `packet.json` is one
+  line, and Claude Code returned only the start of a large one unless the
+  critic asked again. The packet, its hash and its budget are unchanged. New
+  receipts record a different `effectiveCriticPromptSha256`.
+- The intent schema and skill describe `startLine` and `endLine` for
+  `supportingFiles` in a change review. They already worked. A malformed range
+  is now refused as an invalid intent.
 - The skill tells agents to check sandbox limits before doctor and request
   native approval for commands that need it, without bypassing a denial.
   It sets a 4-hour inspection limit when a person may have to
