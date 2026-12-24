@@ -459,15 +459,24 @@ working directory:
 flowchart TB
     subgraph scratch["Ephemeral scratch directory (critic's cwd)"]
         PK["packet.json — canonical copy of the packet"]
+        PV["packet/ — the same packet as readable files"]
         SJ["judgment.schema.json — the output contract"]
         OJ["judgment.json — where the answer must land"]
     end
     PROMPT["Critic prompt +<br/>'echo packetSha256 exactly'"] --> CLI["reviewer CLI with<br/>read-only + ephemeral +<br/>structured-output flags"]
     PK --> CLI
+    PV --> CLI
     SJ --> CLI
     CLI --> OJ
     REPO["Target repository —<br/>not present in the scratch dir"] -.->|"already reduced to<br/>the packet's evidence"| PK
 ```
+
+The canonical copy is one line, which reviewer file tools may cut short on a
+large packet. `packet/index.json` therefore holds the same packet with line
+breaks, and each long text (the diff, check output, supporting content) is its
+own file that the index names. These files add and drop nothing, have names
+fixed by the kernel, are deleted with the scratch directory, and are not part
+of the receipt. The kernel cannot tell whether a critic read them all.
 
 The packet is copied in canonical JSON, including its hash and byte-count
 fields. The hash and byte count both exclude those two self-referential
@@ -512,7 +521,7 @@ spawn failure, and adapter-boundary error.
 means each review is a first impression, not a continuation of a
 conversation that could have been steered. The packet is the intended
 review context: the scratch directory deliberately contains only the
-packet, the judgment schema, and the answer file — the reviewed
+packet in its two forms, the judgment schema, and the answer file — the reviewed
 repository is not copied in — and the prompt instructs the critic to
 judge only the packet. That context boundary is a contract about what is
 supplied, not a strong operating-system or filesystem isolation

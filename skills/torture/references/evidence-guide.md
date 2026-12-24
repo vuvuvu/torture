@@ -28,6 +28,7 @@ A short checklist for steps 1, 2, 4 and 6 of the skill. It adds no field, comman
 This applies to an opt-in `--inspect-packet` review (see step 5 of the skill) and to every pinned snapshot, where inspection is mandatory. At the pause, the checks have run and the critic has not. Read the file at `packetPath` and decide:
 
 - **Scope.** The packet's base, candidate and changed paths (for a snapshot, the items [below](#inspecting-a-snapshot-packet)) match the scope you accepted, and its input matches your current draft. A packet captured before your last edit does not show that edit.
+- **Excerpts.** No excerpt in `supportingContents` cuts off a condition, definition or caller that an item depends on.
 - **Check output vs assertion.** For each check, does the recorded stdout and stderr show the value or assertion you intended? Watch for a green no-op, a skipped test, or output that would look the same if the claim were false.
 - **Missing evidence.** Look for supporting files or unchanged context you meant to include that are absent, and for omissions the packet does not disclose.
 - **Sensitivity.** The packet goes to the reviewer's hosted model. Decline if it holds secrets or unrelated private files.
