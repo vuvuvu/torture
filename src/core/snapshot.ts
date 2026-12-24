@@ -32,20 +32,20 @@ export function snapshotViolations(record: Record<string, unknown>, packet: bool
         files.has(file.path) || file.commit !== subject.commit || !objectId(file.blob) || !isHex64(file.includedContentSha256) ||
         (("startLine" in file || "endLine" in file) && (!Number.isSafeInteger(file.startLine) || !Number.isSafeInteger(file.endLine) ||
           Number(file.startLine) < 1 || Number(file.endLine) < Number(file.startLine)))) {
-      fail(`Invalid or wrong-revision evidence reference ${index}`);
+      fail(`Invalid or wrong-revision evidence reference: files[${index}]`);
       continue;
     }
     files.set(file.path, index);
   }
   for (const [index, required] of subject.requiredByCriterion.entries()) {
-    if (!Array.isArray(required) || !required.length) fail(`Evidence gap for criterion ${index}`);
-    else for (const path of required) if (!text(path) || !files.has(path)) fail(`Evidence gap for criterion ${index}: ${JSON.stringify(path)}`);
+    if (!Array.isArray(required) || !required.length) fail(`Evidence gap for criterion:${index}`);
+    else for (const path of required) if (!text(path) || !files.has(path)) fail(`Evidence gap for criterion:${index}: ${JSON.stringify(path)}`);
   }
   for (const [index, claim] of subject.claims.entries()) {
     if (!isPlainObject(claim) || !text(claim.speaker) || !text(claim.quote) || !text(claim.qualifications) ||
         !text(claim.path) || !files.has(claim.path) || !Number.isSafeInteger(claim.line) || Number(claim.line) < 1 ||
         !Number.isSafeInteger(claim.criterion) || !Array.isArray(subject.requiredByCriterion[Number(claim.criterion)]) ||
-        !subject.requiredByCriterion[Number(claim.criterion)].includes(claim.path)) fail(`Missing attribution or evidence for claim ${index}`);
+        !subject.requiredByCriterion[Number(claim.criterion)].includes(claim.path)) fail(`Missing attribution or evidence for claim:${index}`);
   }
   if (packet) {
     if (!Array.isArray(record.checkEvidence) || !record.checkEvidence.length || record.checkEvidence.some(check =>

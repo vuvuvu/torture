@@ -518,7 +518,7 @@ function claimLines(result: Record<string, unknown>): string[] {
     }
   }
   if (Array.isArray(result.unmetObligations) && result.unmetObligations.length > 0) {
-    lines.push(`Criteria and claims without a PASS verdict (not findings): ${result.unmetObligations.length}`);
+    lines.push(`Criteria and claims without a PASS verdict (not findings; criterion:N and claim:N count from 0): ${result.unmetObligations.length}`);
     for (const entry of result.unmetObligations.filter(isRecord)) {
       lines.push(`  - ${String(entry.id)} [${String(entry.result)}] ${String(entry.statement)}`, `    Reason: ${String(entry.evidence)}`);
     }

@@ -45,7 +45,7 @@ function requireStringArray(value: unknown, rule: string, violations: Violation[
   }
   value.forEach((entry, index) => {
     if (typeof entry !== "string" || entry.length === 0) {
-      violations.push(violation(rule, `entry ${index} must be a non-empty string`));
+      violations.push(violation(rule, `${rule.slice(rule.lastIndexOf(".") + 1)}[${index}] must be a non-empty string`));
     }
   });
 }
@@ -231,7 +231,7 @@ function validateRecordedValidation(value: unknown, violations: Violation[]): vo
   }
   value.violations.forEach((entry, index) => {
     if (!isPlainObject(entry)) {
-      violations.push(violation("verify.validation.violations", `entry ${index} must be a JSON object`));
+      violations.push(violation("verify.validation.violations", `violations[${index}] must be a JSON object`));
       return;
     }
     requireNonEmptyString(entry, "rule", "verify.validation.violations.rule", violations);

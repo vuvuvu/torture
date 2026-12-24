@@ -1,6 +1,6 @@
 # Review routes
 
-This page describes TORTURE 0.3.0-rc.3.
+This page describes TORTURE 0.3.0-rc.4.
 
 TORTURE resolves a completed review to one of four routes.
 

@@ -185,7 +185,7 @@ test("the prompt, the skill and the protocol state the same evidence rules", () 
       "do not invent one or record a finding for the gap", "not by whether you can suggest an action", "Take the first that applies, and report every finding and gap",
       "1. Use `ESCALATE` when a decision that belongs to a human prevents resolution", "2. Use `BLOCKED` when something indispensable",
       "3. Use `LOOP` when every remaining material issue has a concrete, feasible repair", "does not repair missing evidence or turn `BLOCKED` into `LOOP`",
-      "propose it to the caller", "never approve the narrower one in its place"
+      "In every text you write, name an obligation by its address", "Never write \"criterion 1\"", "propose it to the caller", "never approve the narrower one in its place"
     ]],
     ["docs/integration-protocol.md", ["it does not mean false", "exhaustive evidence or an invariant shown to hold for every case can", "otherwise `BLOCKED` when something indispensable", "The critic may propose a narrower claim"]],
     ["docs/routes.md", ["every remaining material issue has a concrete, feasible repair", "an evidence repair keeps the same candidate", "otherwise `BLOCKED` if something indispensable", "is not a repair for missing evidence"]],
