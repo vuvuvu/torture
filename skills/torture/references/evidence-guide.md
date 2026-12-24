@@ -1,6 +1,6 @@
 # Evidence guide
 
-Skill version 0.3.0-rc.2. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
+Skill version 0.3.0-rc.3. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
 
 A short checklist for steps 1, 2, 4 and 6 of the skill. It adds no field, command or authority; [intent preparation](intent-preparation.md) and [results and follow-up](results-and-follow-up.md) stay the rules. Steps 2 and 3 below select a change; for an explicitly requested pinned snapshot, use [its checklist](#inspecting-a-snapshot-packet) and [input rules](intent-preparation.md#pinned-snapshot-input) instead.
 
@@ -8,7 +8,7 @@ A short checklist for steps 1, 2, 4 and 6 of the skill. It adds no field, comman
 
 1. **Recover the obligation.** Quote what the human asked for. Keep it apart from what the worker says it did. A commit message or worker report supplies `workerClaims` in a change review, never the mission. Label inferred criteria `Inferred from the request:`.
 2. **Fix the exact subject.** Name the source state the claims are about: current work, a branch range or a commit. Choose the selection that shows it, never `HEAD~1` by habit.
-3. **Trace beyond the diff.** For each claim, find the callers and unchanged code it depends on and the failure paths it could break, such as error branches, limits and other inputs. Admit the relevant files as `supportingFiles`.
+3. **Trace beyond the diff.** For each claim, say what would support it and what would defeat it. When it joins several parts, include what connects them ([enough evidence](intent-preparation.md#choose-evidence-that-could-expose-failure)). Then find the callers and unchanged code it depends on and the failure paths it could break, such as error branches, limits and other inputs. Admit the relevant files as `supportingFiles`.
 4. **Pick a discriminating observation.** For each material criterion or claim, name the check output that would differ if it were false. Ask: *could this observation still hold if the claim were false?* If yes, it does not discriminate. Add a control (the adverse input, the unchanged case) or disclose the gap.
 5. **Record the actual assertion.** A check's value is its command and recorded output. Prefer a command that prints or asserts the value in question over one that only exits 0. Never describe a check you did not declare.
 6. **Disclose counterevidence and omissions.** Put what you saw against a claim in `knownRisks` and what the packet cannot show in `omittedEvidence`. Do not drop a check or file because it hurts the claim.
@@ -21,6 +21,8 @@ A short checklist for steps 1, 2, 4 and 6 of the skill. It adds no field, comman
 | Missing attempt | "Tests pass" or "tried X" with no recorded run. An absent failure is not a pass. | Treat the claim as unsupported until a declared check records it. |
 | Wrong candidate | A scope that is the committed `HEAD` while the work is uncommitted, or a base that hides earlier commits. | Compare `changedFiles` and `includedUntracked` with the claimed change before accepting. |
 | Critic inference as reproduction | A finding's numbers or example that no check recorded. | Relay it as critic-derived ([findings are the critic's claims](results-and-follow-up.md#findings-are-the-critics-claims)). |
+| Nearby citation | A quotation, a matching search or a valid line shows that text exists. It does not show that the claim holds. | Admit what the claim depends on, including what joins its parts. |
+| Examples for all | Evidence for some cases, offered for a claim about every case. | Show an invariant that covers every case, or all the cases, or disclose what is not covered. |
 | Silent narrowing | A mission or criteria reworded to fit what was built, or a scope with material work left out. | Keep the original obligation and report the gap. TORTURE never narrows a scope, and neither do you. |
 
 ## Inspecting the packet
@@ -30,11 +32,19 @@ This applies to an opt-in `--inspect-packet` review (see step 5 of the skill) an
 - **Scope.** The packet's base, candidate and changed paths (for a snapshot, the items [below](#inspecting-a-snapshot-packet)) match the scope you accepted, and its input matches your current draft. A packet captured before your last edit does not show that edit.
 - **Excerpts.** No excerpt in `supportingContents` cuts off a condition, definition or caller that an item depends on.
 - **Check output vs assertion.** For each check, does the recorded stdout and stderr show the value or assertion you intended? Watch for a green no-op, a skipped test, or output that would look the same if the claim were false.
-- **Missing evidence.** Look for supporting files or unchanged context you meant to include that are absent, and for omissions the packet does not disclose.
+- **Missing evidence.** Look for supporting files or unchanged context you meant to include that are absent, for anything a claim depends on that no admitted file shows, and for omissions the packet does not disclose.
 - **Sensitivity.** The packet goes to the reviewer's hosted model. Decline if it holds secrets or unrelated private files.
 - **Counterevidence.** Anything that cuts against a claim should be in the packet or disclosed in `knownRisks` or `omittedEvidence`.
 
-If any of these fails, decline with the helper's `decline --session <session>`. Nothing restarts on its own: report the result, or correct your input and make a fresh preview and acceptance as step 5 allows. If the human reserved acceptance, give them these findings and let them decide. Accepting with the `packetSha256` of the packet you read is your judgment that the packet is fit to send. It does not mean any claim is true.
+Whether the packet may be sent and whether its evidence is enough are separate questions.
+
+- **Never fit to send.** Decline a packet with the wrong revision or scope, stale input, an altered or misattributed quotation, a check that did not record what you say it shows, a material omission it does not disclose, or secrets or unrelated private files. Noting the fault does not make that packet acceptable; correct it in a new one, or stop.
+- **Correctable gap.** You know where missing evidence is, and it is within the authorized scope and the packet limit. Decline and add it.
+- **Disclosed gap.** You looked and did not find the evidence, or it is out of scope or over the limit. If `omittedEvidence` names that specific gap and the claim is unchanged, the packet can go to a bounded review. Expect `UNSUPPORTED` for that item; it is an honest result. If the gap leaves nothing useful to decide, stop and report it instead of spending the critic call.
+
+If the corrected packet still has a gap, treat it as a disclosed gap or stop. Do not keep declining until a packet looks likely to pass.
+
+To decline, use the helper's `decline --session <session>`. Nothing restarts on its own: report the result, or correct your input and make a fresh preview and acceptance as step 5 allows. If the human reserved acceptance, give them these findings and let them decide. Accepting with the `packetSha256` of the packet you read is your judgment that the packet is fit to send. It does not mean any claim is true.
 
 ### Inspecting a snapshot packet
 
@@ -43,16 +53,16 @@ A snapshot packet has no `base`, `diff` or `changedFiles`, and its `workerClaims
 - **Revision.** `candidate` and `snapshot.commit` are the commit the human named, and `candidateTree` and `snapshot.tree` are its tree.
 - **Files.** Each `supportingContents` entry has the path, line range and hash you selected in `snapshot.files`, and its `content` is the text you meant to show. An excerpt has not cut off a condition, definition or exception that changes the meaning.
 - **Claims.** Each quotation is exact at its line, is attributed to the right `speaker`, and keeps its limits in `qualifications`. A quotation shows that the source says something, not that it is true.
-- **Coverage.** The files in `requiredByCriterion` can actually decide each criterion. The tool checks that the listed files are present, not that the list is sufficient.
+- **Coverage.** The files in `requiredByCriterion` can actually decide each criterion, or `omittedEvidence` names what is missing. The tool checks that the listed files are present, not that the list is sufficient.
 - **Checks.** Each check was a trusted static read, unless the human authorized running code from the snapshot, and its recorded output shows what you intended.
 - **Gaps.** Files, history or context you left out are named in `omittedEvidence`. The packet is all the evidence the critic may credit, but the reviewer process is not proven unable to read other files.
 
-Decline if any item fails. In the report, claim verdicts refer to `snapshot.claims`, not to work anyone did.
+If an item fails, decide as [above](#inspecting-the-packet). Only a disclosed gap under Coverage or Gaps can go to review; a failure in any other item means decline. In the report, claim verdicts refer to `snapshot.claims`, not to work anyone did.
 
 ## After a stop or a route
 
 - **`not-invoked` stops** (needs-input, scope mismatch, readiness): correct the preparation, such as input, selection or disclosures, within the same authorized review. Do not change the candidate, claims or reviewer to get past a stop.
-- **Findings that need a fix**: a source repair is separate work under its own authority. A re-review is a new cycle on a new candidate and needs its own authority. Neither follows from a route.
+- **Findings that need a fix**: a source repair is separate work under its own authority. Adding missing evidence keeps the candidate, but it changes the input. Either way a re-review is a new cycle that needs its own authority. None of this follows from a route.
 - **No implied approval.** Do not describe `LOOP`, `BLOCKED`, an empty `findings`, a verified receipt or passing checks as approval of anything beyond the recorded route.
 
 ## Report against the requirements

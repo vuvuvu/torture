@@ -1,6 +1,6 @@
 # Walkthrough — the single review cycle, stage by stage
 
-This page describes TORTURE 0.3.0-rc.2.
+This page describes TORTURE 0.3.0-rc.3.
 
 TORTURE is a trust kernel that answers one bounded question: **did a
 separate, fresh, non-editing critic find any material problem with this
@@ -29,8 +29,8 @@ Orientation facts that shape everything below:
   processes, no network); `src/ports/` declares the interfaces the core
   owns; `src/adapters/` implements them; `src/run.ts` composes one cycle;
   `src/cli.ts` parses arguments and prints.
-- The kernel owns **one** cycle. `LOOP` is a route label meaning "return
-  to Worker"; any repair loop is the calling harness re-invoking the
+- The kernel owns **one** cycle. `LOOP` is a route label meaning that
+  what remains can be repaired; any repair loop is the calling harness re-invoking the
   kernel with fresh intents. Iteration lives outside, by design.
 
 ## The whole cycle at a glance
@@ -567,7 +567,7 @@ review contract: **APPROVED with even one minor finding is invalid** —
 findings are for material problems, so a proportionate approval records
 none; APPROVED requires all-PASS checked evidence and no failed packet
 checks; `APPROVED` must route to Landing, non-approval must not, `LOOP`
-requires at least one worker-repairable finding, and `ESCALATE` must
+requires at least one finding, and `ESCALATE` must
 route to a human. A `minor` finding is still a material problem that must
 be resolved before approval, only narrower in consequence.
 
@@ -698,9 +698,9 @@ to know about the decision must be a projection of the receipt, never a
 side channel. The receipt deliberately over-includes (flags, versions,
 bounded output, isolation gaps) because a promise is only as good as its
 provenance: a later reader must be able to see *which critic, which
-evidence, which rules* produced the verdict. `LOOP` here means exactly
-"return to Worker" — the kernel hands back a repairable finding list and
-exits; whether to repair and re-review is the calling harness's decision,
+evidence, which rules* produced the verdict. `LOOP` here means that
+the critic named repairs for what remains, to the candidate or to the
+evidence. The kernel hands back the findings and exits; whether to repair and re-review is the calling harness's decision,
 never the kernel's.
 
 ## Stage 12 — The BLOCKED family: every way a cycle refuses to guess

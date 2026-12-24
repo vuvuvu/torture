@@ -163,8 +163,8 @@ try {
     assert.equal(outcome.result.detail, "The selected reviewer or environment is not ready. Inspect stages.doctor.result.");
   });
   await test("doctor gets explicit reviewer/version and budget/timeout reach the one cycle", async () => {
-    const outcome = await accepted({ expectVersion: "0.3.0-rc.2", maxPacketBytes: 180001, reviewerTimeoutMs: 4567 }, {
-      doctor: (args) => { assert.deepEqual(args, { reviewer: "stub", expectVersion: "0.3.0-rc.2" }); return ready(args); },
+    const outcome = await accepted({ expectVersion: "0.3.0-rc.3", maxPacketBytes: 180001, reviewerTimeoutMs: 4567 }, {
+      doctor: (args) => { assert.deepEqual(args, { reviewer: "stub", expectVersion: "0.3.0-rc.3" }); return ready(args); },
       cycle: (options) => { assert.equal(options.maxPacketBytes, 180001); assert.equal(options.reviewerTimeoutMs, 4567); return cycle()(options); }
     });
     assert.equal(outcome.exitCode, 0); removed(outcome);
