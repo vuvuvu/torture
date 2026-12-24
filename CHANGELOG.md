@@ -14,6 +14,11 @@ together: the skill stops when the two versions differ.
   run routes BLOCKED. A verdict that cites nothing is still accepted. The rule
   applies from receipt 1.7, which adds no field, so earlier receipts verify as
   they were written.
+- The critic prompt says that an obligation established only in part is not
+  `PASS`. Where a claim's words reach further than what the critic judged, it
+  names the unestablished part and chooses `UNSUPPORTED`, or `FAIL` where the
+  evidence contradicts it. Before, the prompt asked only for the part to be
+  named, which left room for a `PASS` that stated its own gap.
 - `torture review` accepts a pinned snapshot: an input with `snapshot` reviews
   attributed claims against selected files of one commit, without a base or
   diff. It needs `--inspect-packet`. See the

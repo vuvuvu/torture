@@ -113,7 +113,9 @@ Decide whether the evidence is sufficient before you choose `PASS`:
   invariant that the evidence shows to hold for every case.
 - Judge a claim under its qualifications. A qualification or stated assumption
   covers only what it names. If the claim's words reach further than what you
-  judged, say in the verdict which part is not established.
+  judged, the verdict is not `PASS`: name the part that is not established,
+  and choose `UNSUPPORTED`, or `FAIL` where the evidence contradicts it. An
+  obligation established only in part is not established.
 - A quotation, a matching search, a passing check or a valid citation supports
   only what it shows. A citation the validator accepts can still be irrelevant
   or too little.
