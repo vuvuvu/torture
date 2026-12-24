@@ -191,9 +191,10 @@ error enum.
 - `APPROVED`: the bounded approval contract held for this intent, these
   claims, this evidence and this critic invocation. No authority to merge or
   land.
-- `LOOP`: a finding names a concrete repair that keeps the task as stated: a
-  change to the candidate, a corrected worker claim, or specific evidence to
-  admit. No authority to repair or re-review.
+- `LOOP`: every remaining material issue has a concrete, feasible repair within
+  the task as stated: a change to the candidate, a correction to a claim the
+  evidence contradicts, or specific evidence to admit. No authority to repair or
+  re-review.
 - `BLOCKED`: the review could not reach an admissible normal decision under
   the required evidence or execution state, as defined in
   [routes.md](routes.md). Useful critic content may still be present.
@@ -317,14 +318,23 @@ Terms:
   relevant observed evidence positively supports the whole obligation within
   its stated scope. `FAIL` means the evidence contradicts it. `UNSUPPORTED`
   means the packet lacks what the critic would need; it does not mean false.
-- **Sufficient evidence.** One example does not support a universal claim, and
-  separate parts do not support a claim that they are connected. A missing link
-  that the obligation depends on means `UNSUPPORTED`, even when it was disclosed
-  or a nearby line can be cited. An omission no obligation depends on does not
-  prevent `PASS`.
+- **Sufficient evidence.** Individual examples do not by themselves support a
+  universal claim; exhaustive evidence or an invariant shown to hold for every
+  case can. Separate parts do not support a claim that they are connected. An
+  obligation that depends on something the packet does not show is
+  `UNSUPPORTED`, even when the gap was disclosed or a nearby line can be cited.
+  An omission no obligation depends on does not prevent `PASS`.
 - **Evidence gap.** Recorded as an unsupported claim. It is also a finding when
   the packet shows a concrete repair: which evidence is missing, and where it is
   or which check would produce it.
+- **Mixed cases.** The critic is told to choose `ESCALATE` when a necessary human
+  decision prevents resolution, otherwise `BLOCKED` when something indispensable
+  is missing with no established way to get it, otherwise `LOOP`, and to report
+  every finding and gap either way. This guides the critic. The kernel does not
+  check the choice.
+- **Narrowing.** The critic may propose a narrower claim that the evidence
+  supports. That does not establish the original claim, repair its missing
+  evidence, or allow approval of the narrower one in its place.
 - **Review-relevant.** Visible in observed evidence and connected to the
   review: it bears on a criterion, a claim or the caller's request; it lies
   in the change or in behaviour the change relies on or alters; or it
@@ -333,7 +343,7 @@ Terms:
   needing evidence outside the packet are not review-relevant.
 - **Material.** A review-relevant problem is material when, if true, the
   review cannot support approval without changing the candidate, narrowing
-  or correcting a worker claim, or supplying additional evidence.
+  or correcting a stated claim, or supplying additional evidence.
   Materiality decides whether a problem is recorded at all; severity grades
   a problem that is already material.
 - **Unclaimed problem.** A material, review-relevant problem that no worker

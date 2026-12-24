@@ -21,8 +21,8 @@ A short checklist for steps 1, 2, 4 and 6 of the skill. It adds no field, comman
 | Missing attempt | "Tests pass" or "tried X" with no recorded run. An absent failure is not a pass. | Treat the claim as unsupported until a declared check records it. |
 | Wrong candidate | A scope that is the committed `HEAD` while the work is uncommitted, or a base that hides earlier commits. | Compare `changedFiles` and `includedUntracked` with the claimed change before accepting. |
 | Critic inference as reproduction | A finding's numbers or example that no check recorded. | Relay it as critic-derived ([findings are the critic's claims](results-and-follow-up.md#findings-are-the-critics-claims)). |
-| Nearby citation | A quotation, a matching search or a valid line shows that text exists. It does not show that the claim holds. | Admit what the claim depends on, including the code that joins its parts. |
-| One example for all | Evidence for one caller or input, offered for a claim about every one. | Show the rest, or disclose that only the example is covered. |
+| Nearby citation | A quotation, a matching search or a valid line shows that text exists. It does not show that the claim holds. | Admit what the claim depends on, including what joins its parts. |
+| Examples for all | Evidence for some cases, offered for a claim about every case. | Show an invariant that covers every case, or all the cases, or disclose what is not covered. |
 | Silent narrowing | A mission or criteria reworded to fit what was built, or a scope with material work left out. | Keep the original obligation and report the gap. TORTURE never narrows a scope, and neither do you. |
 
 ## Inspecting the packet
@@ -31,16 +31,17 @@ This applies to an opt-in `--inspect-packet` review (see step 5 of the skill) an
 
 - **Scope.** The packet's base, candidate and changed paths (for a snapshot, the items [below](#inspecting-a-snapshot-packet)) match the scope you accepted, and its input matches your current draft. A packet captured before your last edit does not show that edit.
 - **Check output vs assertion.** For each check, does the recorded stdout and stderr show the value or assertion you intended? Watch for a green no-op, a skipped test, or output that would look the same if the claim were false.
-- **Missing evidence.** Look for supporting files or unchanged context you meant to include that are absent, for links between parts that no admitted file shows, and for omissions the packet does not disclose.
+- **Missing evidence.** Look for supporting files or unchanged context you meant to include that are absent, for anything a claim depends on that no admitted file shows, and for omissions the packet does not disclose.
 - **Sensitivity.** The packet goes to the reviewer's hosted model. Decline if it holds secrets or unrelated private files.
 - **Counterevidence.** Anything that cuts against a claim should be in the packet or disclosed in `knownRisks` or `omittedEvidence`.
 
-If an item fails, first ask whether you can correct it:
+Whether the packet may be sent and whether its evidence is enough are separate questions.
 
-- **You can.** The evidence exists where you can admit it, the packet does not disclose the gap, or the packet is wrong, stale or sensitive. Decline.
-- **You cannot.** You looked and did not find the evidence, or it is outside the authorized scope or the packet limit. If `omittedEvidence` names that specific gap and the claim is unchanged, the packet can be fit to send. Expect `UNSUPPORTED` for that item; it is an honest result. If the gap leaves nothing useful to decide, decline and report it instead of spending the critic call.
+- **Never fit to send.** Decline a packet with the wrong revision or scope, stale input, an altered or misattributed quotation, a check that did not record what you say it shows, a material omission it does not disclose, or secrets or unrelated private files. Noting the fault does not make that packet acceptable; correct it in a new one, or stop.
+- **Correctable gap.** You know where missing evidence is, and it is within the authorized scope and the packet limit. Decline and add it.
+- **Disclosed gap.** You looked and did not find the evidence, or it is out of scope or over the limit. If `omittedEvidence` names that specific gap and the claim is unchanged, the packet can go to a bounded review. Expect `UNSUPPORTED` for that item; it is an honest result. If the gap leaves nothing useful to decide, stop and report it instead of spending the critic call.
 
-Make one correction for what you found. Do not decline again and again until a packet looks likely to pass.
+If the corrected packet still has a gap, treat it as a disclosed gap or stop. Do not keep declining until a packet looks likely to pass.
 
 To decline, use the helper's `decline --session <session>`. Nothing restarts on its own: report the result, or correct your input and make a fresh preview and acceptance as step 5 allows. If the human reserved acceptance, give them these findings and let them decide. Accepting with the `packetSha256` of the packet you read is your judgment that the packet is fit to send. It does not mean any claim is true.
 
@@ -55,7 +56,7 @@ A snapshot packet has no `base`, `diff` or `changedFiles`, and its `workerClaims
 - **Checks.** Each check was a trusted static read, unless the human authorized running code from the snapshot, and its recorded output shows what you intended.
 - **Gaps.** Files, history or context you left out are named in `omittedEvidence`. The packet is all the evidence the critic may credit, but the reviewer process is not proven unable to read other files.
 
-If an item fails, decide as [above](#inspecting-the-packet): decline what you can correct, and disclose what you cannot. In the report, claim verdicts refer to `snapshot.claims`, not to work anyone did.
+If an item fails, decide as [above](#inspecting-the-packet). Only a disclosed gap under Coverage or Gaps can go to review; a failure in any other item means decline. In the report, claim verdicts refer to `snapshot.claims`, not to work anyone did.
 
 ## After a stop or a route
 

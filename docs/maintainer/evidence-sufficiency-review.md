@@ -2,7 +2,8 @@
 
 Dated record, 24 December 2026, for the change after `de02597` (0.3.0-rc.2).
 The sections up to "Expected interpretation" were committed before any
-instruction was edited; the rest was added with the edits. No live critic was
+instruction was edited; the rest was added with the edits. A review of the first
+version (`56202e3`) then led to the changes under "Revision". No live critic was
 called.
 
 ## What the five Rattle reviews show
@@ -62,13 +63,40 @@ ones. It does not show what a live critic will decide.
 | Missing evidence, and nothing shows how to get it | `UNSUPPORTED`, no invented finding, `BLOCKED` naming the gap |
 | The requirement itself needs a human decision | `ESCALATE` |
 
-For the Rattle packet this gives `UNSUPPORTED` for the quoted claim, an
-`EVIDENCE_GAP` finding and `LOOP`: admitted `stating.rt` calls the missing code
-and imports it from a named crate.
+For the Rattle packet, most of the five reviews gave the quoted claim
+`UNSUPPORTED`. That is agreement, not an established answer: nobody has read the
+missing code or settled what "trusted" was meant to cover.
+
+## Revision
+
+A self-review and a separate review of `56202e3` found these faults. Where this
+section differs from the tables above, this section applies.
+
+| Fault in the first version | Now |
+| --- | --- |
+| `LOOP` applied whenever a repair could be named. A worker claim can always be withdrawn, so `BLOCKED` was never the only fit | Routes follow from what must happen before the obligations as stated can be met. Withdrawing or narrowing a claim does not repair missing evidence |
+| No rule for mixed cases, and `ESCALATE` covered any "unclear" requirement | The critic takes the first that applies: `ESCALATE` when a necessary human decision prevents resolution, `BLOCKED` when something indispensable is missing with no established way to get it, then `LOOP`. It reports every finding and gap whichever it takes |
+| The critic could not suggest narrowing a claim (row 5) | It may propose a narrower claim. The original keeps its verdict, and the narrower one is never approved in its place |
+| Packet inspection mixed adequate evidence with a packet fit to send (row 8) | Some faults always mean declining that packet: a wrong revision, an altered quotation, an undisclosed material omission, sensitive content. An honestly disclosed gap can go to a bounded review |
+| Wording and examples were fitted to Rattle | General wording. An undefined name is a warning, not automatically a gap. A universal claim can rest on an invariant or exhaustive evidence |
+| `README.md` and `docs/walkthrough.md` described the old `LOOP` | Corrected |
+
+| Added case | Expected |
+| --- | --- |
+| A universal claim that an invariant or exhaustive evidence establishes | `PASS` |
+| The evidence supports only a narrower claim | The original keeps its verdict; the narrower one may be proposed |
+| A human decision prevents resolution, beside a repairable gap | `ESCALATE`, both reported |
+| A gap with no established repair, beside a repairable defect | `BLOCKED`, both reported |
+| A repairable gap, beside a question that does not prevent resolution | `LOOP`, both reported |
+
+The order is guidance to the critic. The kernel does not check it, and
+`derive-route.ts` is unchanged. Fixture F-12 records a `BLOCKED` judgment for
+evidence that could be produced. It stays, because it tests what the validator
+admits, not which route a critic should prefer.
 
 ## Outcome
 
-Every row above was corrected in 0.3.0-rc.3: rows 1 to 5 in `prompts/critic.md`
+Every row above was corrected in 0.3.0-rc.3, as revised: rows 1 to 5 in `prompts/critic.md`
 and the integration protocol, 6 and 7 in `intent-preparation.md`, 8 and 10 in
 `evidence-guide.md`, 9 in `results-and-follow-up.md`, and 2 and 10 in
 `routes.md`. Schemas, admission rules, route precedence, packets, receipts and
@@ -80,17 +108,17 @@ Rattle receipts.
 
 | | 0.3.0-rc.2 | 0.3.0-rc.3 |
 | --- | --- | --- |
-| `prompts/critic.md` | `b74519d917efa029b8a003f93ccaf6d95bcec1f5a32ae6c94c6241ddd9d95804` | `867263417fca2096be3ec5f1450910123cdbd9577ee50aa102ec6b46c4beef9c` |
-| Effective, `claude` | `c29290bd235cd859d9cbf680b92d794c286709de5867e56310e15b4667c93390` | `4cfa5697a724a613139e46173b8b88bac92d62d2c99830e15df418c3ced80fa8` |
-| Effective, `codex` | `daee02e2aeba464769f6eb2d77f6e4a16bf8c7542c2f7405ae5b2b619f2499c2` | `d2896141daa961a6fb3274b671124f282bcfe9ca5cd67ca1ca2a7edd346a0efd` |
+| `prompts/critic.md` | `b74519d917efa029b8a003f93ccaf6d95bcec1f5a32ae6c94c6241ddd9d95804` | `6ab57591691530a755054f071457ab5748ca6b7f193367549832743871000ad5` |
+| Effective, `claude` | `c29290bd235cd859d9cbf680b92d794c286709de5867e56310e15b4667c93390` | `9879050288d75ada667568fb279e6df6cfdb86a6eb9ffb40c24493027c811ce7` |
+| Effective, `codex` | `daee02e2aeba464769f6eb2d77f6e4a16bf8c7542c2f7405ae5b2b619f2499c2` | `24c16d01cd73c1ce075807533754ed068aeafbc207d07b526d53bd2ace991939` |
 
-That a critic follows the new wording more consistently is a hypothesis. Only a
-separately authorized live comparison can test it.
+The offline tests establish that these judgments fit the protocol. They do not
+show that a critic judges better, which remains a hypothesis. Only a separately
+authorized live comparison can test it. Because the wording came from the Rattle
+reviews, a better result on that packet alone would not be enough.
 
 ## Open questions
 
-- A review can hold one gap with a known repair and another without. Both
-  `LOOP` and `BLOCKED` then fit, and no rule chooses.
 - `criticRouting.returnTo` does not say whether evidence repair belongs to
   `Worker` or `Planner`. The runs used both. It is a label with no effect.
 - Two of the five Rattle reviews also reported that the mission was narrower

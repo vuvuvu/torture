@@ -89,12 +89,12 @@ Before finalising the intent, for every declared acceptance criterion and worker
 
 Then check that the evidence is enough for what each item says:
 
-- **Scope.** Match the evidence to the wording. One caller or example does not support "every". Keep the caller's wording and each quotation's qualifications.
-- **Connections.** When a claim joins parts, such as a contract and the goal that proves it, admit the code that joins them, not only each part. A name that admitted code calls or imports at that point, and that no admitted file defines, marks a missing link.
-- **Criteria you write.** State a condition the evidence can meet or fail. "Trace X and identify missing links" can be met by naming the gap. Do not reword criteria the human or a harness supplied.
-- **Trust.** If a qualification calls something trusted, name exactly what. Do not use it to cover a link the claim is about.
+- **Scope.** Match the evidence to the wording. Individual examples do not by themselves support "every"; exhaustive evidence, or an invariant that holds for every case, can. Keep the caller's wording and each quotation's qualifications.
+- **Connections.** When a claim says that parts work together, admit what joins them, not only each part. A name that admitted code uses but no admitted file defines is a useful warning. Check whether the claim depends on it; often it does not.
+- **Criteria you write.** State a condition the evidence can meet or fail. A criterion worded as a task ("trace", "identify", "compare") can look met once someone has done the task, whatever they found. Do not reword criteria the human or a harness supplied.
+- **Assumptions.** If a qualification assumes or trusts something, name exactly what, and do not let it cover what the claim itself asserts.
 
-If you cannot find evidence that an item needs, name that specific gap in `omittedEvidence` and leave the item as stated. One reasonable search is enough. Do not keep searching, or reword the item, until the packet looks likely to pass.
+If you cannot find evidence that an item needs, name that specific gap in `omittedEvidence` and leave the item as stated. Look once in the places that the claim, the change and the admitted code point to. Do not widen the search, or reword the item, until the packet looks likely to pass. You may propose a narrower claim to the human; use it only if they agree.
 
 Do not avoid a relevant check or leave out a relevant file because it makes a claim harder to approve. Observations made during preparation are not independently admitted evidence unless their relevant contents are captured in the packet as the diff, supporting files or a declared check's recorded output. They may inform `workerClaims` or `knownRisks`, but those declarations are not evidence and must not replace the captured observations; do not rewrite caller `acceptanceCriteria` to match what you observed. Disclose an untested material premise, including one in the mission, in `knownRisks`, and a missing material source or observation in `omittedEvidence`. Neither declaration is evidence that the premise is true or false. A suspected concrete failure becomes evidence only as a declared check's recorded output, for example a read-only probe that prints the values in question. Never claim a probe ran when it did not.
 

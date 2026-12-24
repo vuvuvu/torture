@@ -1,5 +1,6 @@
 // The expected interpretations in docs/maintainer/evidence-sufficiency-review.md,
-// as judgments. The existing validator must admit each consistent one and
+// as judgments. This establishes protocol compatibility, not better judgment:
+// the judgment cases pass with the previous critic prompt too. The existing validator must admit each consistent one and
 // refuse each contradictory one. A canned judgment shows what the kernel
 // accepts; it says nothing about what a live critic decides.
 import assert from "node:assert/strict";
@@ -99,6 +100,38 @@ const cases: Case[] = [
     contradictory: [["BLOCKED that names nothing missing", judgment("BLOCKED", "PASS", "src/limit.rs:2"), rule("nonApprovalWithoutReason")]]
   },
   {
+    name: "a universal claim supported by an invariant, not by listing every caller",
+    packet: changePacket(EVERY),
+    consistent: judgment("APPROVED", "PASS", "src/index.rs:3 makes an index only from a proof of its bound, and src/vec.rs:6 accepts no other type"),
+    contradictory: [["approval that records the claim as unsupported", { unsupportedOrAmbiguousClaims: unsupported(EVERY, "every caller") }, rule("approvedWithUnsupportedClaim")]]
+  },
+  {
+    name: "the evidence supports a narrower claim: propose it, keep the original verdict",
+    packet: changePacket("the outage was caused by this limit"),
+    consistent: judgment("BLOCKED", "UNSUPPORTED", "src/limit.rs:2 shows the limit, not the outage", {
+      unsupportedOrAmbiguousClaims: unsupported("the outage was caused by this limit", "A record of the outage. The evidence supports only that the limit exists; the caller could choose to claim that.")
+    }),
+    contradictory: [["approval of the narrower claim in its place", { status: "APPROVED", unsupportedOrAmbiguousClaims: [], criticRouting: { returnTo: "Landing", reason: "the narrower claim holds" } }, rule("approvedWithUnmetObligation")]]
+  },
+  {
+    name: "mixed: a human decision prevents resolution, beside a repairable gap",
+    packet: changePacket(LINK),
+    consistent: judgment("ESCALATE", "UNSUPPORTED", "src/goal.rs is not admitted", { findings: [finding("SPEC_AMBIGUITY", "Two criteria conflict.", "The owner chooses one."), GAP], unsupportedOrAmbiguousClaims: unsupported(LINK, "src/goal.rs") }),
+    contradictory: [["approval beside findings", { status: "APPROVED", criticRouting: { returnTo: "Landing", reason: "r" } }, rule("approvedWithFinding")]]
+  },
+  {
+    name: "mixed: a gap with no established repair, beside a repairable defect",
+    packet: changePacket("the outage was caused by this limit"),
+    consistent: judgment("BLOCKED", "UNSUPPORTED", "no record of the outage", { findings: [finding("IMPLEMENTATION_DEFECT", "The limit is off by one.", "Correct src/limit.rs:2.")], unsupportedOrAmbiguousClaims: unsupported("the outage was caused by this limit", "A record of the outage.") }),
+    contradictory: [["approval beside findings", { status: "APPROVED", criticRouting: { returnTo: "Landing", reason: "r" } }, rule("approvedWithFinding")]]
+  },
+  {
+    name: "mixed: a repairable gap beside a question that does not prevent resolution",
+    packet: changePacket(LINK),
+    consistent: judgment("LOOP", "UNSUPPORTED", "src/goal.rs is not admitted", { findings: [GAP, finding("SPEC_AMBIGUITY", "The mission is narrower than the request.", "The caller confirms the scope.")], unsupportedOrAmbiguousClaims: unsupported(LINK, "src/goal.rs") }),
+    contradictory: [["LOOP without any finding", { findings: [] }, rule("loopWithoutFindings")]]
+  },
+  {
     name: "the requirement itself needs a human decision",
     packet: changePacket("the retry policy is implemented"),
     consistent: judgment("ESCALATE", "UNSUPPORTED", "the mission allows two retry policies", { findings: [finding("SPEC_AMBIGUITY", "The mission allows two policies.", "The owner chooses one.")] }),
@@ -126,6 +159,7 @@ test("limit: the validator admits judgments that only the instructions tell apar
   const gap = { unsupportedOrAmbiguousClaims: unsupported(LINK, "src/goal.rs") };
   assert.deepEqual(decide(changePacket(LINK), judgment("BLOCKED", "UNSUPPORTED", "src/goal.rs is not admitted", { ...gap, findings: [GAP] })).rules, [], "BLOCKED for a repairable gap");
   assert.deepEqual(decide(changePacket(LINK), judgment("APPROVED", "PASS", "src/state.rs:9; the joining code is not admitted")).rules, [], "PASS whose own text names the gap");
+  assert.deepEqual(decide(changePacket(LINK), judgment("LOOP", "UNSUPPORTED", "nothing shows it", { ...gap, findings: [finding("EVIDENCE_GAP", "No evidence.", "Withdraw the claim.")] })).rules, [], "LOOP whose only repair is to withdraw the claim");
   assert.deepEqual(decide(changePacket(LINK), judgment("BLOCKED", "FAIL", "src/state.rs:9")).rules, [], "FAIL without a finding");
 });
 
@@ -145,16 +179,18 @@ test("the prompt, the skill and the protocol state the same evidence rules", () 
   const flat = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8").replace(/\s+/g, " ");
   const statements: [string, string[]][] = [
     ["prompts/critic.md", [
-      "Finding no contradiction is not support.", "This does not mean the obligation is false.", "not a claim about every one",
-      "the evidence must show the connection, not only each part", "does not make the line relevant or enough",
-      "is no reason to withhold `PASS`", "do not invent one or record a finding for the gap",
-      "Use `LOOP` when a finding names a concrete repair that keeps the task as stated", "the packet shows no concrete repair. Name exactly what is missing",
-      "Use `ESCALATE` when the next step is a human decision", "Do not offer narrowing them as a repair"
+      "Finding no contradiction is not support.", "This does not mean the obligation is false.",
+      "Individual examples do not by themselves support a claim about every case. Exhaustive evidence can, and so can an invariant",
+      "the evidence must show the connection, not only each part", "not a gap in itself", "is no reason to withhold `PASS`",
+      "do not invent one or record a finding for the gap", "not by whether you can suggest an action", "Take the first that applies, and report every finding and gap",
+      "1. Use `ESCALATE` when a decision that belongs to a human prevents resolution", "2. Use `BLOCKED` when something indispensable",
+      "3. Use `LOOP` when every remaining material issue has a concrete, feasible repair", "does not repair missing evidence or turn `BLOCKED` into `LOOP`",
+      "propose it to the caller", "never approve the narrower one in its place"
     ]],
-    ["docs/integration-protocol.md", ["it does not mean false", "One example does not support a universal claim", "It is also a finding when the packet shows a concrete repair", "a finding names a concrete repair that keeps the task as stated"]],
-    ["docs/routes.md", ["a finding names a concrete repair that keeps the task as stated", "an evidence repair keeps the same candidate", "the packet shows no concrete repair"]],
-    ["skills/torture/references/intent-preparation.md", ["admit the code that joins them, not only each part", "name that specific gap in `omittedEvidence` and leave the item as stated", "Do not keep searching, or reword the item"]],
-    ["skills/torture/references/evidence-guide.md", ["first ask whether you can correct it", "Expect `UNSUPPORTED` for that item; it is an honest result", "Do not decline again and again"]],
+    ["docs/integration-protocol.md", ["it does not mean false", "exhaustive evidence or an invariant shown to hold for every case can", "otherwise `BLOCKED` when something indispensable", "The critic may propose a narrower claim"]],
+    ["docs/routes.md", ["every remaining material issue has a concrete, feasible repair", "an evidence repair keeps the same candidate", "otherwise `BLOCKED` if something indispensable", "is not a repair for missing evidence"]],
+    ["skills/torture/references/intent-preparation.md", ["is a useful warning", "or an invariant that holds for every case, can", "name that specific gap in `omittedEvidence` and leave the item as stated", "use it only if they agree"]],
+    ["skills/torture/references/evidence-guide.md", ["**Never fit to send.**", "Noting the fault does not make that packet acceptable", "the packet can go to a bounded review", "Do not keep declining"]],
     ["skills/torture/references/results-and-follow-up.md", ["it does not say the work is wrong", "report what it could not establish from `unsupportedClaims` and `unmetObligations`"]]
   ];
   for (const [file, sentences] of statements) {

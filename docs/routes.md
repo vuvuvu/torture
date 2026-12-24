@@ -9,7 +9,7 @@ The route is derived from execution facts, deterministic validation, required wo
 | Route | Exit code | Meaning |
 | --- | ---: | --- |
 | `APPROVED` | `0` | No material issue was found for the stated mission against the supplied evidence, and the approval contract was satisfied. |
-| `LOOP` | `20` | A finding names a concrete repair, to the candidate, a worker claim or the evidence, that can be reviewed in a new cycle. |
+| `LOOP` | `20` | Every remaining material issue has a concrete, feasible repair that can be reviewed in a new cycle. |
 | `BLOCKED` | `21` | TORTURE could not reach an admissible review decision under the required evidence or execution state. |
 | `ESCALATE` | `22` | A human-owned architecture, policy, safety, or specification decision is required. |
 
@@ -54,14 +54,21 @@ An approval applies to the exact reviewed candidate. A changed candidate require
 
 ## LOOP
 
-`LOOP` means a finding names a concrete repair that keeps the task as stated.
-The repair can be missing evidence rather than a defect: an `EVIDENCE_GAP`
-finding says what to admit, not that the candidate is wrong.
+`LOOP` means every remaining material issue has a concrete, feasible repair
+within the task as stated. The repair can be missing evidence rather than a
+defect: an `EVIDENCE_GAP` finding says what to admit, not that the candidate is
+wrong. Withdrawing or narrowing a claim is not a repair for missing evidence.
+
+When issues are mixed, the critic is told to choose `ESCALATE` if a necessary
+human decision prevents resolution, otherwise `BLOCKED` if something
+indispensable is missing with no established way to get it, otherwise `LOOP`. So
+a `BLOCKED` or `ESCALATE` judgment can also hold repairable findings. This is
+guidance to the critic; the kernel does not check the choice.
 
 A typical calling workflow may:
 
 1. inspect the findings, which are the critic's claims: an example value the packet does not record is the critic's derivation, and a suggested test shows a repair only if it fails on the reviewed candidate;
-2. repair the implementation, correct the claim, or add the evidence;
+2. repair the implementation, correct a contradicted claim, or add the evidence;
 3. create a new candidate commit if the candidate changed; an evidence repair keeps the same candidate;
 4. submit it to a new TORTURE cycle, which is another review and needs its own authority.
 
@@ -75,7 +82,7 @@ The causes a current kernel records, each as the receipt's `routeReason`:
 
 - reviewer failure or timeout (`reviewer-*`), including adapter setup failure before `runtime.invoke`;
 - an invalid or contradictory judgment (`invalid-judgment`), which includes an approval recorded against a failed or timed-out declared check;
-- the critic's own valid `BLOCKED` judgment (`valid-judgment`), when it needed evidence or a prerequisite that is missing and the packet shows no concrete repair. It can have no findings; read its unsupported claims and verdicts;
+- the critic's own valid `BLOCKED` judgment (`valid-judgment`), when something indispensable was missing and the packet showed no concrete way to get it. It can have no findings; read its unsupported claims and verdicts;
 - the exit workspace observation unavailable (`workspace-observation-unavailable`);
 - a source change observed across the critic boundary, between the observation taken after evidence capture and the exit observation (`critic-time-source-mutation`). The name bounds a time window and attributes no actor. Receipts from kernels up to 0.2.0-rc.12 record it for the wider window from entry to exit, declared checks included.
 

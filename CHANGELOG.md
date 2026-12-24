@@ -45,14 +45,15 @@ together: the skill stops when the two versions differ.
   `unmetObligations` beside `findings`, so a review with no finding still shows
   what the critic could not establish. Routes and judgments are unchanged.
 - The critic prompt says when evidence is enough for `PASS`, when missing
-  evidence is also a finding, and which route follows. `LOOP` needs a finding
-  that names a concrete repair, which can be evidence to admit; `BLOCKED` is for
-  a gap with no known repair. New receipts record a different prompt identity.
+  evidence is also a finding, and which route to choose when several fit:
+  `ESCALATE`, then `BLOCKED`, then `LOOP`. The critic may propose a narrower
+  claim but cannot approve it in place of the original. New receipts record a different prompt identity.
   Admission rules, schemas and route precedence are unchanged, and the effect on
   live reviews has not been measured. See the
   [review record](docs/maintainer/evidence-sufficiency-review.md).
 - The skill asks for evidence that connects the parts of a claim. At the packet
-  inspection it separates a gap you can correct from one to disclose.
+  inspection it separates a packet that must never be sent from an honestly
+  disclosed gap that can be.
 - Known limit: a runtime's report is not proof of the model that answered, and
   neither runtime reports effort. Reviews of the same evidence can end on
   different routes; see the

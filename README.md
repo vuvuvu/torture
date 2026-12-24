@@ -51,8 +51,8 @@ To have the agent check the evidence before the critic call, add "inspect the ev
 | Verified route | Meaning |
 | --- | --- |
 | `APPROVED` | The admitted judgment supports the stated mission and claims against the selected evidence. |
-| `LOOP` | The critic reports concrete issues the worker may be able to address. |
-| `BLOCKED` | The cycle could not reach an admissible normal decision. Read the recorded reason. |
+| `LOOP` | Every remaining issue has a concrete repair, such as a change or specific missing evidence. |
+| `BLOCKED` | The critic lacked something indispensable, or the cycle could not reach an admissible decision. Read the recorded reason. |
 | `ESCALATE` | A decision needs the caller or another authorized owner. |
 
 An operational stop can have no route. Read `status`, `route`, check outcomes, and any findings alongside the retained packet and receipt. A verified receipt establishes artifact consistency, not authenticity or the truth of the critic's assessment. A route grants no authority to edit, retry, commit, or merge.
