@@ -211,6 +211,8 @@ function validateReviewerBoundary(value: unknown, version: SupportedReceiptVersi
     } else {
       validateConfigurationRecord(value.configuration, violations);
     }
+  } else if ("configuration" in value) {
+    violations.push(violation("verify.reviewerBoundary.configuration", `receipt ${version} predates the configuration record; 1.6 introduced it`));
   }
   if (value.skipReason !== undefined && (typeof value.skipReason !== "string" || value.skipReason.length === 0)) {
     violations.push(violation("verify.reviewerBoundary.skipReason", "must be a non-empty string when present"));

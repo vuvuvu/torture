@@ -2583,29 +2583,42 @@ function runVerifyScenario(): void {
     const unsupported = verifyReceipt({ receipt: unknownVersion, packet });
     assert.deepEqual(unsupported.violations.map((entry) => entry.rule), ["verify.receipt.version"]);
 
+    // Receipts before 1.4 describe packet 1.0, which declared no obligations.
+    const legacyPacket = structuredClone(packet);
+    legacyPacket.version = "1.0";
+    for (const key of ["intentSource", "callerRequest", "workerClaims", "candidateTree"]) delete legacyPacket[key];
+    legacyPacket.packetSha256 = computePacketSha256(legacyPacket);
+    legacyPacket.packetBytes = canonicalPacketBytes(legacyPacket);
     const legacy = structuredClone(receipt);
     legacy.version = "1.0";
+    legacy.evidenceIdentity = { packetSha256: legacyPacket.packetSha256, packetBytes: legacyPacket.packetBytes };
+    (legacy.judgment as Record<string, unknown>).packetSha256 = legacyPacket.packetSha256;
+    delete (legacy.reviewerBoundary as Record<string, unknown>).configuration;
+    const legacyModern = structuredClone(legacy);
     delete legacy.kernelVersion;
     (legacy.reviewerBoundary as Record<string, any>).runtime.exitStatus = 0;
     delete (legacy.reviewerBoundary as Record<string, any>).runtime.execution;
-    assert.equal(verifyReceipt({ receipt: legacy, packet }).verified, true, "schema 1.0 does not require kernelVersion");
+    assert.equal(verifyReceipt({ receipt: legacy, packet: legacyPacket }).verified, true, "schema 1.0 does not require kernelVersion");
 
     const legacy11 = structuredClone(legacy);
     legacy11.version = "1.1";
     legacy11.kernelVersion = receipt.kernelVersion;
-    assert.equal(verifyReceipt({ receipt: legacy11, packet }).verified, true, "schema 1.1 retains the legacy runtime shape");
+    assert.equal(verifyReceipt({ receipt: legacy11, packet: legacyPacket }).verified, true, "schema 1.1 retains the legacy runtime shape");
 
-    const legacy12 = structuredClone(receipt);
+    const legacy12 = structuredClone(legacyModern);
     legacy12.version = "1.2";
-    assert.equal(verifyReceipt({ receipt: legacy12, packet }).verified, true, "schema 1.2 retains the schema-1.2 route interpretation");
+    assert.equal(verifyReceipt({ receipt: legacy12, packet: legacyPacket }).verified, true, "schema 1.2 retains the schema-1.2 route interpretation");
 
     const legacy12Unavailable = structuredClone(legacy12);
     legacy12Unavailable.mutationCheck = { checked: false, changed: false, reason: "status-unavailable" };
     assert.equal(
-      verifyReceipt({ receipt: legacy12Unavailable, packet }).verified,
+      verifyReceipt({ receipt: legacy12Unavailable, packet: legacyPacket }).verified,
       true,
       "schema 1.2 historical semantics: an unavailable status observation did not block approval"
     );
+    // A pair no kernel wrote is refused, whichever side was relabelled.
+    expectRule({ ...legacy12Unavailable, evidenceIdentity: receipt.evidenceIdentity, judgment: receipt.judgment }, packet, "verify.binding.packetVersion");
+    expectRule({ ...receipt, evidenceIdentity: legacy.evidenceIdentity, judgment: legacy.judgment }, legacyPacket, "verify.binding.packetVersion");
 
     const v13Unavailable = structuredClone(receipt);
     v13Unavailable.mutationCheck = { checked: false, changed: false, reason: "workspace-observation-unavailable" };
