@@ -41,6 +41,10 @@ together: the skill stops when the two versions differ.
   which can be unknown. `torture verify` refuses a request that contradicts the
   receipt's own invocation flags. 0.3.0-rc.1 and earlier cannot verify them; receipts
   1.0 through 1.5 still verify.
+- When `CLAUDE_CODE_EFFORT_LEVEL` is set, the receipt's reason for Claude's
+  unknown effort names the level. Claude Code sends that level without a
+  message, so the receipt used to read the same with and without it. The effort
+  stays `unknown` and the receipt version is unchanged.
 - `torture review` and `torture handoff` return `unsupportedClaims` and
   `unmetObligations` beside `findings`, so a review with no finding still shows
   what the critic could not establish. Routes and judgments are unchanged.
