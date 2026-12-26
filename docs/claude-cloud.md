@@ -19,8 +19,10 @@ cloud container.
 - **It does not change `PATH`.** The launcher goes in `/usr/local/bin`, or in
   `~/.local/bin` when that is not writable.
 
-First-use setup in a fresh cloud environment or a desktop app has not been
-validated.
+Setup has been tested in a fresh cloud session, up to a ready `torture doctor`,
+with a package built from source. That session ran no review. The
+[release checklist](maintainer/0.3.0-release-checklist.md#cloud-setup-check) has
+the details. First-use setup in a desktop app has not been validated.
 
 ### Install
 

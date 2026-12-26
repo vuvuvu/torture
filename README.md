@@ -93,7 +93,7 @@ torture doctor --expect-version 0.3.0
 
 Start a new agent session with that PATH. Repeat the skill copy after upgrades, keeping its version aligned with the CLI.
 
-Local CLI reviews have been tested. First-use onboarding in a fresh Claude Cloud environment or desktop applications has not yet been validated. See the getting started guide in [Further reading](#further-reading) for the complete local setup.
+Local CLI reviews and Claude Cloud setup have been tested. First-use onboarding in desktop applications has not yet been validated. See the getting started guide in [Further reading](#further-reading) for the complete local setup.
 
 ## Read the result
 
