@@ -100,6 +100,33 @@ const INSPECTION_NEEDS_INPUT = new Set(["packet-inspection-declined", "packet-in
 const INSPECTION_STOPS = new Set([...INSPECTION_NEEDS_INPUT, "packet-inspection-failed", "packet-changed-during-inspection"]);
 const INSPECTION_NEXT_ACTION = "No critic was invoked. Read the retained packet at packetInspection.packetPath. Correct the review input or selection that produced it, then invoke review again from the start: that prepares a new subject and packet and needs acceptance of the scope it shows. The retained packet is a record, not a resumable state; nothing continues it.";
 
+/**
+ * The next step after a run that returned without a verified review. It is
+ * built from two established facts: the invocation state the run reported,
+ * and the packet the handoff read back and validated on its own. Only
+ * `not-invoked` says how to review again; `invoked` and anything unknown
+ * never do. A kept packet is named as a record, never as a review.
+ * Reference: docs/high-level-review.md "When the run stops"; pinned by
+ * tests/run-stage-stops.ts and tests/review.ts INV-2.
+ */
+function unverifiedRunNextAction(run: CycleOutcome, verification: Record<string, unknown>): string {
+  const packetConfirmed = verification.state === "packet-only" && typeof run.packetPath === "string" && verification.packetPath === run.packetPath &&
+    run.packetSha256 !== undefined && verification.packetSha256 === run.packetSha256;
+  const packet = packetConfirmed
+    ? ` The packet this attempt captured is kept at ${run.packetPath} (stages.run.packetPath), with its check results in checkEvidence. It is a record for diagnosis, not a review, and nothing resumes it.`
+    : run.packetSha256 === undefined && run.packetPath === undefined
+      ? " No packet was kept, so no check result from this attempt is available."
+      : " No kept packet could be confirmed; inspect stages.run and stages.handoff before relying on any file this attempt left.";
+  if (run.reviewerInvocation === "not-invoked") {
+    return `No critic was invoked.${packet} Resolve the reported problem, then invoke review again: the scope token still holds if everything it covers is unchanged (source, selection, input, critic model and effort, packet inspection), otherwise inspect and accept the new scope. A new attempt captures its evidence and runs its checks again.`;
+  }
+  const critic = run.reviewerInvocation === "invoked"
+    ? "The critic was invoked, but no verified review resulted."
+    : "It is not known whether the critic ran, and no verified review resulted.";
+  const receipt = run.receiptPersistence?.state === "unpersisted" ? " The receipt was not stored; stages.run.receipt holds its value, unverified." : "";
+  return `${critic} Do not call a critic again without new authority from the surrounding task, and do not report a route or finding from stages as the review outcome.${receipt}${packet} Inspect stages.run and stages.handoff.`;
+}
+
 function firstLine(error: unknown): string {
   return ((error instanceof Error ? error.message : String(error)).split("\n")[0] ?? "").slice(0, 200);
 }
@@ -501,6 +528,12 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
               delete result.failedStage;
               result.nextAction = "Inspect the verified review and decide the next action. Workflow authority remains with the caller.";
             }
+          } else if (result.failedStage === undefined) {
+            // The run returned, nothing was promoted, and no stop was already
+            // recorded. Without a problem of its own the run completed, so it
+            // is the handoff that did not establish a verified review.
+            result.failedStage = run.problem === undefined ? "handoff" : "run";
+            result.nextAction = unverifiedRunNextAction(run, object(handoff.result.verification));
           }
         }
         save("handoff", handoff.result);

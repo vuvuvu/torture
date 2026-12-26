@@ -58,6 +58,12 @@ together: the skill stops when the two versions differ.
 - The skill asks for evidence that connects the parts of a claim. At the packet
   inspection it separates a packet that must never be sent from an honestly
   disclosed gap that can be.
+- When the review cycle stops without a verified review, `torture review` now
+  sets `failedStage` and a `nextAction` that fits the critic invocation state,
+  and names a kept packet as a record. It used to repeat the opening "supply
+  the review semantics" step and leave `failedStage` out. `problem`, `detail`,
+  exit codes and saved artifacts are unchanged. See
+  [when the run stops](docs/high-level-review.md#when-the-run-stops).
 - Criteria and claims are named one way: `criterion:0` is the first criterion
   and `claim:0` the first claim, in the critic's text, the human output, error
   details and the docs. Recorded indices are unchanged.

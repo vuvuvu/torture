@@ -426,10 +426,38 @@ Key fields:
   the subject may be partly removed.
 - `artifacts`: where each lifecycle record was written.
 - `authority`: what the result does not authorize.
+- `failedStage`: the stage that did not complete. `run` is the review cycle
+  itself; see [when the run stops](#when-the-run-stops).
 - `nextAction`: the next step the result supports.
 - `stages`: raw results from each stage, kept for diagnosis. A route or
   finding that appears only in `stages` is unverified; never report it as
   the review outcome.
+
+### When the run stops
+
+After the scope is accepted, the cycle can still stop without a verified
+review. `problem` and `detail` say why, `failedStage` is `run`, and
+`nextAction` follows `invocation.state`:
+
+| `invocation.state` | What `nextAction` says |
+| --- | --- |
+| `not-invoked` | No critic was called. Resolve the problem and invoke the review again. The scope token still holds if nothing it covers changed; otherwise accept the new scope. |
+| `invoked`, `indeterminate` | A critic ran, or may have. Do not call another without new authority. |
+
+`failedStage` is `handoff` instead when the cycle finished but its packet and
+receipt did not verify (`review-unverified`).
+
+A stop after the packet was written keeps it, for example
+`evidence-time-source-mutation`. Its path is in `stages.run.packetPath`, and in
+`nextAction` once the packet has been read back and validated. Its
+`checkEvidence` holds the check results. It is a record for diagnosis: it is
+not a review, nothing resumes it, and a new attempt runs the checks again.
+`artifacts.packet` and `checks` stay empty, because they are filled only for a
+verified review. A stop before that, such as `packet-over-budget` or
+`evidence-not-utf8`, keeps no packet and no check results.
+
+If cleanup also fails, `problem` and `failedStage` name the cleanup, and the
+run's own stop stays in `stages.run`.
 
 ## Runtime and caller boundaries
 

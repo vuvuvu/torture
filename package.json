@@ -34,7 +34,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "check": "npm run typecheck && node check.ts && node tests/check-evidence.ts && node tests/utf8-evidence.ts && node tests/doctor.ts && node tests/prepare-review.ts && node tests/protocol-conformance.ts && node tests/adversarial-scenarios.ts && node tests/evidence-integrity.ts && node tests/forged-approval.ts && node tests/review.ts && node tests/review-cli.ts && node tests/packet-inspection.ts && node tests/inspect-review.ts && node tests/isolation-probe.ts && node tests/critic-configuration.ts && node tests/reviewer-executable-pin.ts && node tests/process-containment.ts && node tests/evidence-sufficiency.ts && node tests/packet-view.ts && node scripts/installed-package-check.ts",
+    "check": "npm run typecheck && node check.ts && node tests/check-evidence.ts && node tests/utf8-evidence.ts && node tests/doctor.ts && node tests/prepare-review.ts && node tests/protocol-conformance.ts && node tests/adversarial-scenarios.ts && node tests/evidence-integrity.ts && node tests/forged-approval.ts && node tests/review.ts && node tests/review-cli.ts && node tests/run-stage-stops.ts && node tests/packet-inspection.ts && node tests/inspect-review.ts && node tests/isolation-probe.ts && node tests/critic-configuration.ts && node tests/reviewer-executable-pin.ts && node tests/process-containment.ts && node tests/evidence-sufficiency.ts && node tests/packet-view.ts && node scripts/installed-package-check.ts",
     "check:concurrency": "node tests/artifact-store-concurrency.ts",
     "typecheck": "tsc --noEmit",
     "build:publish": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.publish.json",
