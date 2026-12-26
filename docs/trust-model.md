@@ -1,6 +1,6 @@
 # Trust model
 
-This page describes TORTURE 0.3.0-rc.6.
+This page describes TORTURE 0.3.0.
 
 TORTURE separates the work that produced a change from the review that judges the evidence for that change.
 

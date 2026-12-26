@@ -1,10 +1,12 @@
 # Changelog
 
-## 0.3.0 (planned)
+## 0.3.0
 
-This changelog describes TORTURE **0.3.0-rc.6**, an unpublished development
-candidate. Stable 0.3.0 is a future release. The minor version changes because
-0.2.1 cannot verify the new receipts. Upgrade the CLI and the copied skill
+This changelog describes TORTURE **0.3.0**. The version in source does not
+establish registry publication: `npm view torture@0.3.0 version` shows whether
+npm has it. 0.2.1 was never published, so an upgrade from npm 0.2.0 includes
+both sections. The minor version changes because 0.2.1 and earlier cannot
+verify the new receipts. Upgrade the CLI and the copied skill
 together: the skill stops when the two versions differ.
 
 - `torture review` accepts a pinned snapshot: an input with `snapshot` reviews

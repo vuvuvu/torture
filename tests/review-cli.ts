@@ -305,7 +305,7 @@ const asyncCases: Record<string, () => Promise<void> | void> = {
       assert.equal(parsed.ok, false, argv.join(" "));
       assert.match((parsed as { message?: string }).message ?? "", message, argv.join(" "));
     }
-    const accepted = parseReviewArgs(["--current", "--base", "main", "--input", "-", "--reviewer", "claude", "--max-packet-bytes", "1000", "--reviewer-timeout-ms", "5000", "--expect-version", "0.3.0-rc.6", "--json"]);
+    const accepted = parseReviewArgs(["--current", "--base", "main", "--input", "-", "--reviewer", "claude", "--max-packet-bytes", "1000", "--reviewer-timeout-ms", "5000", "--expect-version", "0.3.0", "--json"]);
     assert.equal(accepted.ok, true);
   },
 

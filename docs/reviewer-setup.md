@@ -1,6 +1,6 @@
 # Reviewer setup
 
-This page describes TORTURE 0.3.0-rc.6.
+This page describes TORTURE 0.3.0.
 
 TORTURE's critic is an installed coding-agent CLI that you have already
 logged in to. The two bundled adapters are this subscription-CLI family:

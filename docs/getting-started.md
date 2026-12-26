@@ -12,12 +12,11 @@ between configured jobs and recorded test runs.
 
 ## Which version this page describes
 
-This page describes TORTURE **0.3.0-rc.6**, an unpublished development candidate
-for a later 0.3.0.
-Install it from its local package tarball
-([section 3a](#3a-before-publication-install-the-candidate-tarball)).
-The registry instructions in section 3b apply only after publication.
-Version **0.1.3** has only `run` and `verify` and cannot run the 0.3.0-rc.6
+This page describes TORTURE **0.3.0**. If `npm view torture@0.3.0 version`
+prints 0.3.0, install it from npm ([section 3b](#3b-from-npm)). Otherwise npm
+does not have it, and you install it from a package tarball
+([section 3a](#3a-from-a-tarball)).
+Version **0.1.3** has only `run` and `verify` and cannot run the 0.3.0
 skill. If you have it installed, see [upgrading from 0.1.3](#upgrading-from-013);
 for 0.2.0, see [upgrading from 0.2.0](#upgrading-from-020).
 
@@ -57,32 +56,32 @@ cannot check that you picked the right one.
 
 ## 3. Install the CLI outside your project
 
-### 3a. Before publication: install the candidate tarball
+### 3a. From a tarball
 
-You need the candidate's package tarball, `torture-0.3.0-rc.6.tgz`. If the
-maintainer gave you one, place it at `$TOOLING_DIR/torture-0.3.0-rc.6.tgz` or
+You need the package tarball, `torture-0.3.0.tgz`. If the
+maintainer gave you one, place it at `$TOOLING_DIR/torture-0.3.0.tgz` or
 substitute its absolute path in the install command. Otherwise build it
-from a source checkout of the candidate commit. Obtain the full commit ID
-from the candidate handoff; a version label alone does not identify its source.
-If no one handed you a commit ID, the candidate is the commit you cloned:
+from a source checkout of the release commit. Obtain the full commit ID
+from the handoff; a version label alone does not identify its source.
+If no one handed you a commit ID, use the commit you cloned:
 record `git rev-parse HEAD` before building, as below, and keep it with the
 tarball hash.
 To obtain a separate checkout, run `git clone https://github.com/vuvuvu/torture.git`,
-then `cd torture` and `git checkout --detach <candidate-commit>` with that ID.
+then `cd torture` and `git checkout --detach <release-commit>` with that ID.
 Use the guide in that checkout, rather than the guide on a moving `main`.
 
 Before building, record the revision and check that the source is clean:
 
 ```sh
-# in the selected candidate checkout
+# in the selected checkout
 git rev-parse HEAD
 git status --short    # expect no output; resolve unexpected changes before building
 npm ci
 npm pack --pack-destination "$TOOLING_DIR"
-shasum -a 256 "$TOOLING_DIR/torture-0.3.0-rc.6.tgz"
+shasum -a 256 "$TOOLING_DIR/torture-0.3.0.tgz"
 ```
 
-`npm pack` builds `dist` and writes `torture-0.3.0-rc.6.tgz` into
+`npm pack` builds `dist` and writes `torture-0.3.0.tgz` into
 `TOOLING_DIR`. Keep the source revision and tarball SHA-256 together. On
 systems without `shasum`, use `sha256sum`. For a supplied tarball, compare
 its hash with the maintainer's handoff and obtain the matching source/guide;
@@ -96,23 +95,20 @@ this longer guide and its documentation links. The installed semantic reference 
 Then install the tarball:
 
 ```sh
-npm install --prefix "$TOOLING_DIR" --no-save "$TOOLING_DIR/torture-0.3.0-rc.6.tgz"
-"$TOOLING_DIR/node_modules/.bin/torture" --version    # 0.3.0-rc.6
+npm install --prefix "$TOOLING_DIR" --no-save "$TOOLING_DIR/torture-0.3.0.tgz"
+"$TOOLING_DIR/node_modules/.bin/torture" --version    # 0.3.0
 ```
 
-### 3b. After publication: install from npm
+### 3b. From npm
 
-Release candidates such as 0.3.0-rc.6 are never published to npm, so this section
-does not apply to this version. Once stable 0.3.0 is on npm, name the
-version, so you get that version even if `latest` has moved:
+Name the version, so you get that version even if `latest` has moved:
 
 ```sh
 npm install --prefix "$TOOLING_DIR" --no-save torture@0.3.0
 "$TOOLING_DIR/node_modules/.bin/torture" --version    # 0.3.0
 ```
 
-The copied skill and installed CLI must match the version you installed. For
-the stable version, use 0.3.0 wherever this page shows 0.3.0-rc.6.
+The copied skill must match the CLI version you installed.
 
 `--prefix` keeps the install in `TOOLING_DIR`. Without it, npm installs
 into the nearest parent directory that has a `package.json` or a
@@ -144,7 +140,7 @@ nested `torture/torture` copy and leaves the old top-level files unchanged.
 Check that the copy matches the CLI:
 
 ```sh
-grep '^skillVersion:' "$AGENT_SKILLS_DIR/torture/SKILL.md"   # skillVersion: "0.3.0-rc.6"
+grep '^skillVersion:' "$AGENT_SKILLS_DIR/torture/SKILL.md"   # skillVersion: "0.3.0"
 ```
 
 Make the agent load the skill:
@@ -189,7 +185,7 @@ and show you the output:
 ```sh
 command -v torture    # expect $TOOLING_DIR/node_modules/.bin/torture
 type -a torture       # every torture on PATH, in lookup order
-torture --version     # expect 0.3.0-rc.6, the same as skillVersion
+torture --version     # expect 0.3.0, the same as skillVersion
 torture review --help # expect --input, --interactive, --json and --accept-scope
 command -v node       # the node that will run torture
 node --version        # expect v24 or v26
@@ -210,7 +206,7 @@ skill copy.
 ## 6. Check readiness
 
 ```sh
-torture doctor --expect-version 0.3.0-rc.6
+torture doctor --expect-version 0.3.0
 ```
 
 `torture review` runs this same check before every review, and the skill
@@ -432,8 +428,8 @@ for retry authority. TORTURE does not retry a critic automatically.
 Use the same `TOOLING_DIR` and `AGENT_SKILLS_DIR`:
 
 1. Install the new version into `TOOLING_DIR`, with the tarball
-   ([3a](#3a-before-publication-install-the-candidate-tarball)) or the
-   pinned npm version ([3b](#3b-after-publication-install-from-npm)).
+   ([3a](#3a-from-a-tarball)) or the
+   pinned npm version ([3b](#3b-from-npm)).
 2. Copy the skill again with the two commands in
    [section 4](#4-copy-the-skill-into-your-agent).
 3. Check that `grep '^skillVersion:' "$AGENT_SKILLS_DIR/torture/SKILL.md"`
@@ -441,14 +437,14 @@ Use the same `TOOLING_DIR` and `AGENT_SKILLS_DIR`:
 4. Start a new agent session and run
    `torture doctor --expect-version <that-version>` with the installed version.
 
-The 0.3.0-rc.6 skill stops with `version-mismatch` when its copy and the
+The 0.3.0 skill stops with `version-mismatch` when its copy and the
 installed CLI differ. A 0.1.3 copy runs no readiness check and does not catch a mismatch, so
 re-copying is required, not optional.
 
 ### Upgrading from 0.2.0
 
-0.2.0 is the published npm release; 0.3.0 is planned and unpublished. Follow the
-steps above for both the CLI and the skill. With a 0.2.0 CLI, the 0.3.0-rc.6
+0.2.0 is the npm release before 0.3.0; 0.2.1 was never published. Follow the
+steps above for both the CLI and the skill. With a 0.2.0 CLI, the 0.3.0
 skill stops with `version-mismatch`.
 
 - **Critic tools:** 0.2.0 starts the Claude critic without a tool allowlist. In
@@ -462,8 +458,8 @@ skill stops with `version-mismatch`.
 ### Upgrading from 0.1.3
 
 - **CLI:** 0.1.3 has only `run` and `verify`. Run there, `torture review`
-  and `torture doctor` print the usage text and exit 64, so the 0.3.0-rc.6 skill
-  using a 0.1.3 CLI stops at its first command as a usage error. Install 0.3.0-rc.6 as above.
+  and `torture doctor` print the usage text and exit 64, so the 0.3.0 skill
+  using a 0.1.3 CLI stops at its first command as a usage error. Install 0.3.0 as above.
 - **Where 0.1.3 went:** the 0.1.3 instructions ran `npm install` without
   `--prefix`, so that copy may sit in a parent directory's `node_modules`
   rather than in `torture-tools`. Use `type -a torture` from the agent to
@@ -473,7 +469,7 @@ skill stops with `version-mismatch`.
   `ls "$AGENT_SKILLS_DIR/torture"`. The section 4 commands update the
   top-level files and do not remove the nested copy. If it holds only an
   old TORTURE copy, you can remove it yourself.
-- **Intents written by hand:** 0.3.0-rc.6 refuses intent version `"1"`.
+- **Intents written by hand:** 0.3.0 refuses intent version `"1"`.
   `torture review` binds intent version `"2"` to the prepared subject for
   you; its semantic input needs `intentSource` and `workerClaims`. A harness
   that writes its own intents for `torture run` must add both; see the
