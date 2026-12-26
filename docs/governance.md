@@ -179,17 +179,30 @@ and claim needs a `PASS` verdict citing evidence, but no minimum number of
 `evidenceChecked` entries is enforced. Missing, invalid, contradictory, failed,
 or unobservable required state cannot become approval.
 
+A declared check, critic probe or critic launch that ends, times out or is
+cancelled leaves nothing running in the process group TORTURE started for it.
+If that cannot be confirmed, the run fails. When a stop request reaches
+TORTURE's process group while a check runs, no further check and no critic
+starts.
+
 Enforced by:
 
 - `src/core/derive-route.ts` centralizes route precedence;
 - `src/core/validate-judgment.ts` enforces approval and route contradictions;
-- `src/run.ts` combines validation, execution, and workspace facts; and
+- `src/run.ts` combines validation, execution, and workspace facts;
+- `src/adapters/contained-process.ts` and its helper run each command in a
+  group of its own and end that group;
+- `tests/process-containment.ts` leaves processes behind after a normal exit, a
+  timeout and a cancellation, and requires them gone and the critic not
+  launched; and
 - `fixtures/check-plan.json` freezes judgment, cycle, persistence,
   verification, and resolver outcomes.
 
 Boundary: fatal defects outside the caught reviewer boundary can still end the
 process without a structured receipt. TORTURE does not claim crash-proof
-completion.
+completion. Ending a process group is cleanup, not a sandbox: a process that
+moves to another group or session is not stopped (see the
+[trust model](trust-model.md#what-torture-stops-when-a-command-ends)).
 
 ### GOV-06: caller-prepared workspace, bounded Git observation
 

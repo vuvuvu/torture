@@ -1,7 +1,7 @@
-import { spawnSync } from "node:child_process";
 import { closeSync, fstatSync, mkdtempSync, openSync, readSync, rmSync } from "node:fs";
 import { constants as osConstants, tmpdir } from "node:os";
 import path from "node:path";
+import { NOT_CONTAINED, runContained } from "./contained-process.ts";
 import { runGit } from "./git-command.ts";
 
 export const DEFAULT_CHECK_TIMEOUT_MS = 600000;
@@ -179,29 +179,35 @@ function signalExitStatus(signal: NodeJS.Signals): number {
 // Output is therefore not capped while the check runs; a runaway check can
 // fill the disk until its timeout fires, as it could already by writing
 // anywhere its user can. The shell's exit ends the check: a background
-// process it leaves behind is not waited for.
-function runOneCheck({ checkRoot, treeDir, check, candidate, outputLimitBytes }: { checkRoot: string; treeDir: string; check: { command: string; timeoutMs?: number }; candidate: string; outputLimitBytes: number }): BoundedCheckEvidence {
+// process it leaves in its process group is stopped, not waited for.
+function runOneCheck({ checkRoot, treeDir, check, candidate, outputLimitBytes }: { checkRoot: string; treeDir: string; check: { command: string; timeoutMs?: number }; candidate: string; outputLimitBytes: number }): BoundedCheckEvidence | { problem: string; detail: string } {
   const stdoutFd = openSync(path.join(checkRoot, "stdout"), "w+", 0o600);
   try {
     const stderrFd = openSync(path.join(checkRoot, "stderr"), "w+", 0o600);
     try {
       const startedAt = process.hrtime.bigint();
-      const result = spawnSync(check.command, {
+      const result = runContained({
+        command: "/bin/sh",
+        args: ["-c", check.command],
         cwd: treeDir,
-        shell: true,
+        env: buildScrubbedEnv(),
         stdio: ["pipe", stdoutFd, stderrFd],
-        timeout: typeof check.timeoutMs === "number" && Number.isSafeInteger(check.timeoutMs) && check.timeoutMs > 0 ? check.timeoutMs : DEFAULT_CHECK_TIMEOUT_MS,
-        env: buildScrubbedEnv()
+        timeoutMs: typeof check.timeoutMs === "number" && Number.isSafeInteger(check.timeoutMs) && check.timeoutMs > 0 ? check.timeoutMs : DEFAULT_CHECK_TIMEOUT_MS
       });
       const durationMs = Number((process.hrtime.bigint() - startedAt) / 1000000n);
-      const timedOut = (result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
-      const exitStatus = typeof result.status === "number"
-        ? result.status
-        : timedOut
-          ? TIMED_OUT_EXIT_STATUS
-          : result.signal
-            ? signalExitStatus(result.signal)
-            : SPAWN_FAILURE_EXIT_STATUS;
+      if (result.errorCode === NOT_CONTAINED) {
+        return { problem: "check-processes-not-contained", detail: `could not confirm that every process of this check stopped: ${check.command}` };
+      }
+      // Neither a further check nor the critic starts after a stop request.
+      if (result.cancelled) {
+        return { problem: "check-cancelled", detail: `${result.signal ?? "a stop request"} arrived while this check ran: ${check.command}` };
+      }
+      const timedOut = result.errorCode === "ETIMEDOUT";
+      const exitStatus = result.status ?? (timedOut
+        ? TIMED_OUT_EXIT_STATUS
+        : result.signal
+          ? signalExitStatus(result.signal)
+          : SPAWN_FAILURE_EXIT_STATUS);
       return {
         command: check.command,
         commit: candidate,
@@ -276,7 +282,9 @@ export function runDeclaredChecks({
       if (!materialized.ok) {
         return { ok: false, problem: materialized.problem, detail: materialized.detail, checkEvidence: [] };
       }
-      checkEvidence.push(runOneCheck({ checkRoot, treeDir, check, candidate, outputLimitBytes }));
+      const ran = runOneCheck({ checkRoot, treeDir, check, candidate, outputLimitBytes });
+      if ("problem" in ran) return { ok: false, ...ran, checkEvidence: [] };
+      checkEvidence.push(ran);
     } finally {
       rmSync(checkRoot, { recursive: true, force: true });
     }

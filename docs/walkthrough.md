@@ -257,10 +257,13 @@ judgment.
 Writing output to files has two consequences. Output is not capped while
 the check runs, so a runaway check can fill the disk until its timeout
 fires; a check could already write anywhere its user can, so this adds no
-new reach. And the check ends when its shell exits: a background process it started is not
-waited for, even if it still holds the check's output, and output written
-after the shell exits is not recorded. A background process is also not
-stopped when its check ends; only the shell is signalled on timeout.
+new reach. And the check ends when its shell exits or its time runs out: a
+background process it left in its process group is stopped, not waited for,
+before the next check starts. If TORTURE cannot confirm that, the run stops
+with `check-processes-not-contained`. A stop request that arrives while a
+check runs ends it, and the run stops with `check-cancelled` before any
+further check or the critic. See the
+[trust model](trust-model.md#what-torture-stops-when-a-command-ends).
 
 **Out:** a list of check-evidence records bound to the candidate commit.
 

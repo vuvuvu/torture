@@ -86,6 +86,13 @@ together: the skill stops when the two versions differ.
   launched. This covers the named file, not a program a wrapper script starts,
   and is not protection against a hostile process of the same user; see the
   [trust model](docs/trust-model.md#reviewer-boundary).
+- When a declared check or the critic ends, times out or is cancelled, the
+  processes it left in its process group are stopped before TORTURE goes on.
+  Before, only the shell or the CLI itself was signalled. A check cancelled by a
+  stop request ends the run as `check-cancelled`, before any further check or
+  the critic. Each launch takes about 0.2 seconds longer. This is cleanup, not a
+  sandbox; see the
+  [trust model](docs/trust-model.md#what-torture-stops-when-a-command-ends).
 - The intent schema and skill describe `startLine` and `endLine` for
   `supportingFiles` in a change review. They already worked. A malformed range
   is now refused as an invalid intent.

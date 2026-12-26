@@ -1,7 +1,7 @@
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync, accessSync, constants } from "node:fs";
 import path from "node:path";
 import { boundText } from "../check-runner.ts";
+import { runContained } from "../contained-process.ts";
 import { isPlainObject } from "../../core/helpers.ts";
 import { JUDGMENT_PACKAGE_TYPE, type CriticJudgment } from "../../core/types.ts";
 import type { RuntimeInvocation, RuntimeInvocationResult } from "../../ports/reviewer-runtime.ts";
@@ -70,12 +70,10 @@ export function invokePinned(pin: ExecutablePin | null, invocation: RuntimeInvoc
 }
 
 export function runProbeCommand(binaryPath: string, args: string[]): { status: number | null; stdout: string; stderr: string } {
-  const result = spawnSync(binaryPath, args, { encoding: "utf8", timeout: PROBE_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 });
-  return {
-    status: result.status,
-    stdout: typeof result.stdout === "string" ? result.stdout : "",
-    stderr: typeof result.stderr === "string" ? result.stderr : ""
-  };
+  const { status, stdout, stderr } = runContained({
+    command: binaryPath, args, stdio: ["pipe", "pipe", "pipe"], timeoutMs: PROBE_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024
+  });
+  return { status, stdout, stderr };
 }
 
 // The effort names both bundled runtimes accept and send as given. Codex also
@@ -135,35 +133,29 @@ export function spawnDetached({
   cwd: string;
   timeoutMs: number;
 }): RuntimeInvocationResult {
-  const result = spawnSync(command, args, {
-    cwd,
-    encoding: "utf8",
+  const { status, signal, errorCode, stdout, stderr } = runContained({
+    command, args, cwd,
     stdio: ["ignore", "pipe", "pipe"],
-    timeout: Number.isSafeInteger(timeoutMs) && timeoutMs > 0 ? timeoutMs : 600000,
+    timeoutMs: Number.isSafeInteger(timeoutMs) && timeoutMs > 0 ? timeoutMs : 600000,
     maxBuffer: 64 * 1024 * 1024
   });
-  const stdout = typeof result.stdout === "string" ? result.stdout : "";
-  const stderr = typeof result.stderr === "string" ? result.stderr : "";
-  const signal = typeof result.signal === "string" ? result.signal : null;
-  const spawnError = result.error as NodeJS.ErrnoException | undefined;
-  const errorCode = typeof spawnError?.code === "string" ? spawnError.code : null;
 
   if (errorCode === "ETIMEDOUT") {
-    return { status: "failed", failureReason: "timed-out", exitStatus: result.status, signal, errorCode, stdout, stderr };
+    return { status: "failed", failureReason: "timed-out", exitStatus: status, signal, errorCode, stdout, stderr };
   }
-  if (result.error !== undefined) {
+  if (errorCode !== null) {
     const failureReason = errorCode === "ENOENT" || errorCode === "EACCES" || errorCode === "EPERM"
       ? "spawn-failed"
       : "adapter-error";
-    return { status: "failed", failureReason, exitStatus: result.status, signal, errorCode, stdout, stderr };
+    return { status: "failed", failureReason, exitStatus: status, signal, errorCode, stdout, stderr };
   }
   if (signal !== null) {
-    return { status: "failed", failureReason: "signalled", exitStatus: result.status, signal, errorCode: null, stdout, stderr };
+    return { status: "failed", failureReason: "signalled", exitStatus: status, signal, errorCode: null, stdout, stderr };
   }
-  if (typeof result.status === "number" && result.status !== 0) {
-    return { status: "failed", failureReason: "nonzero-exit", exitStatus: result.status, signal: null, errorCode: null, stdout, stderr };
+  if (status !== null && status !== 0) {
+    return { status: "failed", failureReason: "nonzero-exit", exitStatus: status, signal: null, errorCode: null, stdout, stderr };
   }
-  if (result.status === 0) {
+  if (status === 0) {
     return { status: "completed", failureReason: null, exitStatus: 0, signal: null, errorCode: null, stdout, stderr };
   }
   return { status: "failed", failureReason: "adapter-error", exitStatus: null, signal: null, errorCode: null, stdout, stderr };
