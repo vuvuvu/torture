@@ -19,15 +19,23 @@ marker="# torture launcher written by cloud/setup.sh"
 
 fail() { echo "torture setup: $*" >&2; exit 1; }
 
-# Keep in step with "engines" in package.json.
-supported() { [ -x "$1/node" ] && [[ "$("$1/node" --version 2>/dev/null)" =~ ^v(24|26)\. ]]; }
+# Keep in step with "engines" in package.json: 22.19 or newer in 22, 24, 26.
+supported() {
+  [ -x "$1/node" ] || return 1
+  [[ "$("$1/node" --version 2>/dev/null)" =~ ^v([0-9]+)\.([0-9]+)\. ]] || return 1
+  case "${BASH_REMATCH[1]}" in
+    22) [ "${BASH_REMATCH[2]}" -ge 19 ] ;;
+    24|26) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 
 node_bin=""
 path_node="$(command -v node || true)"
-for dir in ${path_node:+"$(dirname "$path_node")"} /opt/node24/bin /opt/node26/bin "$HOME"/.nvm/versions/node/v2[46].*/bin; do
+for dir in ${path_node:+"$(dirname "$path_node")"} /opt/node24/bin /opt/node26/bin /opt/node22/bin "$HOME"/.nvm/versions/node/v2[46].*/bin "$HOME"/.nvm/versions/node/v22.*/bin; do
   if supported "$dir"; then node_bin="$dir"; break; fi
 done
-[ -n "$node_bin" ] || fail "needs Node 24 or 26; found none on PATH, in /opt or in ~/.nvm"
+[ -n "$node_bin" ] || fail "needs Node 22 (22.19 or newer), 24 or 26; found none on PATH, in /opt or in ~/.nvm"
 
 if [ -f "$root/src/cli.ts" ]; then
   work="$(mktemp -d)"

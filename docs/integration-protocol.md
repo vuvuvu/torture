@@ -1,6 +1,6 @@
 # TORTURE Integration Protocol
 
-This page describes TORTURE 0.3.0-rc.5.
+This page describes TORTURE 0.3.0.
 
 Status: normative baseline. Integrations must meet the requirements below.
 [What integrations must account for](#what-integrations-must-account-for)
@@ -79,8 +79,8 @@ whatever the runtime uses: its defaults and any configuration it still reads,
 including environment variables, since the runtime inherits the caller's
 environment. The bundled adapters do not load the runtime's user configuration
 files. The receipt records the request and, separately, what the runtime
-reported. It does not record that environment or attest the model that
-answered (D2).
+reported. Of that environment it names only `CLAUDE_CODE_EFFORT_LEVEL`, and it
+does not attest the model that answered (D2).
 
 ## Protocol artifacts
 
@@ -163,9 +163,10 @@ a readiness result.
   destinations, resolution of required supporting content, reviewer
   availability and admission, and prompt and schema availability. Failures
   that inherently depend on check output, such as the final packet size, are
-  not required to occur earlier. *This is a new protocol requirement, not a
-  recovered historical invariant, and the current implementation does not
-  fully meet it.*
+  not required to occur earlier. A packet that would exceed its limit without
+  any check results does not depend on them, and is refused before they run.
+  *This is a new protocol requirement, not a recovered historical invariant,
+  and the current implementation does not fully meet it.*
 - **Checks are evidence.** A repository-controlled check that exits
   non-zero, times out, or cannot find its program is review evidence, not a
   preflight failure. It is recorded, the critic sees it, and it can make

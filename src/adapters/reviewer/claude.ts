@@ -2,7 +2,7 @@ import { observedSetting, unknownSetting } from "../../core/critic-configuration
 import { isPlainObject } from "../../core/helpers.ts";
 import type { CriticConfiguration, CriticJudgment, CriticSetting, IsolationEvidence, ReportedConfiguration, RuntimeProbe, RuntimeUsageSummary } from "../../core/types.ts";
 import type { ConfigurationSupport, CriticRequest, ExtractedJudgment, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "../../ports/reviewer-runtime.ts";
-import { boundedOutput, findBinary, firstLine, isJudgmentShaped, runProbeCommand, spawnDetached, tryParseJson, optionValues, unsupportedEffort } from "./shared.ts";
+import { type ExecutablePin, boundedOutput, CHANGED_DURING_PROBE, findBinary, firstLine, invokePinned, isJudgmentShaped, pinExecutable, pinHolds, runProbeCommand, tryParseJson, optionValues, unsupportedEffort } from "./shared.ts";
 
 export interface ClaudeRuntimeOptions {
   pathEnv?: string;
@@ -93,16 +93,25 @@ export function summarizeClaudeUsage(stdout: string): RuntimeUsageSummary {
 // Claude Code's result names, in modelUsage, each model the CLI recorded using.
 // That is the CLI's own record, not the model name in the provider's response.
 // The result has no effort field, and the CLI omits effort without a message
-// for a model that does not take one, so effort stays unknown.
-export function claudeReportedConfiguration(stdout: string): ReportedConfiguration {
+// for a model that does not take one, so effort stays unknown. A level set by
+// CLAUDE_CODE_EFFORT_LEVEL is named in the reason only: nobody asked TORTURE
+// for it, and the CLI did not say that it used it.
+export function claudeReportedConfiguration(stdout: string, effortOverride = ""): ReportedConfiguration {
   const parsed = tryParseJson(stdout);
   const modelUsage = parsed.ok && isPlainObject(parsed.value) ? parsed.value.modelUsage : undefined;
   return {
     model: isPlainObject(modelUsage)
       ? observedSetting(Object.keys(modelUsage), "claude result modelUsage")
       : unknownSetting("the claude result held no modelUsage"),
-    effort: unknownSetting("claude does not report the effort it used")
+    effort: unknownSetting(`claude does not report the effort it used${effortOverrideNote(effortOverride)}`)
   };
+}
+
+// Only a known level is copied from the environment into a receipt.
+function effortOverrideNote(effortOverride: string): string {
+  if (effortOverride.length === 0) return "";
+  const value = unsupportedEffort("claude", effortOverride) === null ? effortOverride : "a value TORTURE does not recognise";
+  return `; CLAUDE_CODE_EFFORT_LEVEL was set to ${value}, which it reads before --effort and its default`;
 }
 
 // Reads the selection back from flags this adapter recorded, for verification.
@@ -118,10 +127,12 @@ function optionalTokenCount(value: unknown): number | null {
 export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): ReviewerRuntimePort {
   const pathEnv = options.pathEnv ?? process.env.PATH ?? "";
   const effortOverride = options.effortOverride ?? process.env.CLAUDE_CODE_EFFORT_LEVEL ?? "";
+  let admitted: ExecutablePin | null = null;
   return {
     name: "claude",
 
     probe(): RuntimeProbe {
+      admitted = null;
       const binaryPath = findBinary(pathEnv, "claude");
       if (binaryPath === null) {
         return {
@@ -134,6 +145,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
           errors: ["claude binary not found on PATH"]
         };
       }
+      const pin = pinExecutable(binaryPath);
       const version = runProbeCommand(binaryPath, ["--version"]);
       const versionString = version.status === 0 ? firstLine(version.stdout) : null;
       const auth = runProbeCommand(binaryPath, ["auth", "status"]);
@@ -157,13 +169,16 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
       } else if (authenticated === "unknown") {
         warnings.push("claude authentication state is unknown; invocation may fail");
       }
+      const unchanged = pinHolds(pin);
+      if (!unchanged) errors.push(CHANGED_DURING_PROBE);
+      if (unchanged && versionString !== null && authenticated !== false) admitted = pin;
       warnings.push("admission is based on binary presence and probe commands, not an OS-level isolation probe");
       return {
         runtime: "claude",
         binaryPath,
         version: versionString,
         authenticated,
-        admitted: versionString !== null && authenticated !== false,
+        admitted: admitted !== null,
         warnings,
         errors
       };
@@ -234,8 +249,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
     },
 
     invoke(request: CriticRequest, invocation: RuntimeInvocation): RuntimeInvocationResult {
-      const binaryPath = findBinary(pathEnv, "claude") ?? invocation.command;
-      return spawnDetached({ command: binaryPath, args: invocation.args, cwd: invocation.cwd, timeoutMs: request.timeoutMs });
+      return invokePinned(admitted, invocation, request.timeoutMs);
     },
 
     extractJudgment(result: RuntimeInvocationResult, _request: CriticRequest): ExtractedJudgment {
@@ -255,7 +269,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
         judgment,
         outputBounded: boundedOutput(rawOutput),
         usage: summarizeClaudeUsage(result.stdout),
-        reported: claudeReportedConfiguration(result.stdout)
+        reported: claudeReportedConfiguration(result.stdout, effortOverride)
       };
     }
   };

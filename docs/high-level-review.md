@@ -42,7 +42,7 @@ the prepared scope is the one you meant. TORTURE owns the mechanics and
 every lifecycle file. You do not save preparation results, write
 `intent.json`, sequence low-level commands or clean up by hand.
 
-This page describes TORTURE 0.3.0-rc.5.
+This page describes TORTURE 0.3.0.
 
 ## Two ways to run it
 
@@ -414,9 +414,11 @@ Key fields:
 - `checks`: each declared check's outcome, read from the verified packet.
 - `lifecycle.state` and `verification.state`: `verified` only when both
   were established. `verification.receiptPath` is the durable receipt.
-- `invocation.state`: whether the critic was called (`not-invoked`,
-  `invoked` or `indeterminate`). Never treat `invoked` or `indeterminate`
-  as permission to call a critic again.
+- `invocation.state`: whether TORTURE entered the reviewer adapter
+  (`not-invoked`, `invoked` or `indeterminate`). `invoked` means the adapter
+  returned a result, not that a critic process started: a launch that failed
+  (`spawn-failed`) is `invoked` too. Never treat `invoked` or
+  `indeterminate` as permission to call a critic again.
 - `scope`: the prepared scope and its token.
 - `cleanup`: the cleanup result. A cleanup that did not complete makes the
   command an `operational-failure` (exit 24) even when the review itself
@@ -426,10 +428,44 @@ Key fields:
   the subject may be partly removed.
 - `artifacts`: where each lifecycle record was written.
 - `authority`: what the result does not authorize.
+- `failedStage`: the stage that did not complete. `run` is the review cycle
+  itself; see [when the run stops](#when-the-run-stops).
 - `nextAction`: the next step the result supports.
 - `stages`: raw results from each stage, kept for diagnosis. A route or
   finding that appears only in `stages` is unverified; never report it as
   the review outcome.
+
+### When the run stops
+
+After the scope is accepted, the cycle can still stop without a verified
+review. `problem` and `detail` say why, `failedStage` is `run`, and
+`nextAction` follows `invocation.state`:
+
+| `invocation.state` | What `nextAction` says |
+| --- | --- |
+| `not-invoked` | No critic was called. Resolve the problem and invoke the review again. The scope token still holds if nothing it covers changed; otherwise accept the new scope. |
+| `invoked` | The reviewer adapter returned a result, but no verified review resulted. A critic process may not have started: check any reviewer execution status in `stages.run`. Do not call a critic again without new authority. |
+| `indeterminate` | It is not known whether the critic ran. Do not call a critic again without new authority. |
+
+`failedStage` is `handoff` instead when the cycle finished but its packet and
+receipt did not verify (`review-unverified`).
+
+A stop after the packet was written keeps it, for example
+`evidence-time-source-mutation`. Its path is in `stages.run.packetPath`, and in
+`nextAction` once the packet has been read back and validated. Its
+`checkEvidence` holds the check results. It is a record for diagnosis: it is
+not a review, nothing resumes it, and a new attempt runs the checks again.
+`artifacts.packet` and `checks` stay empty, because they are filled only for a
+verified review. A stop before that, such as `packet-over-budget` or
+`evidence-not-utf8`, keeps no packet and no check results.
+
+`packet-over-budget` comes before the checks when the diff, supporting files
+and your input are too large on their own; `detail` then says no check was
+run. Otherwise the finished packet, with its check evidence and other final
+fields, is measured exactly after declared-check processing.
+
+If cleanup also fails, `problem` and `failedStage` name the cleanup, and the
+run's own stop stays in `stages.run`.
 
 ## Runtime and caller boundaries
 
@@ -469,7 +505,8 @@ packet and receipt there too. These records hold your semantic input,
 source, diffs and check output. TORTURE never prunes them; remove them
 yourself when you no longer need them. A call refused before artifact-directory
 creation writes no records: missing or invalid semantics, a missing reviewer or
-base, conflicting modes, an unavailable source, or failed readiness. Once input
+base, conflicting modes, an unavailable source, failed readiness, or an
+unsupported critic model or effort. Once input
 validation and readiness pass and the directory is created, records are kept
 even if base/candidate resolution, no-change selection or preparation then
 fails. Those stops retain input, readiness, preparation and final results; they

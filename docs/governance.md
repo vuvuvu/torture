@@ -1,6 +1,6 @@
 # Governance
 
-This page describes TORTURE 0.3.0-rc.5.
+This page describes TORTURE 0.3.0.
 
 TORTURE makes a small set of product guarantees. This document states each
 guarantee, what enforces it in this repository, and where its boundary lies.
@@ -138,6 +138,9 @@ installed, for example with the read-only `torture doctor`, which reports
 every bundled runtime and selects none, and then passes its choice
 explicitly.
 
+A bundled adapter launches only the executable its probe admitted, and
+launches nothing if that file has changed since.
+
 Enforced by:
 
 - `src/ports/reviewer-runtime.ts` defines the runtime port;
@@ -150,13 +153,18 @@ Enforced by:
   record each runtime's boundary and invocation flags;
 - `check.ts` forbids a model name anywhere in `src`, keeps the runtimes' model
   and effort flags inside the two adapters, and requires non-editing,
-  hash-bound, schema-enforced invocation; and
+  hash-bound, schema-enforced invocation;
 - `tests/critic-configuration.ts` pins the invocations with and without a
-  selection, the refusals, and the separation of requested and reported values.
+  selection, the refusals, and the separation of requested and reported values; and
+- `tests/reviewer-executable-pin.ts` swaps the executable after admission for
+  both adapters and requires that the swapped file never runs.
 
-Boundary: ambient credential access and network policy are not controlled by
-the direct adapters. Fresh and non-editing do not imply stronger process,
-filesystem, or network isolation.
+Boundary: the executable check compares file metadata, does not follow a
+wrapper script to the program it starts, and does not stop a same-user process
+from swapping the file at the last moment (see the
+[trust model](trust-model.md#reviewer-boundary)). Ambient credential access and
+network policy are not controlled by the direct adapters. Fresh and
+non-editing do not imply stronger process, filesystem, or network isolation.
 
 ### GOV-05: fail closed on missing or contradictory review facts
 
@@ -171,17 +179,30 @@ and claim needs a `PASS` verdict citing evidence, but no minimum number of
 `evidenceChecked` entries is enforced. Missing, invalid, contradictory, failed,
 or unobservable required state cannot become approval.
 
+A declared check, critic probe or critic launch that ends, times out or is
+cancelled leaves nothing running in the process group TORTURE started for it.
+If that cannot be confirmed, the run fails. When a stop request reaches
+TORTURE's process group while a check runs, no further check and no critic
+starts.
+
 Enforced by:
 
 - `src/core/derive-route.ts` centralizes route precedence;
 - `src/core/validate-judgment.ts` enforces approval and route contradictions;
-- `src/run.ts` combines validation, execution, and workspace facts; and
+- `src/run.ts` combines validation, execution, and workspace facts;
+- `src/adapters/contained-process.ts` and its helper run each command in a
+  group of its own and end that group;
+- `tests/process-containment.ts` leaves processes behind after a normal exit, a
+  timeout and a cancellation, and requires them gone and the critic not
+  launched; and
 - `fixtures/check-plan.json` freezes judgment, cycle, persistence,
   verification, and resolver outcomes.
 
 Boundary: fatal defects outside the caught reviewer boundary can still end the
 process without a structured receipt. TORTURE does not claim crash-proof
-completion.
+completion. Ending a process group is cleanup, not a sandbox: a process that
+moves to another group or session is not stopped (see the
+[trust model](trust-model.md#what-torture-stops-when-a-command-ends)).
 
 ### GOV-06: caller-prepared workspace, bounded Git observation
 
@@ -276,7 +297,13 @@ that sample covers and is not proven for every earlier receipt.
 Enforced by:
 
 - `src/verify.ts` re-derives packet, subject, evidence, judgment, and route
-  consistency;
+  consistency, and refuses a receipt and packet version no kernel paired;
+- `src/core/recorded-output.ts` compares the judgment with the reviewer output
+  the receipt records, as far as that output was kept;
+- `src/adapters/fs-artifact-store.ts` compares a receipt and packet with the
+  names the store gave their files;
+- `tests/forged-approval.ts` alters receipts and packets and pins which
+  forgeries are refused and which still verify;
 - `src/core/receipt-schema.ts` admits supported receipt versions and rejects
   unknown versions; and
 - `src/cli.ts` exposes zero-model verification and its exit code; and
@@ -288,7 +315,15 @@ Boundary: no separate validation-policy version exists. Verification checks
 consistency under current rules, and version gating keeps those rules from
 changing the outcome for existing receipts; the frozen receipts detect a
 breach only for the judgments they contain. Verification is not an
-authenticity proof.
+authenticity proof: someone who can write to a run directory can rebuild
+artifacts that agree with each other.
+
+The comparisons above are not judgment rules and are not gated to a new
+version. Each states something every kernel in this repository's history that
+wrote such a receipt already did, so a receipt that breaks one was changed
+after it was written. There is one exception: a judgment whose output repeats
+a JSON key with another value past the kept bytes, described in the
+[trust model](trust-model.md#verification).
 
 ### GOV-09: deterministic core behind ports
 
@@ -318,7 +353,8 @@ explicit: new fields whose meaning cannot be derived from older versions
 require a schema bump and coordinated producer, verifier, fixture, and
 documentation changes. Compatibility with external or older tooling is not
 inherited and not promised beyond the receipt versions the current verifier
-explicitly accepts. The current package publicly supports Node 24 and 26.
+explicitly accepts. The current package publicly supports Node 22
+(22.19 or newer), 24 and 26.
 
 This prevents schema meaning from changing silently and keeps compatibility
 claims testable.
@@ -389,6 +425,12 @@ work. Crossing one requires a new decision.
    so the installed kernel's current rules re-derive older receipts. There
    is no separate policy version. Applying a new rule to an existing artifact
    version would require a separate compatibility decision.
+
+5. **A trust anchor for receipts.** Verification compares artifacts only with
+   each other. Showing who wrote a receipt needs something the writer of the
+   run directory does not control, such as a signature with a key held
+   elsewhere, or a receipt digest recorded in another system. Key handling,
+   who may sign and what an unsigned receipt then means are not decided.
 
 The integration protocol records further open owner decisions: intent
 provenance, reviewer and policy identity, and TORTURE reviewing TORTURE

@@ -343,6 +343,9 @@ try {
     assert.equal((outcome.result.invocation as any).state, "not-invoked");
     assert.equal((outcome.result.artifacts as any).receipt, undefined);
     assert.equal((outcome.result.stages as any).run.problem, "evidence-time-source-mutation");
+    assert.equal(outcome.result.failedStage, "run");
+    assert.match(String(outcome.result.nextAction), /^No critic was invoked\./);
+    assert.ok(String(outcome.result.nextAction).includes(`is kept at ${inspection(outcome).packetPath} `));
     assert.equal((outcome.result.stages as any).run.route, null);
     assert.equal(inspection(outcome).state, "accepted");
   });

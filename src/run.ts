@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { canonicalize, sha256Hex } from "./core/canonical.ts";
 import { deriveRoute, ROUTE_EXIT_CODES } from "./core/derive-route.ts";
-import { assemblePacket } from "./core/build-packet.ts";
+import { assemblePacket, refuseBeforeChecks, type CapturedEvidence, type PacketSubjectInput } from "./core/build-packet.ts";
 import { resolveMaxPacketBytes } from "./core/budget.ts";
 import { buildReceipt } from "./core/receipt.ts";
 import { validatePacket } from "./core/packet-schema.ts";
@@ -540,8 +540,9 @@ function prepareCycleSteps(options: CycleOptions, progress: CycleProgress, inspe
     store = createFsArtifactStore({ baseDir: artifactBase });
   }
 
-  // Only the budget configuration is validated here; whether the assembled
-  // packet fits it depends on check output and is decided after evidence.
+  // Only the budget configuration is validated here. The assembled packet is
+  // held to it after evidence, once its check evidence and timestamp are
+  // known; one that is too large without them is refused before the checks.
   const maxPacketBytes = options.maxPacketBytes ?? resolveMaxPacketBytes();
   if (maxPacketBytes === null) {
     return operationalFailure({ problem: "invalid-budget-limit", detail: "TORTURE_MAX_PACKET_BYTES is not a positive integer" });
@@ -622,33 +623,40 @@ function prepareCycleSteps(options: CycleOptions, progress: CycleProgress, inspe
     liveReview = admission.review;
   }
 
-  const evidenceOutcome = intent.snapshot ? readSnapshotEvidence(entry.repoRoot, intent.snapshot, intent.checks) : reader.readEvidence({
+  const subject: PacketSubjectInput = {
+    repo: intent.repo,
+    base: intent.base,
+    snapshot: intent.snapshot,
+    candidate: intent.candidate,
+    mission: intent.mission,
+    acceptanceCriteria: intent.acceptanceCriteria,
+    intentSource: intent.intentSource,
+    callerRequest: intent.callerRequest ?? null,
+    workerClaims: intent.workerClaims,
+    knownRisks: intent.knownRisks ?? [],
+    omittedEvidence: intent.omittedEvidence ?? []
+  };
+  const packetLimit = intent.snapshot ? Math.min(maxPacketBytes, 180000) : maxPacketBytes;
+  // The same subject and limit go to this refusal and to the exact decision
+  // on the assembled packet, so the first can never refuse what the second
+  // would admit.
+  const beforeChecks = (evidence: CapturedEvidence) => refuseBeforeChecks({ subject, evidence, maxPacketBytes: packetLimit });
+  const evidenceOutcome = intent.snapshot ? readSnapshotEvidence(entry.repoRoot, intent.snapshot, intent.checks, beforeChecks) : reader.readEvidence({
     repo: intent.repo,
     base: intent.base!,
     candidate: intent.candidate,
     checks: intent.checks,
-    supportingFiles: intent.supportingFiles ?? []
+    supportingFiles: intent.supportingFiles ?? [],
+    beforeChecks
   });
   if (!evidenceOutcome.ok) {
     return operationalFailure({ problem: evidenceOutcome.problem, detail: evidenceOutcome.detail });
   }
 
   const assembled = assemblePacket({
-    subject: {
-      repo: intent.repo,
-      base: intent.base,
-      snapshot: intent.snapshot,
-      candidate: intent.candidate,
-      mission: intent.mission,
-      acceptanceCriteria: intent.acceptanceCriteria,
-      intentSource: intent.intentSource,
-      callerRequest: intent.callerRequest ?? null,
-      workerClaims: intent.workerClaims,
-      knownRisks: intent.knownRisks ?? [],
-      omittedEvidence: intent.omittedEvidence ?? []
-    },
+    subject,
     evidence: evidenceOutcome.evidence,
-    maxPacketBytes: intent.snapshot ? Math.min(maxPacketBytes, 180000) : maxPacketBytes,
+    maxPacketBytes: packetLimit,
     createdAt: now()
   });
   if (!assembled.ok) {

@@ -7,10 +7,10 @@
 // version load and packet preparation works. Prompt and judgment-schema
 // assets are inspected separately below; prepare-only skips their admission.
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -269,6 +269,40 @@ try {
   writeFileSync(cloudLauncher, "someone else's torture\n");
   assert.notEqual(cloudSetup().status, 0, "cloud setup must refuse a launcher it did not write");
   assert.equal(readFileSync(cloudLauncher, "utf8"), "someone else's torture\n", "a foreign launcher must be left alone");
+
+  // Setup and doctor each state the Node policy, and must agree on it. A
+  // stand-in `node` reports a version and otherwise runs this Node. A host may
+  // hold a supported Node in /opt, which setup may use instead of a refused one.
+  const { runDoctor } = await import(pathToFileURL(path.join(installedPackage, "dist", "doctor.js")).href) as typeof import("../src/doctor.ts");
+  const standIn = (dir: string, version: string): string => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "node"), `#!/bin/sh\n[ "$*" = --version ] && { echo ${version}; exit 0; }\nexec '${process.execPath}' "$@"\n`);
+    chmodSync(path.join(dir, "node"), 0o755);
+    return dir;
+  };
+  const selectNode = (label: string, onPath: string, nvm: string[] = []): { chosen: string | undefined; pathDir: string; stderr: string } => {
+    const home = path.join(work, `node-policy-${label}`);
+    const pathDir = standIn(path.join(home, "path"), onPath);
+    for (const version of nvm) standIn(path.join(home, ".nvm", "versions", "node", version, "bin"), version);
+    const bin = path.join(home, "bin");
+    mkdirSync(bin);
+    const setup = runCommand("bash", [path.join(installedPackage, "cloud", "setup.sh")], { cwd: work, env: { HOME: home, TORTURE_BIN_DIR: bin, PATH: `${pathDir}:/usr/bin:/bin` } });
+    const chosen = setup.status === 0 ? /^exec (\S+)\/node /m.exec(readFileSync(path.join(bin, "torture"), "utf8"))?.[1] : undefined;
+    return { chosen, pathDir, stderr: setup.stderr };
+  };
+  const usesOpt = (chosen: string | undefined): boolean => /^\/opt\/node(22|24|26)\/bin$/.test(chosen ?? "");
+  for (const [version, supported] of [["v20.20.0", false], ["v22.17.1", false], ["v22.18.0", false], ["v22.19.0", true], ["v22.24.0", true], ["v23.11.0", false], ["v24.0.0", true], ["v25.0.0", false], ["v26.0.0", true], ["v27.0.0", false]] as const) {
+    const readiness = runDoctor({}, { env: { PATH: "/usr/bin:/bin", HOME: work }, readHome: () => work, tempParent: work, nodeVersion: version });
+    assert.equal((readiness.result.node as { supported: boolean }).supported, supported, `doctor on Node ${version}`);
+    const setup = selectNode(version, version);
+    if (supported) assert.equal(setup.chosen, setup.pathDir, `cloud setup must use Node ${version} from PATH: ${setup.stderr}`);
+    else assert.ok(setup.chosen === undefined ? setup.stderr.includes("needs Node 22 (22.19 or newer), 24 or 26") : usesOpt(setup.chosen), `cloud setup must not use Node ${version}: ${setup.chosen} ${setup.stderr}`);
+  }
+  // A refused Node on PATH falls back, to 24 or 26 before 22.
+  for (const [nvm, expected] of [[["v22.19.0", "v24.0.0"], "v24.0.0"], [["v22.18.0", "v22.19.0"], "v22.19.0"]] as const) {
+    const { chosen, stderr } = selectNode(`fallback-${expected}`, "v22.18.0", [...nvm]);
+    assert.ok(chosen?.endsWith(`/.nvm/versions/node/${expected}/bin`) || usesOpt(chosen), `cloud setup must fall back to Node ${expected}: ${chosen} ${stderr}`);
+  }
 
   const installedSkillDir = path.join(installedPackage, "skills", "torture");
   for (const relative of readdirSync(installedSkillDir, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".md"))) {

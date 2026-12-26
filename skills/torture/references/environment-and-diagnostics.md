@@ -1,6 +1,6 @@
 # Environment discovery and diagnostics
 
-Skill version 0.3.0-rc.5. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
+Skill version 0.3.0. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
 
 ## Bare invocation
 
@@ -71,13 +71,13 @@ Report each `problems` entry with its `detail` and the remedy below. A remedy is
 
 | `problem` | Remedy |
 | --- | --- |
-| `node-unsupported` | Put Node 24 or 26 first on the agent's `PATH`. `torture` runs on the first `node` it finds. |
+| `node-unsupported` | Put Node 22 (22.19 or newer), 24 or 26 first on the agent's `PATH`. `torture` runs on the first `node` it finds. |
 | `git-unavailable` | Install Git, or add it to the agent's `PATH`. |
 | `git-unsupported` | Use Git 2.42 or newer. TORTURE needs `git --attr-source`. |
 | `artifact-root-invalid` | Check for a [caller sandbox restriction](#native-approval-for-a-review) first. Otherwise use an absolute, writable `TORTURE_HOME` or restore access to `~/.torture/runs`. |
 | `temp-parent-invalid` | Check for a [caller sandbox restriction](#native-approval-for-a-review) first. Otherwise point `TMPDIR` at a writable directory. |
 | `version-mismatch` | The skill copy and the `torture` on the agent's `PATH` come from different releases. Compare `type -a torture` and `torture --version` with `skillVersion`. Then re-copy the skill from the installed package, or put the matching CLI first on `PATH`, and start a new agent session. |
-| `reviewer-configuration-unsupported` | The reviewer would not honour the requested model or effort; `detail` says why. Report it. Do not pick another value for the human. |
+| `reviewer-configuration-unsupported` | Reported by `torture review` and `torture run`, not by doctor. The reviewer would not honour the requested model or effort; `detail` says why. Report it. Do not pick another value for the human. |
 | `no-admitted-reviewer` | Install or log in to the Codex or Claude CLI where the agent runs. A runtime's probe `errors` say why it was not admitted. |
 | `selected-reviewer-not-admitted` | Read that runtime's probe `errors`. Doctor never substitutes another reviewer, and choosing one is the human's decision. |
 

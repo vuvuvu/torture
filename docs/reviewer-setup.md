@@ -1,6 +1,6 @@
 # Reviewer setup
 
-This page describes TORTURE 0.3.0-rc.5.
+This page describes TORTURE 0.3.0.
 
 TORTURE's critic is an installed coding-agent CLI that you have already
 logged in to. The two bundled adapters are this subscription-CLI family:
@@ -18,6 +18,9 @@ environment. Ask the agent to run the probe commands below through its own
 shell tool; a check from another terminal can find a different binary or
 login. If `type -a codex` or `type -a claude` lists several copies, the
 first one on the agent's `PATH` is the one TORTURE probes and invokes.
+If that file changes between the probe and the launch, TORTURE refuses to
+launch it. If the file is a wrapper script, only the script is compared, not
+the program it starts. See the [trust model](trust-model.md#reviewer-boundary).
 
 ## What TORTURE checks
 
@@ -66,6 +69,9 @@ files and check commands before authorizing that transfer. See the
   These flags are not an OS sandbox or a general network restriction.
 - **Codex:** requests a read-only sandbox. It restricts writes and does not
   confine reads to the packet; the reviewer can access other readable paths.
+  Codex may also load your personal skills: `--ignore-user-config` did not stop
+  codex-cli 0.180.0 from trying. Whether their text reaches the critic is not
+  known.
 
 The receipt records the boundary each adapter used. The
 [trust model](trust-model.md#reviewer-boundary) has the measurements.
@@ -110,6 +116,10 @@ and 0.180.0):
 - **Codex with an effort its bundled catalog does not list for that model.** A
   model the catalog does not know is forwarded as given.
 
+Codex 0.180.0 warns that this form of the effort option is deprecated and still
+accepts it. TORTURE keeps it because 0.179.0 does not have the replacement. The
+warning is kept in the receipt and does not affect the review.
+
 Some cases cannot be settled beforehand. An unknown model name fails at the
 provider, as a `BLOCKED` receipt. Claude Code leaves effort out, without a
 message, for a model that does not take one, and TORTURE cannot detect that:
@@ -122,7 +132,9 @@ Receipt 1.6 holds `reviewerBoundary.configuration`:
 - `requested`: each setting is `omitted`, or `requested` with your value.
 - `reported`: each setting is `observed` with the values the runtime's own
   output named and their source, or `unknown` with the reason. It is never
-  filled in from the request.
+  filled in from the request. When `CLAUDE_CODE_EFFORT_LEVEL` is set, the
+  reason for Claude's unknown effort names its level. That is a setting the
+  critic inherited, not a report that it was used.
 
 | Reviewer | Model reported | Effort reported |
 | --- | --- | --- |
@@ -133,7 +145,8 @@ Receipt 1.6 holds `reviewerBoundary.configuration`:
 the model and effort in its recorded invocation flags. That shows the receipt
 agrees with itself. It is not attestation of the model a provider served.
 
-`modelUsage` is Claude Code's own record of the models it used. It is not the
+`modelUsage` is Claude Code's own record of the models it used. It can list a
+model you did not select, and does not say what that model did. It is not the
 model name in the provider's response, so `observed` is not proof of which
 model answered.
 
@@ -156,8 +169,9 @@ settings. Both adapters skip its user configuration files:
 A model or effort you set in those files does not reach the critic. The
 reviewer does inherit the environment of the process that runs TORTURE, unlike
 declared checks, which run with a scrubbed one. A variable the CLI reads as
-configuration can therefore still set either one, and the receipt does not
-record that environment. What attestation a receipt should carry is open
+configuration can therefore still set either one. The receipt names
+`CLAUDE_CODE_EFFORT_LEVEL`, in the reason for the unknown effort, and records
+nothing else of that environment. What attestation a receipt should carry is open
 question D2 in the
 [integration protocol](integration-protocol.md#d2-reviewer-and-policy-identity).
 

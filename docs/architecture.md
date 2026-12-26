@@ -1,6 +1,6 @@
 # Architecture
 
-This page describes TORTURE 0.3.0-rc.5.
+This page describes TORTURE 0.3.0.
 
 TORTURE implements one bounded review cycle for one Git change, one mission, and one evidence set.
 
@@ -251,7 +251,7 @@ docs/routes.md              routing contract
 
 The source is TypeScript ESM using erasable TypeScript syntax.
 
-Supported Node lines are 24 and 26.
+Supported Node lines are 22 (22.19 or newer), 24 and 26. The 22.19 floor is the oldest version tested: Node 22.17 cannot run the TypeScript source directly.
 
 The project has no runtime npm dependencies. TypeScript and Node types are development dependencies used for type checking and publication output.
 

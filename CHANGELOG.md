@@ -1,10 +1,12 @@
 # Changelog
 
-## 0.3.0 (planned)
+## 0.3.0
 
-This changelog describes TORTURE **0.3.0-rc.5**, an unpublished development
-candidate. Stable 0.3.0 is a future release. The minor version changes because
-0.2.1 cannot verify the new receipts. Upgrade the CLI and the copied skill
+This changelog describes TORTURE **0.3.0**. The version in source does not
+establish registry publication: `npm view torture@0.3.0 version` shows whether
+npm has it. 0.2.1 was never published, so an upgrade from npm 0.2.0 includes
+both sections. The minor version changes because 0.2.1 and earlier cannot
+verify the new receipts. Upgrade the CLI and the copied skill
 together: the skill stops when the two versions differ.
 
 - `torture review` accepts a pinned snapshot: an input with `snapshot` reviews
@@ -13,6 +15,9 @@ together: the skill stops when the two versions differ.
   [review guide](docs/high-level-review.md#pinned-snapshot-explicit-alternative-to-a-change).
   These reviews write intent 3 and packet 1.2, which 0.2.0 and 0.2.1 cannot
   verify. Change reviews keep intent 2 and packet 1.1.
+- Node 22 is supported from 22.19, beside 24 and 26, by the package, `torture
+  doctor` and `cloud/setup.sh`. Node 22 reaches end of life in April 2027. The
+  check workflow runs Node 24 only.
 - `torture review --inspect-packet` (opt-in, needs `--input <file>`) pauses
   after the checks and before the critic. The review prints a
   `torture.packet-inspection` event with the packet path, its SHA-256 and a
@@ -41,6 +46,10 @@ together: the skill stops when the two versions differ.
   which can be unknown. `torture verify` refuses a request that contradicts the
   receipt's own invocation flags. 0.3.0-rc.1 and earlier cannot verify them; receipts
   1.0 through 1.5 still verify.
+- When `CLAUDE_CODE_EFFORT_LEVEL` is set, the receipt's reason for Claude's
+  unknown effort names the level. Claude Code sends that level without a
+  message, so the receipt used to read the same with and without it. The effort
+  stays `unknown` and the receipt version is unchanged.
 - `torture review` and `torture handoff` return `unsupportedClaims` and
   `unmetObligations` beside `findings`, so a review with no finding still shows
   what the critic could not establish. Routes and judgments are unchanged.
@@ -54,19 +63,65 @@ together: the skill stops when the two versions differ.
 - The skill asks for evidence that connects the parts of a claim. At the packet
   inspection it separates a packet that must never be sent from an honestly
   disclosed gap that can be.
+- When the review cycle stops without a verified review, `torture review` now
+  sets `failedStage` and a `nextAction` that fits the critic invocation state,
+  and names a kept packet as a record. It used to repeat the opening "supply
+  the review semantics" step and leave `failedStage` out. `problem`, `detail`,
+  exit codes and saved artifacts are unchanged. See
+  [when the run stops](docs/high-level-review.md#when-the-run-stops).
+- A packet that is over its byte limit without any check results is refused
+  before any declared check runs, for `torture run` and `torture review`,
+  changes and snapshots. It is still `packet-over-budget`; the detail says "would
+  be at least" and that no check was run. The exact limit on the finished packet,
+  the packet format and admitted packets are unchanged.
 - Criteria and claims are named one way: `criterion:0` is the first criterion
   and `claim:0` the first claim, in the critic's text, the human output, error
   details and the docs. Recorded indices are unchanged.
+- `torture verify` and `torture handoff` refuse more altered receipts: a
+  judgment that differs from the reviewer output recorded beside it, a receipt
+  and packet version no kernel paired, a configuration record on a receipt
+  older than 1.6, and a packet or receipt whose run directory or file was named
+  for another. Receipts from earlier kernels still verify, with one known
+  exception: a judgment whose output, over 4000 bytes long, repeats a JSON key
+  with another value only past the kept bytes is refused. Verification still
+  does not show who wrote a receipt; see
+  [what an edited artifact can still pass](docs/trust-model.md#what-an-edited-artifact-can-still-pass).
 - Known limit: a runtime's report is not proof of the model that answered, and
   neither runtime reports effort. Reviews of the same evidence can end on
   different routes; see the
   [validation record](docs/maintainer/0.3.0-rc.1-validation.md).
+- Known limit: a Codex critic is not confined to the packet and may load your
+  personal skills. See the [trust model](docs/trust-model.md#reviewer-boundary).
+- Live acceptance: 0.3.0-rc.6 reviewed one small change correctly with each
+  reviewer. See the [record](docs/maintainer/0.3.0-rc.6-live-acceptance.md) for
+  what one case does and does not show.
 - The skill's evidence guide adds a packet inspection checklist.
 - The critic also gets the packet as files it can read by line:
   `packet/index.json` and one file for each long text. `packet.json` is one
   line, and Claude Code returned only the start of a large one unless the
   critic asked again. The packet, its hash and its budget are unchanged. New
   receipts record a different `effectiveCriticPromptSha256`.
+- The critic TORTURE launches is the file its probe admitted. Before, the name
+  was looked up on `PATH` again at launch, so a declared check could put another
+  file in its place. A changed or missing file is now refused and nothing is
+  launched. This covers the named file, not a program a wrapper script starts,
+  and is not protection against a hostile process of the same user; see the
+  [trust model](docs/trust-model.md#reviewer-boundary).
+- When a declared check or the critic ends, times out or is cancelled, the
+  processes it left in its process group are stopped before TORTURE goes on.
+  Before, only the shell or the CLI itself was signalled. A check cancelled by a
+  stop request ends the run as `check-cancelled`, before any further check or
+  the critic. Each launch takes about 0.2 seconds longer. This is cleanup, not a
+  sandbox; see the
+  [trust model](docs/trust-model.md#what-torture-stops-when-a-command-ends).
+- Evidence that is not valid UTF-8 is refused instead of recorded with
+  replacement characters. Before, a text file or check output with other bytes
+  reached the critic and the packet hash as altered text. A diff or recorded
+  check output now stops the run as `evidence-not-utf8` and a supporting file as
+  `supporting-content`, with no packet, critic call or receipt. A change or
+  check that ran before can therefore stop now; have the check print UTF-8. Valid
+  text is recorded as before, and a snapshot file that really contains U+FFFD is no
+  longer refused. See the [trust model](docs/trust-model.md#evidence-identity).
 - The intent schema and skill describe `startLine` and `endLine` for
   `supportingFiles` in a change review. They already worked. A malformed range
   is now refused as an invalid intent.

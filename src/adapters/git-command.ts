@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { devNull } from "node:os";
+import { decodeStrictUtf8 } from "./strict-utf8.ts";
 
 export interface GitResult {
   exitStatus: number | null;
@@ -79,16 +80,36 @@ function attrSourceOption(cwd: string): string[] {
   return [`--attr-source=${EMPTY_TREE[format]}`];
 }
 
-export function runGit(args: string[], cwd: string, extraEnv: Record<string, string> = {}): GitResult {
-  const result = spawnSync("git", [...attrSourceOption(cwd), ...PINNED_CONFIG, ...args], {
+function spawnGit(args: string[], cwd: string, extraEnv: Record<string, string>) {
+  return spawnSync("git", [...attrSourceOption(cwd), ...PINNED_CONFIG, ...args], {
     cwd,
-    encoding: "utf8",
+    encoding: null,
     maxBuffer: 32 * 1024 * 1024,
     env: { ...sanitizedGitEnv(), ...extraEnv }
   });
-  return {
-    exitStatus: result.status,
-    stdout: typeof result.stdout === "string" ? result.stdout : "",
-    stderr: typeof result.stderr === "string" ? result.stderr : ""
-  };
+}
+
+function lossyText(bytes: Buffer | null | undefined): string {
+  return Buffer.isBuffer(bytes) ? bytes.toString("utf8") : "";
+}
+
+// For commands whose stdout is not packet text: status probes, object ids,
+// plumbing. Undecodable bytes become U+FFFD here, as Node's "utf8" encoding
+// has always done.
+export function runGit(args: string[], cwd: string, extraEnv: Record<string, string> = {}): GitResult {
+  const result = spawnGit(args, cwd, extraEnv);
+  return { exitStatus: result.status, stdout: lossyText(result.stdout), stderr: lossyText(result.stderr) };
+}
+
+export type GitEvidenceResult = GitResult & { stdoutIsUtf8: boolean };
+
+// For stdout that becomes packet text: diff, diffStat, changed files and
+// supporting content. When it is not valid UTF-8, stdoutIsUtf8 is false and
+// stdout is empty, and the caller must refuse the evidence. Git already
+// writes "Binary files ... differ" for content it classifies as binary, so
+// in a diff only bytes Git treats as text reach this check.
+export function runGitEvidence(args: string[], cwd: string, extraEnv: Record<string, string> = {}): GitEvidenceResult {
+  const result = spawnGit(args, cwd, extraEnv);
+  const text = decodeStrictUtf8(result.stdout ?? new Uint8Array());
+  return { exitStatus: result.status, stdout: text ?? "", stderr: lossyText(result.stderr), stdoutIsUtf8: text !== null };
 }

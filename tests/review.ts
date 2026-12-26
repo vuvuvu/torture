@@ -163,8 +163,8 @@ try {
     assert.equal(outcome.result.detail, "The selected reviewer or environment is not ready. Inspect stages.doctor.result.");
   });
   await test("doctor gets explicit reviewer/version and budget/timeout reach the one cycle", async () => {
-    const outcome = await accepted({ expectVersion: "0.3.0-rc.5", maxPacketBytes: 180001, reviewerTimeoutMs: 4567 }, {
-      doctor: (args) => { assert.deepEqual(args, { reviewer: "stub", expectVersion: "0.3.0-rc.5" }); return ready(args); },
+    const outcome = await accepted({ expectVersion: "0.3.0", maxPacketBytes: 180001, reviewerTimeoutMs: 4567 }, {
+      doctor: (args) => { assert.deepEqual(args, { reviewer: "stub", expectVersion: "0.3.0" }); return ready(args); },
       cycle: (options) => { assert.equal(options.maxPacketBytes, 180001); assert.equal(options.reviewerTimeoutMs, 4567); return cycle()(options); }
     });
     assert.equal(outcome.exitCode, 0); removed(outcome);
@@ -515,6 +515,7 @@ try {
         assert.equal(handed.review.blocker?.problem, row.cause, tag);
         assert.equal(outcome.result.route, null, tag); assert.equal(outcome.result.status, "operational-failure", tag);
         assert.equal(outcome.result.problem, row.cause, tag); assert.equal(outcome.exitCode, 24, tag);
+        assert.equal(outcome.result.failedStage, "run", tag); assert.match(String(outcome.result.nextAction), /^No critic was invoked\./, tag);
         assert.equal(JSON.stringify(outcome.result.stages).includes('"route":"'), false, `${tag}: no stage reports a route`);
         assert.match(renderHuman(outcome.result), new RegExp(`Route: none[^\n]*\nProblem: ${row.cause}`), tag);
       } else {
@@ -562,6 +563,74 @@ try {
     assert.equal(outcome.exitCode, 24); assert.equal(outcome.result.route, null);
     assert.equal(stages(outcome).run.receipt.route, "APPROVED");
     assert.equal(stages(outcome).run.receiptPersistence.state, "unpersisted"); removed(outcome);
+  });
+  await test("a run stop's next step follows the invocation state and the packet that can be confirmed", async () => {
+    // Indeterminate: the adapter threw inside the call and the receipt was refused.
+    const unknown = await accepted({}, { cycle: (options) => {
+      cycles += 1; const stub = runtime("APPROVED", "throw");
+      return runCycle({ ...options, artifactStore: { ...createFsArtifactStore(), writeReceipt: () => ({ ok: false, problem: "fixture-storage-refusal" }) }, resolveRuntime: () => ({ ok: true, runtime: stub, probes: [stub.probe()] }) });
+    } });
+    assert.equal((unknown.result.invocation as any).state, "indeterminate"); assert.equal(unknown.result.failedStage, "run");
+    assert.match(String(unknown.result.nextAction), /^It is not known whether the critic ran, .* Do not call a critic again without new authority/);
+    assert.doesNotMatch(String(unknown.result.nextAction), /invoke review again/); removed(unknown);
+
+    // A completed run whose receipt no longer verifies failed in the handoff, not the run.
+    const unverified = await accepted({}, { cycle: (options) => {
+      const actual = cycle()(options); const value = json(actual.receiptPath!); value.routeReason = "tampered";
+      writeFileSync(actual.receiptPath!, JSON.stringify(value)); return actual;
+    } });
+    assert.equal(unverified.result.problem, "review-unverified"); assert.equal(unverified.result.failedStage, "handoff");
+    assert.match(String(unverified.result.nextAction), /^The reviewer adapter returned a result, but no verified review resulted\./);
+    assert.doesNotMatch(String(unverified.result.nextAction), /invoke review again/); removed(unverified);
+
+    // Invoked is an adapter fact, not a process fact: a launch that failed is
+    // `invoked` too. The next step must not claim that a critic ran, and must
+    // not offer a retry either. Reference: src/run.ts ReviewerInvocationState.
+    const unstarted = await accepted({}, { cycle: (options) => {
+      cycles += 1;
+      const stub: ReviewerRuntimePort = { ...runtime("APPROVED", "failed"), invoke: () => ({ status: "failed", failureReason: "spawn-failed", exitStatus: null, signal: null, errorCode: "ENOENT", stdout: "", stderr: "" }) };
+      return runCycle({ ...options, artifactStore: { ...createFsArtifactStore(), writeReceipt: () => ({ ok: false, problem: "fixture-storage-refusal" }) }, resolveRuntime: () => ({ ok: true, runtime: stub, probes: [stub.probe()] }) });
+    } });
+    assert.equal(unstarted.exitCode, 24); assert.equal(unstarted.result.route, null); assert.equal(unstarted.result.failedStage, "run");
+    assert.equal((unstarted.result.invocation as any).state, "invoked");
+    assert.equal(stages(unstarted).run.receipt.reviewerBoundary.runtime.execution.failureReason, "spawn-failed", "stages.run holds the status the next step points to");
+    assert.doesNotMatch(String(unstarted.result.nextAction), /critic (was invoked|ran|was called)/i);
+    assert.match(String(unstarted.result.nextAction), /does not show that a critic process started; check any reviewer execution status recorded in stages\.run\. Do not call a critic again without new authority/);
+    assert.doesNotMatch(String(unstarted.result.nextAction), /invoke review again/); removed(unstarted);
+
+    // A kept packet is named only when it still validates and is this attempt's.
+    const mutate = (damage: (packetPath: string) => void): NonNullable<ReviewDependencies["cycle"]> => (options) => {
+      const real = createGitSnapshotReader();
+      const stub = runtime();
+      const actual = runCycle({ ...options, resolveRuntime: () => ({ ok: true, runtime: stub, probes: [stub.probe()] }), snapshotReader: { ...real, readEvidence: (request) => {
+        const evidence = real.readEvidence(request); writeFileSync(path.join(request.repo, "stray.txt"), "dirty\n"); return evidence;
+      } } });
+      damage(actual.packetPath!); return actual;
+    };
+    const kept = await accepted({}, { cycle: mutate(() => {}) });
+    assert.ok(String(kept.result.nextAction).includes(`is kept at ${stages(kept).run.packetPath} `), String(kept.result.nextAction)); removed(kept);
+    for (const damage of [(file: string) => rmSync(file), (file: string) => writeFileSync(file, JSON.stringify({ ...json(file), mission: "tampered" }))]) {
+      const damaged = await accepted({}, { cycle: mutate(damage) });
+      assert.equal(damaged.result.problem, "evidence-time-source-mutation");
+      assert.match(String(damaged.result.nextAction), /No kept packet could be confirmed/);
+      assert.doesNotMatch(String(damaged.result.nextAction), /is kept at/); removed(damaged);
+    }
+
+    // The packet was assembled but could not be stored: nothing claims otherwise.
+    const unstored = await accepted({}, { cycle: (options) => {
+      const stub = runtime();
+      return runCycle({ ...options, artifactStore: { ...createFsArtifactStore(), readPacket: () => ({ ok: false, problem: "file-unreadable", detail: "fixture" }) }, resolveRuntime: () => ({ ok: true, runtime: stub, probes: [stub.probe()] }) });
+    } });
+    assert.equal(unstored.result.problem, "packet-write-verification-failed");
+    assert.match(String(unstored.result.nextAction), /No kept packet could be confirmed/); removed(unstored);
+  });
+  await test("a cleanup refusal after a run stop is the terminal problem, and the run stop stays on record", async () => {
+    const outcome = await accepted({ maxPacketBytes: 10 }, { cleanup: () => ({ exitCode: 21, result: { command: "cleanup-subject", cleanup: "refused", exitCode: 21, problem: "fixture-guard" } }) });
+    assert.equal(outcome.exitCode, 24); assert.equal(outcome.result.problem, "cleanup-refused"); assert.equal(outcome.result.failedStage, "cleanup");
+    assert.equal(stages(outcome).run.problem, "packet-over-budget"); assert.equal(stages(outcome).handoff.result.review.blocker.problem, "packet-over-budget");
+    assert.equal((outcome.result.invocation as any).state, "not-invoked"); assert.equal(outcome.result.route, null);
+    assert.match(String(outcome.result.nextAction), /grants no retry or continuation authority/);
+    assert.equal(cleanupSubject({ preparation: { ok: true, value: stages(outcome).preparation.result } }).exitCode, 0);
   });
   await test("packet and receipt tampering or handoff continuity refusal prevents promotion", async () => {
     for (const target of ["packet", "receipt", "run"] as const) {

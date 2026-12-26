@@ -1,8 +1,9 @@
-import { spawnSync } from "node:child_process";
 import { closeSync, fstatSync, mkdtempSync, openSync, readSync, rmSync } from "node:fs";
 import { constants as osConstants, tmpdir } from "node:os";
 import path from "node:path";
+import { NOT_CONTAINED, runContained } from "./contained-process.ts";
 import { runGit } from "./git-command.ts";
+import { decodeStrictUtf8 } from "./strict-utf8.ts";
 
 export const DEFAULT_CHECK_TIMEOUT_MS = 600000;
 // Each stream keeps at most DEFAULT_OUTPUT_LIMIT_BYTES of the check's own
@@ -125,11 +126,13 @@ function buildScrubbedEnv(): NodeJS.ProcessEnv {
 // UTF-8 characters, so up to six bytes under the limit may be kept. The
 // approval gate reads exitStatus and timedOut, never this text, but the
 // critic reads it.
+// Null means the bytes that would be recorded are not valid UTF-8. The
+// omitted middle is not recorded, so it is not examined.
 // Reference: docs/walkthrough.md "Stage 3"; pinned by tests/check-evidence.ts.
-function readBoundedOutput(fd: number, limitBytes: number): string {
+function readBoundedOutput(fd: number, limitBytes: number): string | null {
   const totalBytes = fstatSync(fd).size;
   if (totalBytes <= limitBytes) {
-    return readBytes(fd, totalBytes, 0).toString("utf8");
+    return decodeStrictUtf8(readBytes(fd, totalBytes, 0));
   }
   const headBudget = Math.floor(limitBytes / 4);
   const tailBudget = limitBytes - headBudget;
@@ -147,7 +150,9 @@ function readBoundedOutput(fd: number, limitBytes: number): string {
   const head = headRead.subarray(0, headEnd);
   const tail = tailRead.subarray(tailStart);
   const marker = `\n...[omitted ${totalBytes - head.length - tail.length} of ${totalBytes} bytes: kept the first ${head.length} and the last ${tail.length}]...\n`;
-  return `${head.toString("utf8")}${marker}${tail.toString("utf8")}`;
+  const headText = decodeStrictUtf8(head);
+  const tailText = decodeStrictUtf8(tail);
+  return headText === null || tailText === null ? null : `${headText}${marker}${tailText}`;
 }
 
 function readBytes(fd: number, length: number, position: number): Buffer {
@@ -179,29 +184,44 @@ function signalExitStatus(signal: NodeJS.Signals): number {
 // Output is therefore not capped while the check runs; a runaway check can
 // fill the disk until its timeout fires, as it could already by writing
 // anywhere its user can. The shell's exit ends the check: a background
-// process it leaves behind is not waited for.
-function runOneCheck({ checkRoot, treeDir, check, candidate, outputLimitBytes }: { checkRoot: string; treeDir: string; check: { command: string; timeoutMs?: number }; candidate: string; outputLimitBytes: number }): BoundedCheckEvidence {
+// process it leaves in its process group is stopped, not waited for.
+function runOneCheck({ checkRoot, treeDir, check, candidate, outputLimitBytes }: { checkRoot: string; treeDir: string; check: { command: string; timeoutMs?: number }; candidate: string; outputLimitBytes: number }): BoundedCheckEvidence | { problem: string; detail: string } {
   const stdoutFd = openSync(path.join(checkRoot, "stdout"), "w+", 0o600);
   try {
     const stderrFd = openSync(path.join(checkRoot, "stderr"), "w+", 0o600);
     try {
       const startedAt = process.hrtime.bigint();
-      const result = spawnSync(check.command, {
+      const result = runContained({
+        command: "/bin/sh",
+        args: ["-c", check.command],
         cwd: treeDir,
-        shell: true,
+        env: buildScrubbedEnv(),
         stdio: ["pipe", stdoutFd, stderrFd],
-        timeout: typeof check.timeoutMs === "number" && Number.isSafeInteger(check.timeoutMs) && check.timeoutMs > 0 ? check.timeoutMs : DEFAULT_CHECK_TIMEOUT_MS,
-        env: buildScrubbedEnv()
+        timeoutMs: typeof check.timeoutMs === "number" && Number.isSafeInteger(check.timeoutMs) && check.timeoutMs > 0 ? check.timeoutMs : DEFAULT_CHECK_TIMEOUT_MS
       });
       const durationMs = Number((process.hrtime.bigint() - startedAt) / 1000000n);
-      const timedOut = (result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
-      const exitStatus = typeof result.status === "number"
-        ? result.status
-        : timedOut
-          ? TIMED_OUT_EXIT_STATUS
-          : result.signal
-            ? signalExitStatus(result.signal)
-            : SPAWN_FAILURE_EXIT_STATUS;
+      if (result.errorCode === NOT_CONTAINED) {
+        return { problem: "check-processes-not-contained", detail: `could not confirm that every process of this check stopped: ${check.command}` };
+      }
+      // Neither a further check nor the critic starts after a stop request.
+      if (result.cancelled) {
+        return { problem: "check-cancelled", detail: `${result.signal ?? "a stop request"} arrived while this check ran: ${check.command}` };
+      }
+      const timedOut = result.errorCode === "ETIMEDOUT";
+      const exitStatus = result.status ?? (timedOut
+        ? TIMED_OUT_EXIT_STATUS
+        : result.signal
+          ? signalExitStatus(result.signal)
+          : SPAWN_FAILURE_EXIT_STATUS);
+      // Output the packet cannot carry exactly is refused, not recorded with
+      // U+FFFD in place of what the check printed. The check has run, so the
+      // detail keeps how it ended.
+      const stdout = readBoundedOutput(stdoutFd, outputLimitBytes);
+      const stderr = readBoundedOutput(stderrFd, outputLimitBytes);
+      if (stdout === null || stderr === null) {
+        const streams = [stdout === null ? "stdout" : "", stderr === null ? "stderr" : ""].filter(Boolean).join(" and ");
+        return { problem: "evidence-not-utf8", detail: `check ${streams}: not valid UTF-8, so the packet cannot record it exactly; the check ${timedOut ? "timed out" : `ended with status ${exitStatus}`}: ${check.command}` };
+      }
       return {
         command: check.command,
         commit: candidate,
@@ -209,8 +229,8 @@ function runOneCheck({ checkRoot, treeDir, check, candidate, outputLimitBytes }:
         exitStatus,
         timedOut,
         durationMs,
-        stdout: readBoundedOutput(stdoutFd, outputLimitBytes),
-        stderr: readBoundedOutput(stderrFd, outputLimitBytes)
+        stdout,
+        stderr
       };
     } finally {
       closeSync(stderrFd);
@@ -276,7 +296,9 @@ export function runDeclaredChecks({
       if (!materialized.ok) {
         return { ok: false, problem: materialized.problem, detail: materialized.detail, checkEvidence: [] };
       }
-      checkEvidence.push(runOneCheck({ checkRoot, treeDir, check, candidate, outputLimitBytes }));
+      const ran = runOneCheck({ checkRoot, treeDir, check, candidate, outputLimitBytes });
+      if ("problem" in ran) return { ok: false, ...ran, checkEvidence: [] };
+      checkEvidence.push(ran);
     } finally {
       rmSync(checkRoot, { recursive: true, force: true });
     }

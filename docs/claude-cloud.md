@@ -1,42 +1,84 @@
 # Claude cloud sessions
 
-This page describes TORTURE 0.3.0-rc.5. It covers running it inside a Claude Code cloud session
+This page describes TORTURE 0.3.0. It covers running it inside a Claude Code cloud session
 (Claude Code on the web). The review itself is the ordinary one in the
 [review guide](high-level-review.md); this page covers what differs in a
 cloud container.
 
 ## Set up
 
-`cloud/setup.sh` installs the CLI in `~/torture-tools`, a `torture` launcher
-on `PATH`, and the skill in `~/.claude/skills/torture`. The launcher runs
-TORTURE with Node 24 or 26 even when the container's default is older. It
-leaves the default alone, so your project's checks keep their Node version.
+`cloud/setup.sh` writes a `torture` launcher and copies the skill to
+`~/.claude/skills/torture`.
 
-**A session with this repository.** Put this in the cloud environment's
-setup script. It starts in the directory that holds the checkouts:
+- **It needs Node 22 (22.19 or newer), 24 or 26 already installed.** It takes
+  the first `node` on `PATH` if that is supported. Otherwise it looks in
+  `/opt/node24`, `/opt/node26` and `/opt/node22`, then in `~/.nvm`. It installs
+  no Node and stops if it finds none. The launcher uses the one it found; the container's
+  default stays as it is, so your project's checks keep their Node version.
+- **It does not check Git.** Reviews need Git 2.42 or newer, which
+  `torture doctor` checks.
+- **It does not change `PATH`.** The launcher goes in `/usr/local/bin`, or in
+  `~/.local/bin` when that is not writable.
+
+Setup has been tested in a fresh cloud session, up to a ready `torture doctor`,
+with a package built from source and Node 24. That session ran no review. The
+[release checklist](maintainer/0.3.0-release-checklist.md#cloud-setup-check) has
+the details. First-use setup in a desktop app has not been validated.
+
+### Install
+
+Ask Claude to do this in the session. Install the package without running its
+lifecycle scripts:
+
+```sh
+npm install --prefix "$HOME/torture-tools" --no-save --ignore-scripts torture@0.3.0
+```
+
+Inspect the installed code and the setup script, then run it:
+
+```sh
+bash "$HOME/torture-tools/node_modules/torture/cloud/setup.sh"
+```
+
+### Check
+
+The last line that setup prints names the launcher:
+
+```text
+torture 0.3.0 installed: <launcher path> (<node version>), skill in <skill directory>
+```
+
+If the launcher is in `~/.local/bin` and `torture` is not found, add that
+directory to `PATH`. An `export` lasts only for the shell that runs it, so
+repeat it where later commands need it, or use the printed path. The skill's
+packet inspection helper needs `torture` on `PATH`.
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"    # only if the launcher is there
+command -v torture                      # expect the printed launcher path
+torture doctor --reviewer claude --expect-version 0.3.0
+grep '^skillVersion:' "$HOME/.claude/skills/torture/SKILL.md"    # expect 0.3.0
+```
+
+If `command -v` prints another path, an older copy comes first. Use the printed
+launcher path instead.
+
+### From a source checkout
+
+To build TORTURE from its repository instead, run `bash cloud/setup.sh` in the
+checkout. It fetches the locked development dependencies with install scripts
+disabled, builds the package and installs it in `~/torture-tools`. Check it the
+same way, with that checkout's version.
+
+For a cloud environment that includes this repository, the environment's setup
+script can do that. It starts in the directory that holds the checkouts:
 
 ```sh
 if [ -f torture/cloud/setup.sh ]; then bash torture/cloud/setup.sh; fi
 ```
 
-This route has not yet been observed in a later session. If `torture` or its
-skill is missing there, run the script in the session, as below.
-
-In a session that is already running, ask Claude to run
-`bash cloud/setup.sh`.
-
-**Any other repository.** This needs a published version that contains
-`cloud/setup.sh`. None is on npm yet: 0.2.0 does not have it, 0.2.1 was not
-published, and this candidate is not published either. Until a later version
-is released, install a tarball built from a checkout. After stable 0.3.0 is
-published, name the exact version:
-
-```sh
-npm install --prefix "$HOME/torture-tools" --no-save --ignore-scripts torture@0.3.0
-bash "$HOME/torture-tools/node_modules/torture/cloud/setup.sh"
-```
-
-Do not use 0.2.0 for live cloud reviews; see [the critic](#the-critic).
+This has not yet been observed in a later session. If `torture` or its skill is
+missing there, run the script in the session.
 
 ## Review
 
@@ -54,11 +96,16 @@ Codex is not installed in the container.
 ### The critic
 
 The critic is a `claude` process started inside your session, and it reads a
-packet that may hold untrusted text. In a cloud session `--restricted` alone
-left it tools that can message your other sessions, send notifications and
-schedule work. The adapter now allows only `Read`, `Glob` and `Grep`. Release
-0.2.0 does not have this allowlist. The process still inherits the session's
-environment variables, but has no tool that can read them; see the
+packet that may hold untrusted text. The adapter passes flags that limit it to
+`Read`, `Glob` and `Grep` and turn skills off. With them, Claude Code 2.1.355 in
+a cloud session offered the critic only those tools and its structured-output
+tool. With `--restricted` alone, as in 0.2.0, the same version also offered
+tools that message your other sessions, send notifications and schedule work.
+
+The CLI enforces these flags, not TORTURE, and other versions may behave
+differently. The critic process also inherits the session's environment
+variables. If the critic must not reach something, run the review in an isolated
+environment that does not contain it. See the
 [trust model](trust-model.md#reviewer-boundary).
 
 ### Declared checks

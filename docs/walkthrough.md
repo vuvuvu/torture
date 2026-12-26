@@ -1,6 +1,6 @@
 # Walkthrough — the single review cycle, stage by stage
 
-This page describes TORTURE 0.3.0-rc.5.
+This page describes TORTURE 0.3.0.
 
 TORTURE is a trust kernel that answers one bounded question: **did a
 separate, fresh, non-editing critic find any material problem with this
@@ -52,7 +52,7 @@ flowchart TD
     CG -- "no" --> B1
     CG -- "yes" --> EV["Evidence capture:<br/>diff, supporting files,<br/>then declared checks"]
     PO -- "yes" --> EV
-    EV -- "failure" --> B1
+    EV -- "failure, or over budget<br/>without any check results" --> B1
     EV -- "ok" --> PA["Packet assembly:<br/>canonical self-hash, byte budget,<br/>self-validation"]
     PA -- "over budget / invalid" --> B1
     PA -- "ok" --> WP["Create-only packet.json,<br/>re-read and re-validated from disk"]
@@ -97,12 +97,12 @@ When storage succeeds, the refusal itself is recorded evidence.
 
 **In:** `process.argv` — a `run` command, a path to an intent file,
 either `--reviewer <name>` or `--prepare-only` (exactly one), and optional
-flags (`--out`, byte budget, critic timeout).
+flags (`--out`, byte budget, critic timeout, critic model and effort).
 
 **Computed:** unknown flags, missing required flag values, a live run
 without a reviewer selection, `--reviewer` combined with `--prepare-only`,
 a missing, empty or option-like `--reviewer` value, and invalid
-reviewer-timeout values cause
+byte-budget or reviewer-timeout values cause
 usage to be printed and exit 64; a missing reviewer selection is named
 on its own line before the usage, as are the other `--reviewer` errors. Numeric options
 should be supplied as plain positive decimal integers; callers should not rely
@@ -188,6 +188,25 @@ working tree:
    happens before Stage 3 runs any declared check, so a missing file or an
    unusable range (`supporting-content`) costs no check.
 
+Then, still before Stage 3, the packet's smallest possible size is compared
+with the byte limit. That is the canonical size of the packet Stage 4 would
+build with no check evidence and an empty timestamp, the only two values not
+known yet, so the real packet can never be smaller. If it is already over the
+limit, the run stops as `packet-over-budget` and no check runs. The final
+packet is still measured exactly in Stage 4.
+
+The packet is JSON text, so each of these is decoded from Git's output as
+strict UTF-8, keeping a leading BOM, line breaks and any U+FFFD the file
+really contains. Output that is not valid UTF-8 is refused, never replaced:
+a diff, stat or changed-file list stops the cycle as `evidence-not-utf8`,
+and a supporting file as `supporting-content` with `content-not-utf8` in its
+detail (`unsafe-or-non-utf8-blob` for a snapshot file), all before any check
+runs and with no packet or receipt. Git writes `Binary files ... differ` for
+content it classifies as binary, normally because it contains a NUL byte,
+and that line is kept as evidence. A diff that adds, removes or shows as
+context any other bytes that are not UTF-8 cannot be reviewed through the
+packet.
+
 **Out:** an evidence set (diff, diffStat, changedFiles, check evidence,
 supporting contents with content hashes) — or a problem label that ends
 the cycle as an operational failure (`route: null`).
@@ -254,13 +273,23 @@ verify. The approval gate uses each check's exit status and timeout, not its
 output, but the critic reads the output, so what is kept can influence its
 judgment.
 
+The recorded bytes must be valid UTF-8, under the same rule as Stage 2. If
+those of either stream are not, the run stops with `evidence-not-utf8`, whose
+detail names the stream, the command and how the check ended. No later check
+runs, and no packet or receipt is written. A check stopped in the middle of
+writing a character can cause this too. Bytes in the omitted middle are not
+recorded, so they are not examined.
+
 Writing output to files has two consequences. Output is not capped while
 the check runs, so a runaway check can fill the disk until its timeout
 fires; a check could already write anywhere its user can, so this adds no
-new reach. And the check ends when its shell exits: a background process it started is not
-waited for, even if it still holds the check's output, and output written
-after the shell exits is not recorded. A background process is also not
-stopped when its check ends; only the shell is signalled on timeout.
+new reach. And the check ends when its shell exits or its time runs out: a
+background process it left in its process group is stopped, not waited for,
+before the next check starts. If TORTURE cannot confirm that, the run stops
+with `check-processes-not-contained`. A stop request that arrives while a
+check runs ends it, and the run stops with `check-cancelled` before any
+further check or the critic. See the
+[trust model](trust-model.md#what-torture-stops-when-a-command-ends).
 
 **Out:** a list of check-evidence records bound to the candidate commit.
 
@@ -302,8 +331,9 @@ the two self-referential header fields — so the identity is stable no
 matter when it is assigned. The packet then declares its own
 canonicalization in a `canonicalization` field, so an auditor can
 re-verify the binding from the artifact alone. The byte budget
-(default 180 KB) is evaluated on the *canonical* byte count; finally the
-packet validates itself with the full packet validator
+(default 180 KB) is evaluated on the *canonical* byte count of the finished
+packet, including the check evidence and timestamp Stage 2 could not know;
+finally the packet validates itself with the full packet validator
 (`src/core/packet-schema.ts`), which re-derives the hash, the
 byte count, and every content hash from the assembled object.
 
@@ -439,8 +469,8 @@ different, not invalid.
 machine-checkable. If the schema were missing and the kernel proceeded
 anyway, output-shape enforcement would be silently absent — the kernel
 would be accepting free-form prose and guessing at its meaning. So the
-kernel fails closed before the critic call, with the reason on the
-receipt.
+kernel fails closed before the critic call, with the reason in
+`problem`.
 
 ## Stage 8 — One fresh critic from a scratch directory
 

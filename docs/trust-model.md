@@ -1,6 +1,6 @@
 # Trust model
 
-This page describes TORTURE 0.3.0-rc.5.
+This page describes TORTURE 0.3.0.
 
 TORTURE separates the work that produced a change from the review that judges the evidence for that change.
 
@@ -92,6 +92,8 @@ Declared checks are run by TORTURE and recorded as evidence; a worker statement 
 
 Supporting file content included in the packet is content-bound as part of the packet evidence.
 
+The diff, its stat and file list, supporting files and recorded check output are the exact bytes Git or the check produced, decoded as UTF-8. If those bytes are not valid UTF-8, TORTURE does not replace them: the run stops before a packet, a critic call or a receipt exists. That stop says nothing about the candidate. The exceptions are visible in the packet: long check output is cut with a marker, and Git reports a binary file only as differing. The rule covers bytes, not meaning, and does not extend to other encodings. It also does not cover text that is not this evidence, such as error details or the critic's own output, where undecodable bytes can still become U+FFFD.
+
 Evidence not present in the packet is not silently treated as if the critic saw it.
 
 ## Prepared workspace
@@ -110,7 +112,19 @@ Run artifacts must be written outside the reviewed repository. Without `--out`, 
 
 On a live review TORTURE observes the workspace again after evidence capture, before the critic is invoked, and once more after the critic boundary. A change found before the critic stops the run with no route (`evidence-time-source-mutation`); a change found after it, or an unavailable exit observation, prevents an approval route.
 
-These are point observations. They are not continuous filesystem monitoring, and the names of the two windows say when a change was seen, not who made it: a process a declared check left running can still write during the critic window.
+These are point observations. They are not continuous filesystem monitoring, and the names of the two windows say when a change was seen, not who made it: a process a declared check moved out of its process group (below) can still write during the critic window.
+
+### What TORTURE stops when a command ends
+
+Each declared check, critic launch and critic probe runs in a process group of its own. When the command exits, its time runs out, TORTURE's own process group is told to stop, or TORTURE dies, everything still in that group is stopped: a command that has not exited gets the signal and one second, then the whole group gets SIGKILL. The call returns after the group is gone. That is read from the process table (`/proc`, or `pgrep` on macOS) and not by sending a signal. TORTURE's helper signals only the group it leads, and starts the command only after the process table shows that it leads one. If the end of the group cannot be confirmed, or the process table cannot be read, the run fails closed: a check stops the run with `check-processes-not-contained`, a critic launch fails as `adapter-error` (`ERR_TORTURE_PROCESSES_NOT_CONTAINED`), and a version probe admits nothing.
+
+This is cleanup, not a sandbox:
+
+- A process that moves itself to another group or session (`setsid`, a daemon), or asks a service manager to start something, is not stopped.
+- Everything runs as your user, so a check can still kill TORTURE's helper processes.
+- A stop request sent to TORTURE's process alone, not its group, waits for the running command when TORTURE handles that signal, as `torture review` does.
+- Git commands are not covered.
+- A command has no controlling terminal, so one that opens `/dev/tty` fails.
 
 ## Reviewer boundary
 
@@ -122,15 +136,17 @@ TORTURE never chooses a model or reasoning effort. It forwards a caller's explic
 
 The adapters request fresh, non-editing execution and record the runtime facts used for the review.
 
+The executable an adapter launches is the file its probe admitted. The probe records the file's resolved path, device, inode, size, mode, owner and timestamps before it runs `--version` and the authentication check, and does not admit a file that changed meanwhile. The adapter compares them again just before the launch. If they differ, or the file is gone, it launches nothing (`spawn-failed`, `ERR_TORTURE_REVIEWER_NOT_ADMITTED_FILE`); the route is `BLOCKED`, and the receipt keeps the version the probe observed and names the refused path in its recorded error. Receipts do not otherwise record the executable's path or identity. The launch uses the probed path and does not look the name up on `PATH` again, so a file that appears earlier on `PATH` after the probe is ignored, not refused. A CLI that updates itself between the probe and the launch is refused the same way. That attempt still counts as `invoked`, although no critic process started, so another review needs new authority. This is a check by TORTURE, not operating-system isolation or tamper protection. A process of the same user can still swap the file between the last comparison and the launch, a gap of about 0.2 seconds because the launch goes through the helper described [above](#what-torture-stops-when-a-command-ends). Content is not hashed: rewritten bytes are noticed through the size and timestamps. Only the named file is covered. When it is a wrapper script or a version-manager shim, the program it starts, the interpreter on its `#!` line and the modules it loads are not, so a wrapper that picks the newest installed version each time it runs can start a different version from the one it reported to the probe.
+
 A live review hands the packet to the reviewer CLI the caller named. The packet holds source, diffs, check output and project information. The CLI normally sends what it reads to its vendor's hosted model; what happens to it there is the CLI's and the vendor's policy, and TORTURE makes no claim about it. The Codex adapter's reads are not confined to the packet (see below), so a Codex critic can read, and send on, local files beyond it. `run --prepare-only` and `torture doctor` send no packet to any reviewer.
 
 The non-editing boundary is a runtime policy/flag contract. It should not be interpreted as a stronger operating-system isolation guarantee than the selected CLI actually provides.
 
 In particular, restricting writes does not necessarily prevent a reviewer process from reading other accessible paths. The packet defines the intended review context; the kernel records the actual reviewer boundary it used.
 
-The intended critic world is the packet, the critic policy and schema, and the output target. What each adapter actually achieves was measured with `scripts/isolation-probe.ts`, which plants canaries outside that world and asks the critic to reach them:
+The intended critic world is the packet, the critic policy and schema, and the output target. The Claude adapter asks for this with command-line flags, which the CLI enforces, not TORTURE. The results below were measured on the CLI versions named after the table, with `scripts/isolation-probe.ts`, which plants canaries outside that world and asks the critic to reach them. They are not a guarantee for other versions or environments:
 
-| Canary | Claude, plan mode only | Claude with `--restricted --strict-mcp-config` (current) |
+| Canary | Claude, plan mode only | Claude with `--restricted --strict-mcp-config` |
 | --- | --- | --- |
 | File in the review repository named by the packet | read | refused |
 | Unrelated local file | read | refused |
@@ -140,6 +156,10 @@ The intended critic world is the packet, the critic policy and schema, and the o
 The original measurements used Claude Code 2.1.284. The [RC13 acceptance record](maintainer/0.2.0-rc.13-validation.md#isolation-probe-on-claude-code-21326) preserves a repeat on 2.1.326. These are dated observations, not measurements repeated on every run or on the currently installed CLI. Claude receipt metadata still carries the earlier 2.1.284 baseline and conservative `gaps`; the later acceptance record does not rewrite historical receipts.
 
 `--restricted` removes WebFetch but not WebSearch. A canary under `--permission-mode plan --restricted --strict-mcp-config` with Claude Code 2.1.291 recorded two web searches, so earlier live reviews could search the web. The adapter also passes `--disallowedTools WebSearch`. The saved 2.1.326 adapter/control streams show WebSearch absent with that flag and offered and called without it. This historical measurement is not incorporated into the adapter's conservative receipt gap text and does not establish the behavior of other CLI versions. `--restricted` is not a tool allowlist either: in a Claude cloud session with Claude Code 2.1.355 it still offered the critic messaging, notification, scheduling, agent, edit and skill tools. The adapter therefore also passes `--tools Read,Glob,Grep` and `--disable-slash-commands`; with them that version offered only those three tools and the CLI's structured-output tool. The probe now observes tool events and requires successful completion; running it spends a live critic call. Other network access is not constrained. Context that the Claude CLI injects from its own environment, such as the signed-in user's identity and harness reminders, still reached the critic in both modes. The Codex adapter's read-only sandbox limits writes, not reads, and has not been measured; its receipt says so.
+
+A Codex critic is therefore not limited to the packet. `--ignore-user-config` skips Codex's `config.toml`, not everything in the user's setup: in a live review with codex-cli 0.180.0, Codex tried to load a skill from the user's personal skills directory. Whether text from any skill reached the critic is not known, and the receipt's `gaps` do not mention it.
+
+If a critic must not see some local files, settings or credentials, run the review in an isolated environment that does not contain them, such as a separate user account or a container. Choosing the Claude reviewer is not a substitute: its limits are the flags above, as measured on those versions.
 
 ## Approval rules
 
@@ -162,7 +182,7 @@ These rules act on what the critic recorded, plus one fact the kernel reads from
 
 Treat findings, example values and suggested tests as the critic's claims.
 Compare them with the packet before acting. Report contradictions separately
-from the recorded route; a valid receipt can carry a false example. Before
+from the recorded route; a valid receipt can carry a false example or a wrong line number. Before
 relying on a proposed regression, check that it fails when the defect is
 present. If that check is declared in a later review and fails, the kernel
 cannot admit approval. The [evidence-integrity changelog](../CHANGELOG.md#evidence-integrity)
@@ -205,7 +225,25 @@ If receipt persistence fails after a completed review, the completed receipt val
 
 It can re-check supported structural and binding invariants, including packet identity, judgment validity under the supported receipt rules, and route derivation. For a receipt that records a critic judgment, judgment validity means the validity flag and the ordered rule ids of recorded violations, re-derived from that judgment and the packet, not their wording. For a receipt that records no judgment (a skipped review, or critic output that could not be read as a judgment), verify checks only that the receipt records `valid: false`; the recorded rule ids are not re-derived.
 
+It also compares what a review records twice. The judgment must match the reviewer output kept beside it (for the bundled runtimes, from receipt 1.3), the receipt and packet versions must be a pair some kernel wrote, and a file or run directory that still has the name TORTURE gave it must hold the receipt and packet it was named for.
+
+Only the first 4000 bytes of a reviewer's output are kept. In longer output, `verify` compares the values that text shows and takes the last one shown for a repeated JSON key, as the reviewer adapter did. Text that stops being JSON before the cut agrees with no judgment.
+
+One genuine receipt can therefore fail: reviewer output over 4000 bytes that gives a key a second, different value only after the cut. The kept text then shows just the replaced value, which looks the same as an edited judgment, so `verify` refuses it with `verify.binding.judgment.output`. No such receipt is known. `verify` cannot tell the two apart, so do not read that refusal as proof of tampering.
+
 It does not rerun the original critic or authenticate the artifacts, reviewer, or model. Check provenance separately if you need to establish who produced an artifact.
+
+### What an edited artifact can still pass
+
+Hashes and repeated records show that the artifacts agree with each other. Anyone who can write to a run directory can also recompute every hash and rewrite every copy, so `verified` never says who wrote a receipt or that the review took place. `tests/forged-approval.ts` keeps each of these as an expected failure:
+
+- a judgment rewritten together with the recorded reviewer output, or under a reviewer name TORTURE does not bundle, or a whole packet and receipt rebuilt;
+- a fact the receipt records once, edited: the workspace observation, the reviewer's exit status, the reported model or effort;
+- judgment text beyond the first 4000 bytes of recorded output;
+- a receipt relabelled as an older version, with the newer fields removed. The receipt version is not part of any hash. The packet version is, so a rule gated on the packet version is harder to dodge than one gated on the receipt version;
+- a genuine run presented for another commit. `torture verify` is not told which commit you expect. Compare the packet's `candidate` or `candidateTree` with your own, or pass the preparation result to `torture handoff`, which compares them.
+
+If you need more than consistency, rely on a copy the author of the change cannot write: the result `torture review` returned directly to you, or a digest of the receipt stored somewhere else. Whether TORTURE should provide such an anchor is an [open question](governance.md#open-questions).
 
 ## Scope of one review
 

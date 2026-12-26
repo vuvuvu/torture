@@ -225,7 +225,7 @@ const cases: Record<string, () => void> = {
     assert.deepEqual(problems(missing.result), ["git-unavailable"]);
     assert.equal(missing.result.git.version, null);
     const bins = fakePath({ claude: "ok" });
-    for (const [version, supported] of [["v24.0.0", true], ["v24.21.0", true], ["v26.1.0", true], ["v22.22.0", false], ["v25.0.0", false], ["v27.0.0", false]] as const) {
+    for (const [version, supported] of [["v24.0.0", true], ["v24.21.0", true], ["v26.1.0", true], ["v22.19.0", true], ["v22.24.0", true], ["v22.18.0", false], ["v22.17.1", false], ["v20.20.0", false], ["v23.11.0", false], ["v25.0.0", false], ["v27.0.0", false]] as const) {
       const outcome = doctor({}, bins.dir, { nodeVersion: version });
       assert.equal(outcome.result.node.supported, supported, version);
       assert.equal(outcome.result.node.version, version);

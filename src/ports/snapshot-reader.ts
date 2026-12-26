@@ -14,9 +14,18 @@ export interface SubjectRef {
   candidate: string;
 }
 
+// Asked once, after everything but check evidence has been read and
+// validated and before the first declared check runs. It is handed exactly
+// the values the evidence set will carry. A refusal ends the capture with
+// that problem, and no check runs; null goes on.
+export type BeforeChecks<Captured> = (captured: Captured) => { problem: string; detail: string } | null;
+
 export interface EvidenceRequest extends SubjectRef {
   checks: DeclaredCheck[];
   supportingFiles: SupportingFileSelector[];
+  // Optional: a reader that never asks only costs the early refusal, since
+  // the assembled packet is still held to the limit.
+  beforeChecks?: BeforeChecks<Omit<EvidenceSet, "checkEvidence">>;
 }
 
 export type EvidenceOutcome =

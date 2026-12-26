@@ -15,6 +15,8 @@
 // omitted, the stream's real size and the bytes kept on each side. Cuts
 // never split a UTF-8 character, so a failure summary printed at the end of
 // a long log reaches the packet intact.
+// - Recorded bytes that are not valid UTF-8 are refused as
+//   `evidence-not-utf8`, never recorded as U+FFFD.
 // - A check whose timeout fired records 124 and `timedOut: true`.
 // - A check ended by a signal its timeout did not send records the shell
 //   convention, 128 plus the signal number, with `timedOut: false`.
@@ -139,25 +141,26 @@ const tests: Array<[string, (dir: string, candidate: string) => void]> = [
     assert.ok(!evidence.stdout.includes("\ufffd"), "no character may be split into a replacement character");
     assertOutput(evidence.stdout, `${"\u20ac".repeat(666)}${omissionMarker(4005, 12001, 1998, 5998)}${"\u20ac".repeat(1999)}z`, "multi-byte output");
   }],
-  ["output that is not UTF-8 keeps the limit, give or take three bytes a side, and accounts for every byte", (dir, candidate) => {
-    // Every byte here is a UTF-8 continuation byte, so no cut can find a
-    // character boundary; the search for one stops after three bytes. Node
-    // writes the bytes itself, because `tr '\000' '\200'` depends on the
+  ["output that is not UTF-8 is refused where it would be recorded, and only there", (dir, candidate) => {
+    // Node writes the bytes itself, because `tr '\000' '\200'` depends on the
     // locale: under the check's LANG=C.UTF-8, macOS tr emitted 40000 bytes.
-    const evidence = runCheck(dir, candidate, { command: `'${process.execPath}' -e "process.stdout.write(Buffer.alloc(20000, 0x80))"` });
-    assert.equal(evidence.exitStatus, 0);
-    const match = MARKER_PATTERN.exec(evidence.stdout);
-    assert.ok(match, `the marker must be present, got ${JSON.stringify(evidence.stdout.slice(0, 80))}`);
-    const [omitted, total, head, tail] = match.slice(1).map(Number) as [number, number, number, number];
-    assert.equal(total, 20000);
-    assert.equal(omitted + head + tail, total, "the marker must account for every byte");
-    assert.ok(head >= HEAD_BYTES - 3 && head <= HEAD_BYTES, `head kept ${head} bytes`);
-    assert.ok(tail >= TAIL_BYTES - 3 && tail <= TAIL_BYTES, `tail kept ${tail} bytes`);
-    // Each cut gives up after three steps, and each kept lone continuation
-    // byte decodes to one replacement character.
-    assert.equal(head, HEAD_BYTES - 3);
-    assert.equal(tail, TAIL_BYTES - 3);
-    assertOutput(evidence.stdout, `${"�".repeat(head)}${omissionMarker(omitted, total, head, tail)}${"�".repeat(tail)}`, "invalid UTF-8 output");
+    const run = (script: string) => runDeclaredChecks({ repo: dir, candidate, checks: [{ command: `'${process.execPath}' -e "${script}"` }], outputLimitBytes: OUTPUT_LIMIT_BYTES });
+    const invalidAt = (at: number) => `const b = Buffer.alloc(20000, 0x78); b[${at}] = 0xff; process.stdout.write(b)`;
+    for (const [where, script] of [
+      // Continuation bytes only: no cut can find a character boundary.
+      ["everywhere", "process.stdout.write(Buffer.alloc(20000, 0x80))"],
+      ["in the kept head", invalidAt(100)],
+      ["in the kept tail", invalidAt(19999)]
+    ] as const) {
+      const refused = run(script);
+      assert.equal(refused.ok, false, `invalid bytes ${where} must be refused`);
+      assert.equal(refused.problem, "evidence-not-utf8");
+      assert.deepEqual(refused.checkEvidence, []);
+    }
+    // Bytes in the omitted middle are not recorded, and the marker says so.
+    const middle = run(invalidAt(10000));
+    assert.ok(middle.ok, JSON.stringify(middle));
+    assertOutput(middle.checkEvidence[0]?.stdout ?? "", `${"x".repeat(HEAD_BYTES)}${omissionMarker(20000 - OUTPUT_LIMIT_BYTES, 20000, HEAD_BYTES, TAIL_BYTES)}${"x".repeat(TAIL_BYTES)}`, "invalid bytes in the omitted middle");
   }],
   ["a check whose timeout fires records 124 and a timeout", (dir, candidate) => {
     const evidence = runCheck(dir, candidate, { command: "sleep 5", timeoutMs: 200 });
