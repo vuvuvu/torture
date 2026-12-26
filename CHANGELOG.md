@@ -2,7 +2,7 @@
 
 ## 0.3.0 (planned)
 
-This changelog describes TORTURE **0.3.0-rc.5**, an unpublished development
+This changelog describes TORTURE **0.3.0-rc.6**, an unpublished development
 candidate. Stable 0.3.0 is a future release. The minor version changes because
 0.2.1 cannot verify the new receipts. Upgrade the CLI and the copied skill
 together: the skill stops when the two versions differ.
@@ -65,7 +65,9 @@ together: the skill stops when the two versions differ.
   judgment that differs from the reviewer output recorded beside it, a receipt
   and packet version no kernel paired, a configuration record on a receipt
   older than 1.6, and a packet or receipt whose run directory or file was named
-  for another. Receipts from earlier kernels still verify. Verification still
+  for another. Receipts from earlier kernels still verify, with one known
+  exception: a judgment whose output, over 4000 bytes long, repeats a JSON key
+  with another value only past the kept bytes is refused. Verification still
   does not show who wrote a receipt; see
   [what an edited artifact can still pass](docs/trust-model.md#what-an-edited-artifact-can-still-pass).
 - Known limit: a runtime's report is not proof of the model that answered, and

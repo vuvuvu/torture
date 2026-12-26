@@ -5,7 +5,13 @@ import { isPlainObject } from "./helpers.ts";
 // keep the first bytes of the same text as runtime.outputBounded, so a receipt
 // holds the judgment twice. This compares the two. Text that was cut short
 // still shows the values it reached, which is where a status or a removed
-// finding usually sits; what lies past the cut is not compared.
+// finding usually sits; what lies past the cut is not compared. Text that
+// stops being JSON before the cut never parsed into a judgment, so it agrees
+// with none.
+//
+// JSON.parse keeps the last value of a repeated key, and so does this, as far
+// as the kept text shows the repeat. A key repeated with another value only
+// past the cut cannot be told from an edited judgment and is refused.
 //
 // It is consistency, not authentication: an edit that rewrites both copies
 // alike agrees with itself.
@@ -28,7 +34,8 @@ export function outputAgreesWithJudgment(output: string, judgment: Record<string
 }
 
 // A JSON value read from text that may stop anywhere. `closed` values were
-// read whole; an open object or array holds what it had reached.
+// read whole; an open object or array holds what it had reached. The value of
+// a key the text was cut in is unknown, so that key is not held.
 type Prefix =
   | { closed: true; value: unknown }
   | { closed: false; members: Map<string, Prefix> }
@@ -55,17 +62,19 @@ function readPrefix(text: string): Prefix {
     return found;
   };
   const space = (): void => { token(/[ \t\n\r]*/y); };
+  // Reading may stop only where the text does; anywhere else it is not JSON.
+  const cut = <T>(read: T): T => {
+    if (at < text.length) throw new SyntaxError(`not JSON at ${at}`);
+    return read;
+  };
   const string = (): string | undefined => {
-    const found = token(/"(?:[^"\\]|\\.)*"/ys);
-    if (found === undefined) return undefined;
-    try {
-      return JSON.parse(found) as string;
-    } catch {
-      return undefined;
-    }
+    const found = token(/"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"/y);
+    if (found !== undefined) return JSON.parse(found) as string;
+    token(/"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*(?:\\(?:u[0-9a-fA-F]{0,3})?)?$/y);
+    return cut(undefined);
   };
 
-  // null: the text stopped before this value could be told.
+  // null: the text was cut before this value could be told.
   const value = (): Prefix => {
     space();
     if (text[at] === "{") return object();
@@ -76,7 +85,9 @@ function readPrefix(text: string): Prefix {
     }
     // Needs the character after it: "1" may be the start of "12".
     const scalar = token(/(?:true|false|null|-?[0-9][0-9.eE+-]*)(?=[\s,\]}])/y);
-    return scalar === undefined ? null : { closed: true, value: JSON.parse(scalar) as unknown };
+    if (scalar !== undefined) return { closed: true, value: JSON.parse(scalar) as unknown };
+    token(/(?:t(?:r(?:ue?)?)?|f(?:a(?:l(?:se?)?)?)?|n(?:u(?:ll?)?)?|-?(?:(?:0|[1-9][0-9]*)(?:\.[0-9]*)?(?:(?<=[0-9])[eE][+-]?[0-9]*)?)?)$/y);
+    return cut(null);
   };
   const object = (): Prefix => {
     const members = new Map<string, Prefix>();
@@ -87,7 +98,10 @@ function readPrefix(text: string): Prefix {
       space();
       const key = string();
       space();
-      if (key === undefined || text[at] !== ":") return { closed: false, members };
+      if (key === undefined) return { closed: false, members };
+      // The value about to be read replaces an earlier one under this key.
+      members.delete(key);
+      if (text[at] !== ":") return cut({ closed: false, members });
       at += 1;
       const member = value();
       if (member === null) return { closed: false, members };
@@ -98,7 +112,7 @@ function readPrefix(text: string): Prefix {
         at += 1;
         return { closed: true, value: Object.fromEntries([...members].map(([name, entry]) => [name, (entry as { value: unknown }).value])) };
       }
-      return { closed: false, members };
+      return cut({ closed: false, members });
     }
   };
   const array = (): Prefix => {
@@ -116,12 +130,14 @@ function readPrefix(text: string): Prefix {
         at += 1;
         return { closed: true, value: elements.map((entry) => (entry as { value: unknown }).value) };
       }
-      return { closed: false, elements };
+      return cut({ closed: false, elements });
     }
   };
 
   try {
-    return value();
+    const read = value();
+    space();
+    return cut(read);
   } catch {
     return null;
   }

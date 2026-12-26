@@ -1,6 +1,6 @@
 # Trust model
 
-This page describes TORTURE 0.3.0-rc.5.
+This page describes TORTURE 0.3.0-rc.6.
 
 TORTURE separates the work that produced a change from the review that judges the evidence for that change.
 
@@ -206,6 +206,10 @@ If receipt persistence fails after a completed review, the completed receipt val
 It can re-check supported structural and binding invariants, including packet identity, judgment validity under the supported receipt rules, and route derivation. For a receipt that records a critic judgment, judgment validity means the validity flag and the ordered rule ids of recorded violations, re-derived from that judgment and the packet, not their wording. For a receipt that records no judgment (a skipped review, or critic output that could not be read as a judgment), verify checks only that the receipt records `valid: false`; the recorded rule ids are not re-derived.
 
 It also compares what a review records twice. The judgment must match the reviewer output kept beside it (for the bundled runtimes, from receipt 1.3), the receipt and packet versions must be a pair some kernel wrote, and a file or run directory that still has the name TORTURE gave it must hold the receipt and packet it was named for.
+
+Only the first 4000 bytes of a reviewer's output are kept. In longer output, `verify` compares the values that text shows and takes the last one shown for a repeated JSON key, as the reviewer adapter did. Text that stops being JSON before the cut agrees with no judgment.
+
+One genuine receipt can therefore fail: reviewer output over 4000 bytes that gives a key a second, different value only after the cut. The kept text then shows just the replaced value, which looks the same as an edited judgment, so `verify` refuses it with `verify.binding.judgment.output`. No such receipt is known. `verify` cannot tell the two apart, so do not read that refusal as proof of tampering.
 
 It does not rerun the original critic or authenticate the artifacts, reviewer, or model. Check provenance separately if you need to establish who produced an artifact.
 

@@ -385,6 +385,33 @@ try {
       }
       return "";
     });
+    // The comparison used to keep a value the kept text already
+    // showed being replaced, and to read text that is not JSON as cut short.
+    report("recorded output: a repeated key and broken JSON at the 4000 byte limit", () => {
+      const limit = 4000;
+      const kept = (text: string) => boundText(text, limit);
+      const sized = (before: string, after: string, bytes: number) => `${before}${"x".repeat(bytes - before.length - after.length)}${after}`;
+      const whole = sized('{"status":"LOOP","note":"', '","status":"APPROVED"}', limit);
+      assert.equal(kept(whole), whole, "output of exactly the limit is kept whole");
+      // Genuine output, whose last value for a key counts, cut everywhere from
+      // just past the end back to inside the repeated key.
+      const repeat = ',"status":"APPROVED"}';
+      for (let past = 1; past < repeat.length - ',"status"'.length + 1; past += 1) {
+        const text = sized('{"status":"LOOP","note":"', `"${repeat}`, limit + past);
+        assert.ok(outputAgreesWithJudgment(kept(text), JSON.parse(text)), `cut ${past} bytes before the end`);
+      }
+      // Known limit: with the repeat wholly past the cut, the kept text shows
+      // only the replaced value, exactly as it would beside an edited judgment.
+      const hidden = `${sized('{"status":"LOOP","note":"', '"', limit)}${repeat}`;
+      assert.ok(!outputAgreesWithJudgment(kept(hidden), JSON.parse(hidden)));
+      // Broken before the cut: no judgment was ever read from this text.
+      const tail = "x".repeat(limit);
+      for (const broken of [`{oops ${tail}`, `{"status":"APPROVED","note":"says "no" here${tail}"}`, `{"status":"APPROVED",}${tail}`, `{"status":"APPROVED"} ${tail}`, `{"status":"APPROVED","note":"a\\q${tail}"}`, `{"status":"APPROVED","n":01${tail}`]) {
+        assert.throws(() => JSON.parse(broken));
+        assert.ok(!outputAgreesWithJudgment(kept(broken), { status: "APPROVED", note: "says " }), broken.slice(0, 40));
+      }
+      return "";
+    });
     report("refused: a status the cut output still shows cannot be edited", () => {
       const text = JSON.stringify(judgment);
       const shown = text.indexOf('"LOOP"') + '"LOOP"'.length;

@@ -1,6 +1,6 @@
 # Governance
 
-This page describes TORTURE 0.3.0-rc.5.
+This page describes TORTURE 0.3.0-rc.6.
 
 TORTURE makes a small set of product guarantees. This document states each
 guarantee, what enforces it in this repository, and where its boundary lies.
@@ -300,7 +300,9 @@ artifacts that agree with each other.
 The comparisons above are not judgment rules and are not gated to a new
 version. Each states something every kernel in this repository's history that
 wrote such a receipt already did, so a receipt that breaks one was changed
-after it was written.
+after it was written. There is one exception: a judgment whose output repeats
+a JSON key with another value past the kept bytes, described in the
+[trust model](trust-model.md#verification).
 
 ### GOV-09: deterministic core behind ports
 
