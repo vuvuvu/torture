@@ -456,6 +456,11 @@ not a review, nothing resumes it, and a new attempt runs the checks again.
 verified review. A stop before that, such as `packet-over-budget` or
 `evidence-not-utf8`, keeps no packet and no check results.
 
+`packet-over-budget` comes before the checks when the diff, supporting files
+and your input are too large on their own; `detail` then says no check was
+run. Otherwise the finished packet, with its check evidence and other final
+fields, is measured exactly after declared-check processing.
+
 If cleanup also fails, `problem` and `failedStage` name the cleanup, and the
 run's own stop stays in `stages.run`.
 

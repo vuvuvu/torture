@@ -137,6 +137,20 @@ holds only an old TORTURE copy, you can remove it yourself.
 the packet without a review. The two cannot be combined, and `--reviewer`
 needs a runtime name, not a missing, empty or option value.
 
+### The packet is over budget
+
+`packet-over-budget` means the evidence does not fit the limit (180,000
+canonical bytes by default). No critic was invoked and no packet was kept.
+TORTURE never trims evidence to fit. When `detail` says the packet "would be at
+least" some size, no check ran: the diff, supporting files and input are too
+large on their own. When it gives the packet's exact size, the finished packet
+was measured after declared-check processing. Its check evidence or another
+field completed at that point can account for the difference. Drop supporting
+files or line ranges the review does not need, or split the change and review
+each part. For a change review you can also raise `--max-packet-bytes`, which
+keeps the scope token valid; a pinned snapshot is held to 180,000. Do not
+narrow the mission or criteria to fit without the authority to change them.
+
 ### A declared check changed the review repository
 
 Checks run in their own extraction of the candidate, so a check normally

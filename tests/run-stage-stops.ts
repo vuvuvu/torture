@@ -141,6 +141,14 @@ const cases: Record<string, () => void> = {
     noPacket(outcome);
   },
 
+  "a packet over budget without any check results: refused before the check runs": () => {
+    const outcome = review("true", ["--max-packet-bytes", "500"]);
+    stoppedBeforeCritic(outcome, "packet-over-budget");
+    assert.match(outcome.result.detail, /^packet would be at least \d+ canonical bytes without any check results; the limit is 500\. No check was run\./);
+    assert.equal(outcome.ran, false, "the declared check did not run");
+    noPacket(outcome);
+  },
+
   "a check that wrote into the review repository: the kept packet is named, and is only a record": () => {
     const outcome = review("for repo in \"$TMPDIR\"/torture-review-*/repo; do printf dirty > \"$repo/stray.txt\"; done");
     stoppedBeforeCritic(outcome, "evidence-time-source-mutation");

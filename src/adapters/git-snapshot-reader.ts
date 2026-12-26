@@ -2,7 +2,7 @@ import { computeContentSha256 } from "../core/canonical.ts";
 import { snapshotContentViolations } from "../core/snapshot.ts";
 import type { SnapshotSubject } from "../core/types.ts";
 import type { DeclaredCheck, EvidenceResult, EvidenceSet, SupportingContent, SupportingFileSelector } from "../core/types.ts";
-import type { EvidenceOutcome, SnapshotReaderPort, SubjectRef, WorkspaceObservation } from "../ports/snapshot-reader.ts";
+import type { BeforeChecks, EvidenceOutcome, SnapshotReaderPort, SubjectRef, WorkspaceObservation } from "../ports/snapshot-reader.ts";
 import { runDeclaredChecks } from "./check-runner.ts";
 import { EVIDENCE_DIFF_OPTIONS, runGit, runGitEvidence } from "./git-command.ts";
 
@@ -95,18 +95,14 @@ export function createGitSnapshotReader(): SnapshotReaderPort {
           includedContentSha256: computeContentSha256(read.content)
         });
       }
+      const captured = { candidateTree: tree.stdout.trim(), diff: diff.stdout, diffStat: diffStat.stdout, changedFiles, supportingContents };
+      const refused = request.beforeChecks?.(captured) ?? null;
+      if (refused !== null) return { ok: false, ...refused };
       const checks = runDeclaredChecks({ repo: repoPath, candidate: request.candidate, checks: request.checks });
       if (!checks.ok) {
         return { ok: false, problem: checks.problem ?? "checks-failed", detail: checks.detail };
       }
-      const evidence: EvidenceSet = {
-        candidateTree: tree.stdout.trim(),
-        diff: diff.stdout,
-        diffStat: diffStat.stdout,
-        changedFiles,
-        checkEvidence: checks.checkEvidence,
-        supportingContents
-      };
+      const evidence: EvidenceSet = { ...captured, checkEvidence: checks.checkEvidence };
       return { ok: true, evidence };
     },
 
@@ -177,8 +173,10 @@ function readSupportingContent({ repo, candidate, selection, blob }: { repo: str
 
 export type { DeclaredCheck, EvidenceResult };
 
-export function readSnapshotEvidence(repo: string, subject: SnapshotSubject, checks: DeclaredCheck[]):
-  | { ok: true; evidence: Omit<EvidenceSet, "diff" | "diffStat" | "changedFiles"> }
+type SnapshotEvidence = Omit<EvidenceSet, "diff" | "diffStat" | "changedFiles">;
+
+export function readSnapshotEvidence(repo: string, subject: SnapshotSubject, checks: DeclaredCheck[], beforeChecks?: BeforeChecks<Omit<SnapshotEvidence, "checkEvidence">>):
+  | { ok: true; evidence: SnapshotEvidence }
   | { ok: false; problem: string; detail?: string } {
   const git = (args: string[]) => runGit(["--no-replace-objects", ...args], repo, { GIT_NO_LAZY_FETCH: "1" });
   const commit = git(["cat-file", "-t", subject.commit]);
@@ -198,7 +196,10 @@ export function readSnapshotEvidence(repo: string, subject: SnapshotSubject, che
   }
   const gaps = snapshotContentViolations(subject, supportingContents);
   if (gaps.length) return { ok: false, problem: "snapshot-evidence-gap", detail: gaps[0]?.detail };
+  const captured = { candidateTree: subject.tree, supportingContents };
+  const refused = beforeChecks?.(captured) ?? null;
+  if (refused !== null) return { ok: false, ...refused };
   const result = runDeclaredChecks({ repo, candidate: subject.commit, checks, snapshot: true });
   if (!result.ok) return { ok: false, problem: result.problem ?? "checks-failed", detail: result.detail };
-  return { ok: true, evidence: { candidateTree: subject.tree, supportingContents, checkEvidence: result.checkEvidence } };
+  return { ok: true, evidence: { ...captured, checkEvidence: result.checkEvidence } };
 }

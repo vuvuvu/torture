@@ -52,7 +52,7 @@ flowchart TD
     CG -- "no" --> B1
     CG -- "yes" --> EV["Evidence capture:<br/>diff, supporting files,<br/>then declared checks"]
     PO -- "yes" --> EV
-    EV -- "failure" --> B1
+    EV -- "failure, or over budget<br/>without any check results" --> B1
     EV -- "ok" --> PA["Packet assembly:<br/>canonical self-hash, byte budget,<br/>self-validation"]
     PA -- "over budget / invalid" --> B1
     PA -- "ok" --> WP["Create-only packet.json,<br/>re-read and re-validated from disk"]
@@ -187,6 +187,13 @@ working tree:
    range, and every embedded content blob is hashed on the spot. This
    happens before Stage 3 runs any declared check, so a missing file or an
    unusable range (`supporting-content`) costs no check.
+
+Then, still before Stage 3, the packet's smallest possible size is compared
+with the byte limit. That is the canonical size of the packet Stage 4 would
+build with no check evidence and an empty timestamp, the only two values not
+known yet, so the real packet can never be smaller. If it is already over the
+limit, the run stops as `packet-over-budget` and no check runs. The final
+packet is still measured exactly in Stage 4.
 
 The packet is JSON text, so each of these is decoded from Git's output as
 strict UTF-8, keeping a leading BOM, line breaks and any U+FFFD the file
@@ -324,8 +331,9 @@ the two self-referential header fields — so the identity is stable no
 matter when it is assigned. The packet then declares its own
 canonicalization in a `canonicalization` field, so an auditor can
 re-verify the binding from the artifact alone. The byte budget
-(default 180 KB) is evaluated on the *canonical* byte count; finally the
-packet validates itself with the full packet validator
+(default 180 KB) is evaluated on the *canonical* byte count of the finished
+packet, including the check evidence and timestamp Stage 2 could not know;
+finally the packet validates itself with the full packet validator
 (`src/core/packet-schema.ts`), which re-derives the hash, the
 byte count, and every content hash from the assembled object.
 

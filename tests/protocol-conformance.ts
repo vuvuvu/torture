@@ -1233,8 +1233,9 @@ const cases: Record<string, () => void> = {
   },
 
   // P1, preflight ordering: malformed packet-budget configuration is found
-  // before checks. Whether the assembled packet fits the budget still
-  // depends on check output, so that stop stays after evidence.
+  // before checks. So is a packet that is over the budget without any check
+  // results. Whether any other packet fits still depends on check output, so
+  // that stop stays after evidence (tests/packet-budget.ts has the boundary).
   "P1 invalid packet-budget configuration fails before checks": () => {
     const subject = marked("p1");
     const outcome = withEnv("TORTURE_MAX_PACKET_BYTES", "abc", () => cycle({ intent: subject.intent }));
@@ -1246,9 +1247,8 @@ const cases: Record<string, () => void> = {
     assertBeforeChecks(prepared, prepareOnly, "P1 prepare-only");
     const oversized = marked("p1-size");
     const over = cycle({ intent: oversized.intent, maxPacketBytes: 1 });
-    assert.equal(over.route, null, JSON.stringify(over));
-    assert.equal(over.problem, "packet-over-budget", JSON.stringify(over));
-    assert.equal(existsSync(oversized.marker), true, "P1: the size limit itself is applied after evidence");
+    assertOperational(over, "packet-over-budget", "P1 size");
+    assertBeforeChecks(over, oversized, "P1 size");
   },
 
   // P2, preflight ordering: malformed reviewer-timeout configuration on a

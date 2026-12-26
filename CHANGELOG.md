@@ -64,6 +64,11 @@ together: the skill stops when the two versions differ.
   the review semantics" step and leave `failedStage` out. `problem`, `detail`,
   exit codes and saved artifacts are unchanged. See
   [when the run stops](docs/high-level-review.md#when-the-run-stops).
+- A packet that is over its byte limit without any check results is refused
+  before any declared check runs, for `torture run` and `torture review`,
+  changes and snapshots. It is still `packet-over-budget`; the detail says "would
+  be at least" and that no check was run. The exact limit on the finished packet,
+  the packet format and admitted packets are unchanged.
 - Criteria and claims are named one way: `criterion:0` is the first criterion
   and `claim:0` the first claim, in the critic's text, the human output, error
   details and the docs. Recorded indices are unchanged.
