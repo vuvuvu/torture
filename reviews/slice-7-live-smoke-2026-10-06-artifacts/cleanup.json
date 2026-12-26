@@ -1,8 +1,0 @@
-{
-  "command": "cleanup-subject",
-  "cleanup": "removed",
-  "exitCode": 0,
-  "preparationId": "6077f241-6789-479c-b3b3-9622dfd91045",
-  "root": "/tmp/claude-0/-home-claude-torture/31b0e5ff-b46f-54e6-aa55-404319cf00d8/scratchpad/smoke2/torture-review-qD3Yvl",
-  "artifactRootCheck": "clear"
-}
