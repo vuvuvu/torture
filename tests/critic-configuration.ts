@@ -229,6 +229,30 @@ try {
     assert.equal(configurationSupport({ ...plain, checkConfiguration: () => { throw new Error("x"); } }, { model: "m" }).supported, false);
   });
 
+  await test("an effort the environment sets is named beside the unknown effort, and never recorded as requested or observed", () => {
+    const run = (reviewer: string, level: string, ...args: string[]) => {
+      reset({ models: ["listed-model"] });
+      const { status, result } = torture(live(reviewer, ...args), level === "" ? {} : { CLAUDE_CODE_EFFORT_LEVEL: level });
+      assert.equal(status, 0, JSON.stringify(result));
+      assert.equal(torture(["verify", "--receipt", result.receiptPath]).status, 0);
+      const { requested, reported } = configurationOf(result);
+      assert.equal(reported.effort.state, "unknown");
+      return { requested: requested.effort, reason: reported.effort.reason as string };
+    };
+    // PLANT-L101: before this change the receipt read the same with and without
+    // the variable, although Claude Code sends the variable's level.
+    const unset = "claude does not report the effort it used";
+    assert.deepEqual(run("claude", ""), { requested: { state: "omitted" }, reason: unset });
+    assert.deepEqual(run("claude", "low"), { requested: { state: "omitted" }, reason: `${unset}; CLAUDE_CODE_EFFORT_LEVEL was set to low, which it reads before --effort and its default` });
+    assert.deepEqual(run("claude", "high", "--reviewer-effort", "high").requested, { state: "requested", value: "high" });
+    // Only a known level is copied out of the environment.
+    const other = run("claude", "not-a-level-secret").reason;
+    assert.match(other, /CLAUDE_CODE_EFFORT_LEVEL was set to a value TORTURE does not recognise/);
+    assert.doesNotMatch(other, /secret/);
+    // Codex does not read the variable.
+    assert.equal(run("codex", "low").reason, "codex exec events do not report the effort used");
+  });
+
   await test("prepare-only invokes nothing and refuses a critic selection", () => {
     reset();
     const prepare = ["run", "--intent", intentFile, "--out", outDir, "--prepare-only"];

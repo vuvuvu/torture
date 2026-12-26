@@ -93,16 +93,25 @@ export function summarizeClaudeUsage(stdout: string): RuntimeUsageSummary {
 // Claude Code's result names, in modelUsage, each model the CLI recorded using.
 // That is the CLI's own record, not the model name in the provider's response.
 // The result has no effort field, and the CLI omits effort without a message
-// for a model that does not take one, so effort stays unknown.
-export function claudeReportedConfiguration(stdout: string): ReportedConfiguration {
+// for a model that does not take one, so effort stays unknown. A level set by
+// CLAUDE_CODE_EFFORT_LEVEL is named in the reason only: nobody asked TORTURE
+// for it, and the CLI did not say that it used it.
+export function claudeReportedConfiguration(stdout: string, effortOverride = ""): ReportedConfiguration {
   const parsed = tryParseJson(stdout);
   const modelUsage = parsed.ok && isPlainObject(parsed.value) ? parsed.value.modelUsage : undefined;
   return {
     model: isPlainObject(modelUsage)
       ? observedSetting(Object.keys(modelUsage), "claude result modelUsage")
       : unknownSetting("the claude result held no modelUsage"),
-    effort: unknownSetting("claude does not report the effort it used")
+    effort: unknownSetting(`claude does not report the effort it used${effortOverrideNote(effortOverride)}`)
   };
+}
+
+// Only a known level is copied from the environment into a receipt.
+function effortOverrideNote(effortOverride: string): string {
+  if (effortOverride.length === 0) return "";
+  const value = unsupportedEffort("claude", effortOverride) === null ? effortOverride : "a value TORTURE does not recognise";
+  return `; CLAUDE_CODE_EFFORT_LEVEL was set to ${value}, which it reads before --effort and its default`;
 }
 
 // Reads the selection back from flags this adapter recorded, for verification.
@@ -255,7 +264,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
         judgment,
         outputBounded: boundedOutput(rawOutput),
         usage: summarizeClaudeUsage(result.stdout),
-        reported: claudeReportedConfiguration(result.stdout)
+        reported: claudeReportedConfiguration(result.stdout, effortOverride)
       };
     }
   };

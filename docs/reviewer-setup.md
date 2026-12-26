@@ -122,7 +122,9 @@ Receipt 1.6 holds `reviewerBoundary.configuration`:
 - `requested`: each setting is `omitted`, or `requested` with your value.
 - `reported`: each setting is `observed` with the values the runtime's own
   output named and their source, or `unknown` with the reason. It is never
-  filled in from the request.
+  filled in from the request. When `CLAUDE_CODE_EFFORT_LEVEL` is set, the
+  reason for Claude's unknown effort names its level. That is a setting the
+  critic inherited, not a report that it was used.
 
 | Reviewer | Model reported | Effort reported |
 | --- | --- | --- |
@@ -156,8 +158,9 @@ settings. Both adapters skip its user configuration files:
 A model or effort you set in those files does not reach the critic. The
 reviewer does inherit the environment of the process that runs TORTURE, unlike
 declared checks, which run with a scrubbed one. A variable the CLI reads as
-configuration can therefore still set either one, and the receipt does not
-record that environment. What attestation a receipt should carry is open
+configuration can therefore still set either one. The receipt names
+`CLAUDE_CODE_EFFORT_LEVEL`, in the reason for the unknown effort, and records
+nothing else of that environment. What attestation a receipt should carry is open
 question D2 in the
 [integration protocol](integration-protocol.md#d2-reviewer-and-policy-identity).
 

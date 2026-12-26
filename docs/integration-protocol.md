@@ -79,8 +79,8 @@ whatever the runtime uses: its defaults and any configuration it still reads,
 including environment variables, since the runtime inherits the caller's
 environment. The bundled adapters do not load the runtime's user configuration
 files. The receipt records the request and, separately, what the runtime
-reported. It does not record that environment or attest the model that
-answered (D2).
+reported. Of that environment it names only `CLAUDE_CODE_EFFORT_LEVEL`, and it
+does not attest the model that answered (D2).
 
 ## Protocol artifacts
 
