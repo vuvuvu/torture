@@ -12,10 +12,9 @@ between configured jobs and recorded test runs.
 
 ## Which version this page describes
 
-This page describes TORTURE **0.3.0**. If `npm view torture@0.3.0 version`
-prints 0.3.0, install it from npm ([section 3b](#3b-from-npm)). Otherwise npm
-does not have it, and you install it from a package tarball
-([section 3a](#3a-from-a-tarball)).
+This page describes TORTURE **0.3.0**. Install it from npm
+([section 3a](#3a-from-npm)). To build it from source instead, see
+[section 3b](#3b-from-a-tarball).
 Version **0.1.3** has only `run` and `verify` and cannot run the 0.3.0
 skill. If you have it installed, see [upgrading from 0.1.3](#upgrading-from-013);
 for 0.2.0, see [upgrading from 0.2.0](#upgrading-from-020).
@@ -56,9 +55,21 @@ cannot check that you picked the right one.
 
 ## 3. Install the CLI outside your project
 
-### 3a. From a tarball
+### 3a. From npm
 
-You need the package tarball, `torture-0.3.0.tgz`. If the
+Name the version, so you get that version even if `latest` has moved.
+`--ignore-scripts` keeps npm from running any package's install scripts;
+TORTURE needs none:
+
+```sh
+npm install --prefix "$TOOLING_DIR" --no-save --ignore-scripts torture@0.3.0
+"$TOOLING_DIR/node_modules/.bin/torture" --version    # 0.3.0
+```
+
+### 3b. From a tarball
+
+Use this to develop TORTURE or to install a build you made or were given,
+instead of 3a. You need the package tarball, `torture-0.3.0.tgz`. If the
 maintainer gave you one, place it at `$TOOLING_DIR/torture-0.3.0.tgz` or
 substitute its absolute path in the install command. Otherwise build it
 from a source checkout of the release commit. Obtain the full commit ID
@@ -76,7 +87,7 @@ Before building, record the revision and check that the source is clean:
 # in the selected checkout
 git rev-parse HEAD
 git status --short    # expect no output; resolve unexpected changes before building
-npm ci
+npm ci --ignore-scripts
 npm pack --pack-destination "$TOOLING_DIR"
 shasum -a 256 "$TOOLING_DIR/torture-0.3.0.tgz"
 ```
@@ -95,18 +106,11 @@ this longer guide and its documentation links. The installed semantic reference 
 Then install the tarball:
 
 ```sh
-npm install --prefix "$TOOLING_DIR" --no-save "$TOOLING_DIR/torture-0.3.0.tgz"
+npm install --prefix "$TOOLING_DIR" --no-save --ignore-scripts "$TOOLING_DIR/torture-0.3.0.tgz"
 "$TOOLING_DIR/node_modules/.bin/torture" --version    # 0.3.0
 ```
 
-### 3b. From npm
-
-Name the version, so you get that version even if `latest` has moved:
-
-```sh
-npm install --prefix "$TOOLING_DIR" --no-save torture@0.3.0
-"$TOOLING_DIR/node_modules/.bin/torture" --version    # 0.3.0
-```
+### Either way
 
 The copied skill must match the CLI version you installed.
 
@@ -427,9 +431,9 @@ for retry authority. TORTURE does not retry a critic automatically.
 
 Use the same `TOOLING_DIR` and `AGENT_SKILLS_DIR`:
 
-1. Install the new version into `TOOLING_DIR`, with the tarball
-   ([3a](#3a-from-a-tarball)) or the
-   pinned npm version ([3b](#3b-from-npm)).
+1. Install the new version into `TOOLING_DIR`, from npm with
+   the version pinned ([3a](#3a-from-npm)) or from a tarball
+   ([3b](#3b-from-a-tarball)).
 2. Copy the skill again with the two commands in
    [section 4](#4-copy-the-skill-into-your-agent).
 3. Check that `grep '^skillVersion:' "$AGENT_SKILLS_DIR/torture/SKILL.md"`

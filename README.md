@@ -42,7 +42,7 @@ This is a useful security habit whenever an agent installs unfamiliar software.
 
 ### Claude Code on the web (recommended)
 
-The cloud setup script handles the CLI launcher, supported Node version and Claude skill for you.
+The cloud setup script writes a `torture` launcher that uses an installed Node.js 24 or 26, and copies the Claude skill. It does not install Node.js or change your PATH. Reviews also need Git 2.42 or newer.
 
 In your Claude Cloud session, install the package without running its lifecycle scripts:
 
@@ -54,7 +54,14 @@ Inspect the installed code and setup script before running:
 
 ```sh
 bash "$HOME/torture-tools/node_modules/torture/cloud/setup.sh"
-torture doctor --expect-version 0.3.0
+```
+
+Setup prints the launcher's path. If that is in `~/.local/bin` and `torture` is not found, add the directory to PATH or use the printed path. Then confirm that the CLI and the copied skill are both 0.3.0:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"  # only if the launcher is there
+torture doctor --reviewer claude --expect-version 0.3.0
+grep '^skillVersion:' "$HOME/.claude/skills/torture/SKILL.md"
 ```
 
 Once ready, ask Claude:
@@ -99,7 +106,9 @@ Local CLI reviews have been tested. First-use onboarding in a fresh Claude Cloud
 
 TORTURE invokes at most one critic per review cycle and preserves the record for inspection. Receipt verification establishes consistency of that record, not proof that the judgment is true.
 
-Review evidence normally goes to the reviewer's provider. Agreed checks run with the session's file access; reviewer tools are not a complete data-isolation boundary. See the trust model in [Further reading](#further-reading).
+A verified route does not authorize merging, publishing or deploying.
+
+Review evidence normally goes to the reviewer's provider. Agreed checks run with your session's access. A Codex critic can read local files outside the review packet and may load your personal skills. If a reviewer must not see something, run the review in an environment that does not contain it. See the trust model in [Further reading](#further-reading).
 
 ## Further reading
 
