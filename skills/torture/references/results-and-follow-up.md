@@ -7,7 +7,7 @@ Skill version 0.3.0-rc.6. This reference must match the `skillVersion` in `SKILL
 | `status` | Exit | Meaning |
 | --- | --- | --- |
 | `review-completed` | 0, 20, 21, 22 | A verified review whose route is `APPROVED` 0, `LOOP` 20, `BLOCKED` 21 or `ESCALATE` 22. |
-| `needs-input` | 23 | `needsInput` lists each missing `field` with its `detail`: semantics, `reviewer`, `base`, `scope`, or `acceptScope`. Not a review. |
+| `needs-input` | 23 | `needsInput` lists each missing `field` with its `detail`: semantics, `reviewer`, `base`, `scope`, `acceptScope`, or `inspectPacket`. Not a review. |
 | `operational-failure` | 24 | `problem`, `detail` and `failedStage` name what could not complete: readiness, preparation, a stop before the critic (for example `evidence-time-source-mutation`: a declared check wrote into the review repository), storage, verification, cleanup, or an interruption (`aborted`). Not a review unless `route` is set. |
 | `internal-error` | 1 | An unexpected failure. Do not claim successful command completion; report any verified top-level route separately. |
 | `usage-error` | 64 | The command was invoked wrongly; fix the arguments. |
