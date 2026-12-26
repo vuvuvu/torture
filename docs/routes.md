@@ -20,7 +20,10 @@ Routes are review outcomes only. An operational failure (an unreadable or invali
 
 See [calling-torture.md](calling-torture.md#operational-failures-and-invocation-state).
 
-Receipt persistence is a separate operational fact. If a completed receipt cannot be persisted, the receipt's review route is preserved, but the command exits `21` until the same receipt is durably persisted and verifies against its packet.
+Receipt persistence is a separate operational fact. If a completed receipt cannot be persisted, the two commands report it differently:
+
+- `torture run` keeps the receipt's route in its result and exits `21`. The route is not actionable until that receipt is durably persisted and verifies against its packet.
+- `torture review` is an `operational-failure` and exits `24`. Its top-level `route` is `null`. The receipt and its route appear only in `stages.run`, unverified, and are not the review outcome.
 
 ## Route derivation
 

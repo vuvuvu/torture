@@ -176,7 +176,7 @@ const cases: Record<string, () => void> = {
     assert.equal(result.failedStage, "run");
     assert.equal(result.route, null);
     assert.equal(result.stages.run.receiptPersistence.state, "unpersisted");
-    assert.match(next, /^The critic was invoked, but no verified review resulted\. Do not call a critic again without new authority/);
+    assert.match(next, /^The reviewer adapter returned a result, but no verified review resulted\. .* Do not call a critic again without new authority/);
     assert.match(next, /stages\.run\.receipt holds its value, unverified/);
     assert.doesNotMatch(next, /invoke review again|scope token/);
   },

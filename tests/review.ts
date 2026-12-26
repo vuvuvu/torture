@@ -580,8 +580,23 @@ try {
       writeFileSync(actual.receiptPath!, JSON.stringify(value)); return actual;
     } });
     assert.equal(unverified.result.problem, "review-unverified"); assert.equal(unverified.result.failedStage, "handoff");
-    assert.match(String(unverified.result.nextAction), /^The critic was invoked, but no verified review resulted\./);
+    assert.match(String(unverified.result.nextAction), /^The reviewer adapter returned a result, but no verified review resulted\./);
     assert.doesNotMatch(String(unverified.result.nextAction), /invoke review again/); removed(unverified);
+
+    // Invoked is an adapter fact, not a process fact: a launch that failed is
+    // `invoked` too. The next step must not claim that a critic ran, and must
+    // not offer a retry either. Reference: src/run.ts ReviewerInvocationState.
+    const unstarted = await accepted({}, { cycle: (options) => {
+      cycles += 1;
+      const stub: ReviewerRuntimePort = { ...runtime("APPROVED", "failed"), invoke: () => ({ status: "failed", failureReason: "spawn-failed", exitStatus: null, signal: null, errorCode: "ENOENT", stdout: "", stderr: "" }) };
+      return runCycle({ ...options, artifactStore: { ...createFsArtifactStore(), writeReceipt: () => ({ ok: false, problem: "fixture-storage-refusal" }) }, resolveRuntime: () => ({ ok: true, runtime: stub, probes: [stub.probe()] }) });
+    } });
+    assert.equal(unstarted.exitCode, 24); assert.equal(unstarted.result.route, null); assert.equal(unstarted.result.failedStage, "run");
+    assert.equal((unstarted.result.invocation as any).state, "invoked");
+    assert.equal(stages(unstarted).run.receipt.reviewerBoundary.runtime.execution.failureReason, "spawn-failed", "stages.run holds the status the next step points to");
+    assert.doesNotMatch(String(unstarted.result.nextAction), /critic (was invoked|ran|was called)/i);
+    assert.match(String(unstarted.result.nextAction), /does not show that a critic process started; check any reviewer execution status recorded in stages\.run\. Do not call a critic again without new authority/);
+    assert.doesNotMatch(String(unstarted.result.nextAction), /invoke review again/); removed(unstarted);
 
     // A kept packet is named only when it still validates and is this attempt's.
     const mutate = (damage: (packetPath: string) => void): NonNullable<ReviewDependencies["cycle"]> => (options) => {

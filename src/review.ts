@@ -121,7 +121,7 @@ function unverifiedRunNextAction(run: CycleOutcome, verification: Record<string,
     return `No critic was invoked.${packet} Resolve the reported problem, then invoke review again: the scope token still holds if everything it covers is unchanged (source, selection, input, critic model and effort, packet inspection), otherwise inspect and accept the new scope. A new attempt captures its evidence and runs its checks again.`;
   }
   const critic = run.reviewerInvocation === "invoked"
-    ? "The critic was invoked, but no verified review resulted."
+    ? "The reviewer adapter returned a result, but no verified review resulted. That does not show that a critic process started; check any reviewer execution status recorded in stages.run."
     : "It is not known whether the critic ran, and no verified review resulted.";
   const receipt = run.receiptPersistence?.state === "unpersisted" ? " The receipt was not stored; stages.run.receipt holds its value, unverified." : "";
   return `${critic} Do not call a critic again without new authority from the surrounding task, and do not report a route or finding from stages as the review outcome.${receipt}${packet} Inspect stages.run and stages.handoff.`;

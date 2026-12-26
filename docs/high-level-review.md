@@ -414,9 +414,11 @@ Key fields:
 - `checks`: each declared check's outcome, read from the verified packet.
 - `lifecycle.state` and `verification.state`: `verified` only when both
   were established. `verification.receiptPath` is the durable receipt.
-- `invocation.state`: whether the critic was called (`not-invoked`,
-  `invoked` or `indeterminate`). Never treat `invoked` or `indeterminate`
-  as permission to call a critic again.
+- `invocation.state`: whether TORTURE entered the reviewer adapter
+  (`not-invoked`, `invoked` or `indeterminate`). `invoked` means the adapter
+  returned a result, not that a critic process started: a launch that failed
+  (`spawn-failed`) is `invoked` too. Never treat `invoked` or
+  `indeterminate` as permission to call a critic again.
 - `scope`: the prepared scope and its token.
 - `cleanup`: the cleanup result. A cleanup that did not complete makes the
   command an `operational-failure` (exit 24) even when the review itself
@@ -442,7 +444,8 @@ review. `problem` and `detail` say why, `failedStage` is `run`, and
 | `invocation.state` | What `nextAction` says |
 | --- | --- |
 | `not-invoked` | No critic was called. Resolve the problem and invoke the review again. The scope token still holds if nothing it covers changed; otherwise accept the new scope. |
-| `invoked`, `indeterminate` | A critic ran, or may have. Do not call another without new authority. |
+| `invoked` | The reviewer adapter returned a result, but no verified review resulted. A critic process may not have started: check any reviewer execution status in `stages.run`. Do not call a critic again without new authority. |
+| `indeterminate` | It is not known whether the critic ran. Do not call a critic again without new authority. |
 
 `failedStage` is `handoff` instead when the cycle finished but its packet and
 receipt did not verify (`review-unverified`).
