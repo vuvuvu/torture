@@ -2,7 +2,7 @@ import { observedSetting, unknownSetting } from "../../core/critic-configuration
 import { isPlainObject } from "../../core/helpers.ts";
 import type { CriticConfiguration, CriticJudgment, CriticSetting, IsolationEvidence, ReportedConfiguration, RuntimeProbe, RuntimeUsageSummary } from "../../core/types.ts";
 import type { ConfigurationSupport, CriticRequest, ExtractedJudgment, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "../../ports/reviewer-runtime.ts";
-import { boundedOutput, findBinary, firstLine, isJudgmentShaped, runProbeCommand, spawnDetached, tryParseJson, optionValues, unsupportedEffort } from "./shared.ts";
+import { type ExecutablePin, boundedOutput, CHANGED_DURING_PROBE, findBinary, firstLine, invokePinned, isJudgmentShaped, pinExecutable, pinHolds, runProbeCommand, tryParseJson, optionValues, unsupportedEffort } from "./shared.ts";
 
 export interface ClaudeRuntimeOptions {
   pathEnv?: string;
@@ -127,10 +127,12 @@ function optionalTokenCount(value: unknown): number | null {
 export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): ReviewerRuntimePort {
   const pathEnv = options.pathEnv ?? process.env.PATH ?? "";
   const effortOverride = options.effortOverride ?? process.env.CLAUDE_CODE_EFFORT_LEVEL ?? "";
+  let admitted: ExecutablePin | null = null;
   return {
     name: "claude",
 
     probe(): RuntimeProbe {
+      admitted = null;
       const binaryPath = findBinary(pathEnv, "claude");
       if (binaryPath === null) {
         return {
@@ -143,6 +145,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
           errors: ["claude binary not found on PATH"]
         };
       }
+      const pin = pinExecutable(binaryPath);
       const version = runProbeCommand(binaryPath, ["--version"]);
       const versionString = version.status === 0 ? firstLine(version.stdout) : null;
       const auth = runProbeCommand(binaryPath, ["auth", "status"]);
@@ -166,13 +169,16 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
       } else if (authenticated === "unknown") {
         warnings.push("claude authentication state is unknown; invocation may fail");
       }
+      const unchanged = pinHolds(pin);
+      if (!unchanged) errors.push(CHANGED_DURING_PROBE);
+      if (unchanged && versionString !== null && authenticated !== false) admitted = pin;
       warnings.push("admission is based on binary presence and probe commands, not an OS-level isolation probe");
       return {
         runtime: "claude",
         binaryPath,
         version: versionString,
         authenticated,
-        admitted: versionString !== null && authenticated !== false,
+        admitted: admitted !== null,
         warnings,
         errors
       };
@@ -243,8 +249,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
     },
 
     invoke(request: CriticRequest, invocation: RuntimeInvocation): RuntimeInvocationResult {
-      const binaryPath = findBinary(pathEnv, "claude") ?? invocation.command;
-      return spawnDetached({ command: binaryPath, args: invocation.args, cwd: invocation.cwd, timeoutMs: request.timeoutMs });
+      return invokePinned(admitted, invocation, request.timeoutMs);
     },
 
     extractJudgment(result: RuntimeInvocationResult, _request: CriticRequest): ExtractedJudgment {

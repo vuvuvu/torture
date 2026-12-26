@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync, accessSync, constants } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync, accessSync, constants } from "node:fs";
 import path from "node:path";
 import { boundText } from "../check-runner.ts";
 import { isPlainObject } from "../../core/helpers.ts";
 import { JUDGMENT_PACKAGE_TYPE, type CriticJudgment } from "../../core/types.ts";
-import type { RuntimeInvocationResult } from "../../ports/reviewer-runtime.ts";
+import type { RuntimeInvocation, RuntimeInvocationResult } from "../../ports/reviewer-runtime.ts";
 
 export const PROBE_TIMEOUT_MS = 15000;
 export const OUTPUT_LIMIT_BYTES = 4000;
@@ -24,6 +24,49 @@ export function findBinary(pathEnv: string, name: string): string | null {
     }
   }
   return null;
+}
+
+// The executable an adapter's probe admitted: the path that was probed and the
+// identity of the file it led to. Declared checks run between admission and
+// launch, so without this the critic could be a file no probe ever saw.
+export interface ExecutablePin {
+  path: string;
+  identity: string;
+}
+
+// Follows symlinks, so re-pointing one changes the identity. File metadata
+// only; the content is not hashed. Null when there is no such file.
+// Reference: docs/trust-model.md "Reviewer boundary".
+export function pinExecutable(binaryPath: string): ExecutablePin | null {
+  try {
+    const absolute = path.resolve(binaryPath);
+    const target = realpathSync(absolute);
+    const { dev, ino, size, mode, uid, mtimeNs, ctimeNs } = statSync(target, { bigint: true });
+    return { path: absolute, identity: [target, dev, ino, size, mode, uid, mtimeNs, ctimeNs].join(":") };
+  } catch {
+    return null;
+  }
+}
+
+export function pinHolds(pin: ExecutablePin | null): boolean {
+  return pin !== null && pinExecutable(pin.path)?.identity === pin.identity;
+}
+
+export const CHANGED_DURING_PROBE = "the executable changed while it was being probed";
+
+// The only way a bundled adapter launches its critic: the admitted file or
+// nothing. The name is never looked up on PATH again.
+export function invokePinned(pin: ExecutablePin | null, invocation: RuntimeInvocation, timeoutMs: number): RuntimeInvocationResult {
+  if (pin === null || !pinHolds(pin)) {
+    return {
+      status: "failed", failureReason: "spawn-failed", exitStatus: null, signal: null,
+      errorCode: "ERR_TORTURE_REVIEWER_NOT_ADMITTED_FILE", stdout: "",
+      stderr: pin === null
+        ? `no probe admitted a ${invocation.command} executable; nothing was launched`
+        : `${pin.path} is no longer the file the probe admitted; nothing was launched`
+    };
+  }
+  return spawnDetached({ command: pin.path, args: invocation.args, cwd: invocation.cwd, timeoutMs });
 }
 
 export function runProbeCommand(binaryPath: string, args: string[]): { status: number | null; stdout: string; stderr: string } {

@@ -138,6 +138,9 @@ installed, for example with the read-only `torture doctor`, which reports
 every bundled runtime and selects none, and then passes its choice
 explicitly.
 
+A bundled adapter launches only the executable its probe admitted, and
+launches nothing if that file has changed since.
+
 Enforced by:
 
 - `src/ports/reviewer-runtime.ts` defines the runtime port;
@@ -150,13 +153,18 @@ Enforced by:
   record each runtime's boundary and invocation flags;
 - `check.ts` forbids a model name anywhere in `src`, keeps the runtimes' model
   and effort flags inside the two adapters, and requires non-editing,
-  hash-bound, schema-enforced invocation; and
+  hash-bound, schema-enforced invocation;
 - `tests/critic-configuration.ts` pins the invocations with and without a
-  selection, the refusals, and the separation of requested and reported values.
+  selection, the refusals, and the separation of requested and reported values; and
+- `tests/reviewer-executable-pin.ts` swaps the executable after admission for
+  both adapters and requires that the swapped file never runs.
 
-Boundary: ambient credential access and network policy are not controlled by
-the direct adapters. Fresh and non-editing do not imply stronger process,
-filesystem, or network isolation.
+Boundary: the executable check compares file metadata, does not follow a
+wrapper script to the program it starts, and does not stop a same-user process
+from swapping the file at the last moment (see the
+[trust model](trust-model.md#reviewer-boundary)). Ambient credential access and
+network policy are not controlled by the direct adapters. Fresh and
+non-editing do not imply stronger process, filesystem, or network isolation.
 
 ### GOV-05: fail closed on missing or contradictory review facts
 

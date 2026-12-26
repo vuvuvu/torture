@@ -18,6 +18,9 @@ environment. Ask the agent to run the probe commands below through its own
 shell tool; a check from another terminal can find a different binary or
 login. If `type -a codex` or `type -a claude` lists several copies, the
 first one on the agent's `PATH` is the one TORTURE probes and invokes.
+If that file changes between the probe and the launch, TORTURE refuses to
+launch it. If the file is a wrapper script, only the script is compared, not
+the program it starts. See the [trust model](trust-model.md#reviewer-boundary).
 
 ## What TORTURE checks
 

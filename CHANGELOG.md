@@ -80,6 +80,12 @@ together: the skill stops when the two versions differ.
   line, and Claude Code returned only the start of a large one unless the
   critic asked again. The packet, its hash and its budget are unchanged. New
   receipts record a different `effectiveCriticPromptSha256`.
+- The critic TORTURE launches is the file its probe admitted. Before, the name
+  was looked up on `PATH` again at launch, so a declared check could put another
+  file in its place. A changed or missing file is now refused and nothing is
+  launched. This covers the named file, not a program a wrapper script starts,
+  and is not protection against a hostile process of the same user; see the
+  [trust model](docs/trust-model.md#reviewer-boundary).
 - The intent schema and skill describe `startLine` and `endLine` for
   `supportingFiles` in a change review. They already worked. A malformed range
   is now refused as an invalid intent.

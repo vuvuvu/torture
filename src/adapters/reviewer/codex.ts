@@ -4,7 +4,7 @@ import { unknownSetting } from "../../core/critic-configuration.ts";
 import { isPlainObject } from "../../core/helpers.ts";
 import type { CriticConfiguration, CriticSetting, IsolationEvidence, ReportedConfiguration, RuntimeProbe, RuntimeUsageSummary } from "../../core/types.ts";
 import type { ConfigurationSupport, CriticRequest, ExtractedJudgment, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "../../ports/reviewer-runtime.ts";
-import { boundedOutput, findBinary, firstLine, readOutputFile, runProbeCommand, spawnDetached, optionValues, unsupportedEffort } from "./shared.ts";
+import { type ExecutablePin, boundedOutput, CHANGED_DURING_PROBE, findBinary, firstLine, invokePinned, readOutputFile, pinExecutable, pinHolds, runProbeCommand, optionValues, unsupportedEffort } from "./shared.ts";
 
 export interface CodexRuntimeOptions {
   pathEnv?: string;
@@ -134,10 +134,12 @@ function catalogEfforts(catalog: unknown, model: string): string[] | null {
 
 export function createCodexRuntime(options: CodexRuntimeOptions = {}): ReviewerRuntimePort {
   const pathEnv = options.pathEnv ?? process.env.PATH ?? "";
+  let admitted: ExecutablePin | null = null;
   return {
     name: "codex",
 
     probe(): RuntimeProbe {
+      admitted = null;
       const binaryPath = findBinary(pathEnv, "codex");
       if (binaryPath === null) {
         return {
@@ -150,6 +152,7 @@ export function createCodexRuntime(options: CodexRuntimeOptions = {}): ReviewerR
           errors: ["codex binary not found on PATH"]
         };
       }
+      const pin = pinExecutable(binaryPath);
       const version = runProbeCommand(binaryPath, ["--version"]);
       const versionString = version.status === 0 ? firstLine(version.stdout) : null;
       const auth = runProbeCommand(binaryPath, ["login", "status"]);
@@ -165,13 +168,16 @@ export function createCodexRuntime(options: CodexRuntimeOptions = {}): ReviewerR
       } else if (authenticated === "unknown") {
         warnings.push("codex authentication state is unknown; invocation may fail");
       }
+      const unchanged = pinHolds(pin);
+      if (!unchanged) errors.push(CHANGED_DURING_PROBE);
+      if (unchanged && versionString !== null && authenticated !== false) admitted = pin;
       warnings.push("admission is based on binary presence and probe commands, not an OS-level isolation probe");
       return {
         runtime: "codex",
         binaryPath,
         version: versionString,
         authenticated,
-        admitted: versionString !== null && authenticated !== false,
+        admitted: admitted !== null,
         warnings,
         errors
       };
@@ -224,8 +230,7 @@ export function createCodexRuntime(options: CodexRuntimeOptions = {}): ReviewerR
     },
 
     invoke(request: CriticRequest, invocation: RuntimeInvocation): RuntimeInvocationResult {
-      const binaryPath = findBinary(pathEnv, "codex") ?? invocation.command;
-      return spawnDetached({ command: binaryPath, args: invocation.args, cwd: invocation.cwd, timeoutMs: request.timeoutMs });
+      return invokePinned(admitted, invocation, request.timeoutMs);
     },
 
     extractJudgment(result: RuntimeInvocationResult, request: CriticRequest): ExtractedJudgment {

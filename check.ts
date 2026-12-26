@@ -1420,15 +1420,17 @@ function runReviewCycleScenario(): void {
       assert.equal(once.receipt?.policyIdentity?.effectiveJudgmentSchemaSha256, sha256Hex((executed as RuntimeInvocation).effectiveSchema));
     }
 
-    // The real adapters execute the invocation they are handed and never
-    // rebuild one: buildInvocation is replaced by a thrower before invoke.
+    // The real adapters never rebuild the invocation they are handed:
+    // buildInvocation is replaced by a thrower before invoke. Without an
+    // admitting probe they launch nothing (tests/reviewer-executable-pin.ts
+    // covers the launch itself).
     for (const [name, runtime] of [["claude", createClaudeRuntime({ pathEnv: "" })], ["codex", createCodexRuntime({ pathEnv: "" })]] as const) {
       const request = { scratchDir: tmpdir(), packetPath: "", schemaPath: "", schemaContent: "{}", outputPath: path.join(tmpdir(), "torture-no-output.json"), promptText: "p", timeoutMs: 5000 };
       const invocation = { ...runtime.buildInvocation(request), command: "/nonexistent/torture-executed-invocation" };
       runtime.buildInvocation = () => { throw new Error(`${name} rebuilt its invocation inside invoke`); };
       const result = runtime.invoke(request, invocation);
       assert.equal(result.status, "failed", name);
-      assert.equal(result.failureReason, "spawn-failed", `${name} must spawn the handed invocation's command`);
+      assert.equal(result.failureReason, "spawn-failed", `${name} must launch nothing without an admitted executable`);
     }
 
     // The real adapters: Claude's identity covers its appended instructions
