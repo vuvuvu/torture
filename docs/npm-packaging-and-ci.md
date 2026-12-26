@@ -43,7 +43,8 @@ without a demonstrated requirement.
 ### Package contents are explicit
 
 `package.json#files` is the package allow-list. It contains emitted
-JavaScript, runtime schemas and prompts, and the consumer-facing TORTURE skill.
+JavaScript, runtime schemas and prompts, the consumer-facing TORTURE skill, and
+the cloud setup script.
 Repository presence alone is not a reason to ship a file.
 
 Development tests, fixtures, source, local artifacts, receipts, maintainer

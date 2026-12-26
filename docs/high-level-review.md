@@ -502,7 +502,8 @@ packet and receipt there too. These records hold your semantic input,
 source, diffs and check output. TORTURE never prunes them; remove them
 yourself when you no longer need them. A call refused before artifact-directory
 creation writes no records: missing or invalid semantics, a missing reviewer or
-base, conflicting modes, an unavailable source, or failed readiness. Once input
+base, conflicting modes, an unavailable source, failed readiness, or an
+unsupported critic model or effort. Once input
 validation and readiness pass and the directory is created, records are kept
 even if base/candidate resolution, no-change selection or preparation then
 fails. Those stops retain input, readiness, preparation and final results; they

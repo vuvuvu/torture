@@ -18,7 +18,8 @@ Install it from its local package tarball
 ([section 3a](#3a-before-publication-install-the-candidate-tarball)).
 The registry instructions in section 3b apply only after publication.
 Version **0.1.3** has only `run` and `verify` and cannot run the 0.3.0-rc.6
-skill. If you have it installed, see [upgrading from 0.1.3](#upgrading-from-013).
+skill. If you have it installed, see [upgrading from 0.1.3](#upgrading-from-013);
+for 0.2.0, see [upgrading from 0.2.0](#upgrading-from-020).
 
 ## 1. Prerequisites
 
@@ -443,6 +444,20 @@ Use the same `TOOLING_DIR` and `AGENT_SKILLS_DIR`:
 The 0.3.0-rc.6 skill stops with `version-mismatch` when its copy and the
 installed CLI differ. A 0.1.3 copy runs no readiness check and does not catch a mismatch, so
 re-copying is required, not optional.
+
+### Upgrading from 0.2.0
+
+0.2.0 is the published npm release; 0.3.0 is planned and unpublished. Follow the
+steps above for both the CLI and the skill. With a 0.2.0 CLI, the 0.3.0-rc.6
+skill stops with `version-mismatch`.
+
+- **Critic tools:** 0.2.0 starts the Claude critic without a tool allowlist. In
+  a Claude Code cloud session that left the critic able to message, notify and
+  schedule; see [the critic](claude-cloud.md#the-critic).
+- **Receipts:** 0.2.0 cannot verify the receipts this version writes. This
+  version still verifies receipts from 0.2.0. Upgrade every place that verifies.
+- **Missing in 0.2.0:** packet inspection, snapshot reviews and
+  `--reviewer-model` or `--reviewer-effort`.
 
 ### Upgrading from 0.1.3
 

@@ -77,7 +77,7 @@ Report each `problems` entry with its `detail` and the remedy below. A remedy is
 | `artifact-root-invalid` | Check for a [caller sandbox restriction](#native-approval-for-a-review) first. Otherwise use an absolute, writable `TORTURE_HOME` or restore access to `~/.torture/runs`. |
 | `temp-parent-invalid` | Check for a [caller sandbox restriction](#native-approval-for-a-review) first. Otherwise point `TMPDIR` at a writable directory. |
 | `version-mismatch` | The skill copy and the `torture` on the agent's `PATH` come from different releases. Compare `type -a torture` and `torture --version` with `skillVersion`. Then re-copy the skill from the installed package, or put the matching CLI first on `PATH`, and start a new agent session. |
-| `reviewer-configuration-unsupported` | The reviewer would not honour the requested model or effort; `detail` says why. Report it. Do not pick another value for the human. |
+| `reviewer-configuration-unsupported` | Reported by `torture review` and `torture run`, not by doctor. The reviewer would not honour the requested model or effort; `detail` says why. Report it. Do not pick another value for the human. |
 | `no-admitted-reviewer` | Install or log in to the Codex or Claude CLI where the agent runs. A runtime's probe `errors` say why it was not admitted. |
 | `selected-reviewer-not-admitted` | Read that runtime's probe `errors`. Doctor never substitutes another reviewer, and choosing one is the human's decision. |
 

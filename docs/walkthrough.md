@@ -97,12 +97,12 @@ When storage succeeds, the refusal itself is recorded evidence.
 
 **In:** `process.argv` — a `run` command, a path to an intent file,
 either `--reviewer <name>` or `--prepare-only` (exactly one), and optional
-flags (`--out`, byte budget, critic timeout).
+flags (`--out`, byte budget, critic timeout, critic model and effort).
 
 **Computed:** unknown flags, missing required flag values, a live run
 without a reviewer selection, `--reviewer` combined with `--prepare-only`,
 a missing, empty or option-like `--reviewer` value, and invalid
-reviewer-timeout values cause
+byte-budget or reviewer-timeout values cause
 usage to be printed and exit 64; a missing reviewer selection is named
 on its own line before the usage, as are the other `--reviewer` errors. Numeric options
 should be supplied as plain positive decimal integers; callers should not rely
@@ -469,8 +469,8 @@ different, not invalid.
 machine-checkable. If the schema were missing and the kernel proceeded
 anyway, output-shape enforcement would be silently absent — the kernel
 would be accepting free-form prose and guessing at its meaning. So the
-kernel fails closed before the critic call, with the reason on the
-receipt.
+kernel fails closed before the critic call, with the reason in
+`problem`.
 
 ## Stage 8 — One fresh critic from a scratch directory
 

@@ -70,7 +70,8 @@ Or install the version the skill expects. `detail` names both versions.
 
 ### `reviewer-configuration-unsupported`
 
-The selected reviewer is known not to honour `--reviewer-model` or
+`torture review` and `torture run` report this; doctor does not. The selected
+reviewer is known not to honour `--reviewer-model` or
 `--reviewer-effort` as given. `detail` says why. No check ran and no critic was
 called. Correct the option, or drop it to use the reviewer's defaults;
 TORTURE never substitutes a value. See
