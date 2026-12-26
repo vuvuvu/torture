@@ -92,6 +92,8 @@ Declared checks are run by TORTURE and recorded as evidence; a worker statement 
 
 Supporting file content included in the packet is content-bound as part of the packet evidence.
 
+The diff, its stat and file list, supporting files and recorded check output are the exact bytes Git or the check produced, decoded as UTF-8. If those bytes are not valid UTF-8, TORTURE does not replace them: the run stops before a packet, a critic call or a receipt exists. That stop says nothing about the candidate. The exceptions are visible in the packet: long check output is cut with a marker, and Git reports a binary file only as differing. The rule covers bytes, not meaning, and does not extend to other encodings. It also does not cover text that is not this evidence, such as error details or the critic's own output, where undecodable bytes can still become U+FFFD.
+
 Evidence not present in the packet is not silently treated as if the critic saw it.
 
 ## Prepared workspace

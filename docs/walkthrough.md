@@ -188,6 +188,18 @@ working tree:
    happens before Stage 3 runs any declared check, so a missing file or an
    unusable range (`supporting-content`) costs no check.
 
+The packet is JSON text, so each of these is decoded from Git's output as
+strict UTF-8, keeping a leading BOM, line breaks and any U+FFFD the file
+really contains. Output that is not valid UTF-8 is refused, never replaced:
+a diff, stat or changed-file list stops the cycle as `evidence-not-utf8`,
+and a supporting file as `supporting-content` with `content-not-utf8` in its
+detail (`unsafe-or-non-utf8-blob` for a snapshot file), all before any check
+runs and with no packet or receipt. Git writes `Binary files ... differ` for
+content it classifies as binary, normally because it contains a NUL byte,
+and that line is kept as evidence. A diff that adds, removes or shows as
+context any other bytes that are not UTF-8 cannot be reviewed through the
+packet.
+
 **Out:** an evidence set (diff, diffStat, changedFiles, check evidence,
 supporting contents with content hashes) — or a problem label that ends
 the cycle as an operational failure (`route: null`).
@@ -253,6 +265,13 @@ by earlier kernels, whose packets kept only the first 8000 bytes, still
 verify. The approval gate uses each check's exit status and timeout, not its
 output, but the critic reads the output, so what is kept can influence its
 judgment.
+
+The recorded bytes must be valid UTF-8, under the same rule as Stage 2. If
+those of either stream are not, the run stops with `evidence-not-utf8`, whose
+detail names the stream, the command and how the check ended. No later check
+runs, and no packet or receipt is written. A check stopped in the middle of
+writing a character can cause this too. Bytes in the omitted middle are not
+recorded, so they are not examined.
 
 Writing output to files has two consequences. Output is not capped while
 the check runs, so a runaway check can fill the disk until its timeout

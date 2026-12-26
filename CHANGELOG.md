@@ -93,6 +93,14 @@ together: the skill stops when the two versions differ.
   the critic. Each launch takes about 0.2 seconds longer. This is cleanup, not a
   sandbox; see the
   [trust model](docs/trust-model.md#what-torture-stops-when-a-command-ends).
+- Evidence that is not valid UTF-8 is refused instead of recorded with
+  replacement characters. Before, a text file or check output with other bytes
+  reached the critic and the packet hash as altered text. A diff or recorded
+  check output now stops the run as `evidence-not-utf8` and a supporting file as
+  `supporting-content`, with no packet, critic call or receipt. A change or
+  check that ran before can therefore stop now; have the check print UTF-8. Valid
+  text is recorded as before, and a snapshot file that really contains U+FFFD is no
+  longer refused. See the [trust model](docs/trust-model.md#evidence-identity).
 - The intent schema and skill describe `startLine` and `endLine` for
   `supportingFiles` in a change review. They already worked. A malformed range
   is now refused as an invalid intent.

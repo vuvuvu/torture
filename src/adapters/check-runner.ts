@@ -3,6 +3,7 @@ import { constants as osConstants, tmpdir } from "node:os";
 import path from "node:path";
 import { NOT_CONTAINED, runContained } from "./contained-process.ts";
 import { runGit } from "./git-command.ts";
+import { decodeStrictUtf8 } from "./strict-utf8.ts";
 
 export const DEFAULT_CHECK_TIMEOUT_MS = 600000;
 // Each stream keeps at most DEFAULT_OUTPUT_LIMIT_BYTES of the check's own
@@ -125,11 +126,13 @@ function buildScrubbedEnv(): NodeJS.ProcessEnv {
 // UTF-8 characters, so up to six bytes under the limit may be kept. The
 // approval gate reads exitStatus and timedOut, never this text, but the
 // critic reads it.
+// Null means the bytes that would be recorded are not valid UTF-8. The
+// omitted middle is not recorded, so it is not examined.
 // Reference: docs/walkthrough.md "Stage 3"; pinned by tests/check-evidence.ts.
-function readBoundedOutput(fd: number, limitBytes: number): string {
+function readBoundedOutput(fd: number, limitBytes: number): string | null {
   const totalBytes = fstatSync(fd).size;
   if (totalBytes <= limitBytes) {
-    return readBytes(fd, totalBytes, 0).toString("utf8");
+    return decodeStrictUtf8(readBytes(fd, totalBytes, 0));
   }
   const headBudget = Math.floor(limitBytes / 4);
   const tailBudget = limitBytes - headBudget;
@@ -147,7 +150,9 @@ function readBoundedOutput(fd: number, limitBytes: number): string {
   const head = headRead.subarray(0, headEnd);
   const tail = tailRead.subarray(tailStart);
   const marker = `\n...[omitted ${totalBytes - head.length - tail.length} of ${totalBytes} bytes: kept the first ${head.length} and the last ${tail.length}]...\n`;
-  return `${head.toString("utf8")}${marker}${tail.toString("utf8")}`;
+  const headText = decodeStrictUtf8(head);
+  const tailText = decodeStrictUtf8(tail);
+  return headText === null || tailText === null ? null : `${headText}${marker}${tailText}`;
 }
 
 function readBytes(fd: number, length: number, position: number): Buffer {
@@ -208,6 +213,15 @@ function runOneCheck({ checkRoot, treeDir, check, candidate, outputLimitBytes }:
         : result.signal
           ? signalExitStatus(result.signal)
           : SPAWN_FAILURE_EXIT_STATUS);
+      // Output the packet cannot carry exactly is refused, not recorded with
+      // U+FFFD in place of what the check printed. The check has run, so the
+      // detail keeps how it ended.
+      const stdout = readBoundedOutput(stdoutFd, outputLimitBytes);
+      const stderr = readBoundedOutput(stderrFd, outputLimitBytes);
+      if (stdout === null || stderr === null) {
+        const streams = [stdout === null ? "stdout" : "", stderr === null ? "stderr" : ""].filter(Boolean).join(" and ");
+        return { problem: "evidence-not-utf8", detail: `check ${streams}: not valid UTF-8, so the packet cannot record it exactly; the check ${timedOut ? "timed out" : `ended with status ${exitStatus}`}: ${check.command}` };
+      }
       return {
         command: check.command,
         commit: candidate,
@@ -215,8 +229,8 @@ function runOneCheck({ checkRoot, treeDir, check, candidate, outputLimitBytes }:
         exitStatus,
         timedOut,
         durationMs,
-        stdout: readBoundedOutput(stdoutFd, outputLimitBytes),
-        stderr: readBoundedOutput(stderrFd, outputLimitBytes)
+        stdout,
+        stderr
       };
     } finally {
       closeSync(stderrFd);

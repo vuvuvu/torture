@@ -4,9 +4,10 @@ import type { SnapshotSubject } from "../core/types.ts";
 import type { DeclaredCheck, EvidenceResult, EvidenceSet, SupportingContent, SupportingFileSelector } from "../core/types.ts";
 import type { EvidenceOutcome, SnapshotReaderPort, SubjectRef, WorkspaceObservation } from "../ports/snapshot-reader.ts";
 import { runDeclaredChecks } from "./check-runner.ts";
-import { EVIDENCE_DIFF_OPTIONS, runGit } from "./git-command.ts";
+import { EVIDENCE_DIFF_OPTIONS, runGit, runGitEvidence } from "./git-command.ts";
 
 const OBSERVATION_BOUND = 480;
+const NOT_UTF8_DETAIL = "Git output is not valid UTF-8; the packet carries text only and does not substitute replacement characters for the subject's bytes";
 
 function boundObservationText(text: string): string {
   return text.trim().slice(0, OBSERVATION_BOUND);
@@ -57,11 +58,19 @@ export function createGitSnapshotReader(): SnapshotReaderPort {
       // Read the superproject gitlink transition regardless of ambient
       // diff.ignoreSubmodules or diff.submodule configuration.
       const submoduleDiff = [...EVIDENCE_DIFF_OPTIONS, "--ignore-submodules=none", "--submodule=short"];
-      const changed = runGit(["diff", ...submoduleDiff, "--name-only", request.base, request.candidate], repoPath);
-      const diff = runGit(["diff", ...submoduleDiff, "--unified=3", request.base, request.candidate], repoPath);
-      const diffStat = runGit(["diff", ...submoduleDiff, "--stat", request.base, request.candidate], repoPath);
+      const changed = runGitEvidence(["diff", ...submoduleDiff, "--name-only", request.base, request.candidate], repoPath);
+      const diff = runGitEvidence(["diff", ...submoduleDiff, "--unified=3", request.base, request.candidate], repoPath);
+      const diffStat = runGitEvidence(["diff", ...submoduleDiff, "--stat", request.base, request.candidate], repoPath);
       if (changed.exitStatus !== 0 || diff.exitStatus !== 0 || diffStat.exitStatus !== 0) {
         return { ok: false, problem: "diff-capture-failed" };
+      }
+      // Packet text must be the bytes Git wrote. A text file with bytes that
+      // are not UTF-8 stops the cycle here, before any check runs, rather
+      // than reaching the critic and the packet hash as U+FFFD.
+      for (const [field, captured] of [["changedFiles", changed], ["diff", diff], ["diffStat", diffStat]] as const) {
+        if (!captured.stdoutIsUtf8) {
+          return { ok: false, problem: "evidence-not-utf8", detail: `${field}: ${NOT_UTF8_DETAIL}` };
+        }
       }
       const tree = runGit(["rev-parse", `${request.candidate}^{tree}`], repoPath);
       if (tree.exitStatus !== 0) {
@@ -134,13 +143,16 @@ type ReadContentOutcome =
   | { ok: false; problem: string; detail?: string };
 
 function readSupportingContent({ repo, candidate, selection, blob }: { repo: string; candidate: string; selection: SupportingFileSelector; blob?: string }): ReadContentOutcome {
-  const shown = blob === undefined ? runGit(["show", `${candidate}:${selection.path}`], repo)
-    : runGit(["--no-replace-objects", "cat-file", "blob", blob], repo, { GIT_NO_LAZY_FETCH: "1" });
+  const shown = blob === undefined ? runGitEvidence(["show", `${candidate}:${selection.path}`], repo)
+    : runGitEvidence(["--no-replace-objects", "cat-file", "blob", blob], repo, { GIT_NO_LAZY_FETCH: "1" });
   if (shown.exitStatus !== 0) {
     return { ok: false, problem: "path-not-in-candidate", detail: `${selection.path} does not exist in commit ${candidate}` };
   }
+  // The whole file is decoded before a line range is cut from it, so a range
+  // never hides that the selected file is not text the packet can hold.
   const content = shown.stdout;
-  if (blob && (content.includes("\0") || content.includes("\uFFFD"))) return { ok: false, problem: "unsafe-or-non-utf8-blob" };
+  if (blob && (!shown.stdoutIsUtf8 || content.includes("\0"))) return { ok: false, problem: "unsafe-or-non-utf8-blob" };
+  if (!shown.stdoutIsUtf8) return { ok: false, problem: "content-not-utf8", detail: NOT_UTF8_DETAIL };
   const startLine = selection.startLine;
   const endLine = selection.endLine;
   if (startLine === undefined && endLine === undefined) {
