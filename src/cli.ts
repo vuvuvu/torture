@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import path from "node:path";
-import { readJsonFile } from "./adapters/fs-artifact-store.ts";
+import { locationViolations, readJsonFile } from "./adapters/fs-artifact-store.ts";
 import { configurationViolations } from "./core/critic-configuration.ts";
 import { buildRunCommandOutput } from "./cli-output.ts";
 import { CLEANUP_SUBJECT_USAGE, cleanupSubject, parseCleanupSubjectArgs } from "./cleanup-subject.ts";
@@ -47,8 +47,9 @@ const VERIFY_NOTES = `verify re-derives a receipt from its artifacts - packet se
 binding and the route, plus, for a receipt that records a critic judgment,
 its validity flag and ordered rule ids under current rules (for one without
 a judgment, only that it records valid: false) - with zero model calls and
-no access to the reviewed repository. The packet defaults to packet.json
-beside the receipt.
+no access to the reviewed repository. It checks that the artifacts agree with
+each other, not who wrote them. The packet defaults to packet.json beside the
+receipt.
 `;
 
 const RUN_EXIT = `The run exit code is normally the route: APPROVED=0 LOOP=20 BLOCKED=21
@@ -320,15 +321,13 @@ if (command === "review") {
       printJson({ command: "verify", verified: false, receiptPath: flags.receipt, packetPath, violations });
       process.exitCode = 21;
     } else {
-      const outcome = verifyReceipt({ receipt: loadedReceipt.value, packet: loadedPacket.value });
-      printJson({
-        command: "verify",
-        verified: outcome.verified,
-        receiptPath: flags.receipt,
-        packetPath,
-        violations: outcome.violations
-      });
-      process.exitCode = outcome.verified ? 0 : 21;
+      const violations = [
+        ...verifyReceipt({ receipt: loadedReceipt.value, packet: loadedPacket.value }).violations,
+        ...locationViolations({ receiptPath: flags.receipt as string, packetPath }, loadedReceipt.value, loadedPacket.value)
+      ];
+      const verified = violations.length === 0;
+      printJson({ command: "verify", verified, receiptPath: flags.receipt, packetPath, violations });
+      process.exitCode = verified ? 0 : 21;
     }
   }
 } else if (command === "handoff") {

@@ -276,7 +276,13 @@ that sample covers and is not proven for every earlier receipt.
 Enforced by:
 
 - `src/verify.ts` re-derives packet, subject, evidence, judgment, and route
-  consistency;
+  consistency, and refuses a receipt and packet version no kernel paired;
+- `src/core/recorded-output.ts` compares the judgment with the reviewer output
+  the receipt records, as far as that output was kept;
+- `src/adapters/fs-artifact-store.ts` compares a receipt and packet with the
+  names the store gave their files;
+- `tests/forged-approval.ts` alters receipts and packets and pins which
+  forgeries are refused and which still verify;
 - `src/core/receipt-schema.ts` admits supported receipt versions and rejects
   unknown versions; and
 - `src/cli.ts` exposes zero-model verification and its exit code; and
@@ -288,7 +294,13 @@ Boundary: no separate validation-policy version exists. Verification checks
 consistency under current rules, and version gating keeps those rules from
 changing the outcome for existing receipts; the frozen receipts detect a
 breach only for the judgments they contain. Verification is not an
-authenticity proof.
+authenticity proof: someone who can write to a run directory can rebuild
+artifacts that agree with each other.
+
+The comparisons above are not judgment rules and are not gated to a new
+version. Each states something every kernel in this repository's history that
+wrote such a receipt already did, so a receipt that breaks one was changed
+after it was written.
 
 ### GOV-09: deterministic core behind ports
 
@@ -389,6 +401,12 @@ work. Crossing one requires a new decision.
    so the installed kernel's current rules re-derive older receipts. There
    is no separate policy version. Applying a new rule to an existing artifact
    version would require a separate compatibility decision.
+
+5. **A trust anchor for receipts.** Verification compares artifacts only with
+   each other. Showing who wrote a receipt needs something the writer of the
+   run directory does not control, such as a signature with a key held
+   elsewhere, or a receipt digest recorded in another system. Key handling,
+   who may sign and what an unsigned receipt then means are not decided.
 
 The integration protocol records further open owner decisions: intent
 provenance, reviewer and policy identity, and TORTURE reviewing TORTURE

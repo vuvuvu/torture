@@ -205,7 +205,21 @@ If receipt persistence fails after a completed review, the completed receipt val
 
 It can re-check supported structural and binding invariants, including packet identity, judgment validity under the supported receipt rules, and route derivation. For a receipt that records a critic judgment, judgment validity means the validity flag and the ordered rule ids of recorded violations, re-derived from that judgment and the packet, not their wording. For a receipt that records no judgment (a skipped review, or critic output that could not be read as a judgment), verify checks only that the receipt records `valid: false`; the recorded rule ids are not re-derived.
 
+It also compares what a review records twice. The judgment must match the reviewer output kept beside it (for the bundled runtimes, from receipt 1.3), the receipt and packet versions must be a pair some kernel wrote, and a file or run directory that still has the name TORTURE gave it must hold the receipt and packet it was named for.
+
 It does not rerun the original critic or authenticate the artifacts, reviewer, or model. Check provenance separately if you need to establish who produced an artifact.
+
+### What an edited artifact can still pass
+
+Hashes and repeated records show that the artifacts agree with each other. Anyone who can write to a run directory can also recompute every hash and rewrite every copy, so `verified` never says who wrote a receipt or that the review took place. `tests/forged-approval.ts` keeps each of these as an expected failure:
+
+- a judgment rewritten together with the recorded reviewer output, or under a reviewer name TORTURE does not bundle, or a whole packet and receipt rebuilt;
+- a fact the receipt records once, edited: the workspace observation, the reviewer's exit status, the reported model or effort;
+- judgment text beyond the first 4000 bytes of recorded output;
+- a receipt relabelled as an older version, with the newer fields removed. The receipt version is not part of any hash. The packet version is, so a rule gated on the packet version is harder to dodge than one gated on the receipt version;
+- a genuine run presented for another commit. `torture verify` is not told which commit you expect. Compare the packet's `candidate` or `candidateTree` with your own, or pass the preparation result to `torture handoff`, which compares them.
+
+If you need more than consistency, rely on a copy the author of the change cannot write: the result `torture review` returned directly to you, or a digest of the receipt stored somewhere else. Whether TORTURE should provide such an anchor is an [open question](governance.md#open-questions).
 
 ## Scope of one review
 

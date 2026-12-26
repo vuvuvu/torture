@@ -57,6 +57,13 @@ together: the skill stops when the two versions differ.
 - Criteria and claims are named one way: `criterion:0` is the first criterion
   and `claim:0` the first claim, in the critic's text, the human output, error
   details and the docs. Recorded indices are unchanged.
+- `torture verify` and `torture handoff` refuse more altered receipts: a
+  judgment that differs from the reviewer output recorded beside it, a receipt
+  and packet version no kernel paired, a configuration record on a receipt
+  older than 1.6, and a packet or receipt whose run directory or file was named
+  for another. Receipts from earlier kernels still verify. Verification still
+  does not show who wrote a receipt; see
+  [what an edited artifact can still pass](docs/trust-model.md#what-an-edited-artifact-can-still-pass).
 - Known limit: a runtime's report is not proof of the model that answered, and
   neither runtime reports effort. Reviews of the same evidence can end on
   different routes; see the

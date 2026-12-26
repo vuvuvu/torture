@@ -7,7 +7,7 @@
 // artifact.
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { readJsonFile } from "./adapters/fs-artifact-store.ts";
+import { locationViolations, readJsonFile } from "./adapters/fs-artifact-store.ts";
 import { canonicalize } from "./core/canonical.ts";
 import { claimView } from "./core/claim-view.ts";
 import { viewConfiguration } from "./core/critic-configuration.ts";
@@ -314,9 +314,11 @@ function assemble(input: HandoffInput, dependencies: HandoffDependencies): Hando
     if (verificationViolations.length > 0) {
       verificationState = "receipt-unverified";
     } else {
-      const outcome = verifyReceipt({ receipt, packet: (packetRead as { value: unknown }).value });
-      verificationState = outcome.verified ? "verified" : "verification-failed";
-      verificationViolations.push(...outcome.violations);
+      verificationViolations.push(
+        ...verifyReceipt({ receipt, packet: (packetRead as { value: unknown }).value }).violations,
+        ...locationViolations({ receiptPath: receiptPath as string, packetPath: packetPath as string }, receipt, packet)
+      );
+      verificationState = verificationViolations.length === 0 ? "verified" : "verification-failed";
     }
   } else {
     // packet-only needs a packet that was read and validates on its own; a

@@ -1,7 +1,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import type { ReviewPacket, ReviewReceipt } from "../core/types.ts";
+import { isPlainObject, violation } from "../core/helpers.ts";
+import type { ReviewPacket, ReviewReceipt, Violation } from "../core/types.ts";
 import type { ArtifactStorePort, ReadOutcome, WriteOutcome } from "../ports/artifact-store.ts";
 
 // Packets carry source, diffs, check output and project information, so the
@@ -54,6 +55,26 @@ function writeArtifactExclusively(filePath: string, contents: string, problem: s
     throw error;
   }
   return { ok: true, path: filePath };
+}
+
+// The names this store gives artifacts repeat facts the artifacts hold, so a
+// packet or receipt copied over another run's files shows. Only names of the
+// store's own form are compared; a renamed or exported copy has none.
+export function locationViolations(paths: { receiptPath: string; packetPath: string }, receipt: unknown, packet: unknown): Violation[] {
+  const violations: Violation[] = [];
+  const file = /^receipt-([0-9a-f]{16})\.json$/.exec(path.basename(paths.receiptPath))?.[1];
+  if (file !== undefined && isPlainObject(receipt) && typeof receipt.receiptId === "string" && receipt.receiptId.slice(0, 16) !== file) {
+    violations.push(violation("verify.location.receipt", `the file is named for receipt ${file}, it holds ${receipt.receiptId}`));
+  }
+  if (!isPlainObject(packet) || typeof packet.packetSha256 !== "string") return violations;
+  const packetSha256 = packet.packetSha256;
+  for (const directory of new Set([paths.receiptPath, paths.packetPath].map((entry) => path.basename(path.dirname(path.resolve(entry)))))) {
+    const run = /^[0-9]{14}-([0-9a-f]{8})$/.exec(directory)?.[1];
+    if (run !== undefined && packetSha256.slice(0, 8) !== run) {
+      violations.push(violation("verify.location.run", `run directory ${directory} was created for packet ${run}, not ${packetSha256}`));
+    }
+  }
+  return violations;
 }
 
 // baseDir is where run directories are created when resolveRunDir gets no
