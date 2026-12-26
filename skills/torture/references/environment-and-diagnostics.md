@@ -71,7 +71,7 @@ Report each `problems` entry with its `detail` and the remedy below. A remedy is
 
 | `problem` | Remedy |
 | --- | --- |
-| `node-unsupported` | Put Node 24 or 26 first on the agent's `PATH`. `torture` runs on the first `node` it finds. |
+| `node-unsupported` | Put Node 22 (22.19 or newer), 24 or 26 first on the agent's `PATH`. `torture` runs on the first `node` it finds. |
 | `git-unavailable` | Install Git, or add it to the agent's `PATH`. |
 | `git-unsupported` | Use Git 2.42 or newer. TORTURE needs `git --attr-source`. |
 | `artifact-root-invalid` | Check for a [caller sandbox restriction](#native-approval-for-a-review) first. Otherwise use an absolute, writable `TORTURE_HOME` or restore access to `~/.torture/runs`. |

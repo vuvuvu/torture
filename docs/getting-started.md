@@ -21,8 +21,8 @@ for 0.2.0, see [upgrading from 0.2.0](#upgrading-from-020).
 
 ## 1. Prerequisites
 
-- Node.js 24 or 26, for example from <https://nodejs.org> or a version
-  manager (`nvm install 24`). Check with `node --version`.
+- Node.js 22 (22.19 or newer), 24 or 26, for example from
+  <https://nodejs.org> or a version manager (`nvm install 24`). Check with `node --version`.
 - Git 2.42 or newer (TORTURE needs `git --attr-source`).
 - For a live review, a reviewer CLI: Codex or Claude, installed and logged
   in. See [reviewer setup](reviewer-setup.md).
@@ -192,12 +192,12 @@ type -a torture       # every torture on PATH, in lookup order
 torture --version     # expect 0.3.0, the same as skillVersion
 torture review --help # expect --input, --interactive, --json and --accept-scope
 command -v node       # the node that will run torture
-node --version        # expect v24 or v26
+node --version        # expect v22.19 or newer in 22, v24 or v26
 ```
 
 `torture` starts with `#!/usr/bin/env node`, so it runs on the first `node`
 on the agent's `PATH`, not necessarily the one you built or installed with.
-That `node` must be version 24 or 26.
+That `node` must be version 22 (22.19 or newer), 24 or 26.
 
 If `type -a` lists more than one `torture`, the first one wins. An older
 copy earlier on the `PATH`, such as one installed globally or by the 0.1.3

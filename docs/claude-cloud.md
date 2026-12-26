@@ -10,9 +10,10 @@ cloud container.
 `cloud/setup.sh` writes a `torture` launcher and copies the skill to
 `~/.claude/skills/torture`.
 
-- **It needs Node 24 or 26 already installed,** and looks on `PATH`, in
-  `/opt/node24` and `/opt/node26`, and in `~/.nvm`. It installs no Node and
-  stops if it finds none. The launcher uses the one it found; the container's
+- **It needs Node 22 (22.19 or newer), 24 or 26 already installed.** It takes
+  the first `node` on `PATH` if that is supported. Otherwise it looks in
+  `/opt/node24`, `/opt/node26` and `/opt/node22`, then in `~/.nvm`. It installs
+  no Node and stops if it finds none. The launcher uses the one it found; the container's
   default stays as it is, so your project's checks keep their Node version.
 - **It does not check Git.** Reviews need Git 2.42 or newer, which
   `torture doctor` checks.
@@ -20,7 +21,7 @@ cloud container.
   `~/.local/bin` when that is not writable.
 
 Setup has been tested in a fresh cloud session, up to a ready `torture doctor`,
-with a package built from source. That session ran no review. The
+with a package built from source and Node 24. That session ran no review. The
 [release checklist](maintainer/0.3.0-release-checklist.md#cloud-setup-check) has
 the details. First-use setup in a desktop app has not been validated.
 

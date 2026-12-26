@@ -353,7 +353,8 @@ explicit: new fields whose meaning cannot be derived from older versions
 require a schema bump and coordinated producer, verifier, fixture, and
 documentation changes. Compatibility with external or older tooling is not
 inherited and not promised beyond the receipt versions the current verifier
-explicitly accepts. The current package publicly supports Node 24 and 26.
+explicitly accepts. The current package publicly supports Node 22
+(22.19 or newer), 24 and 26.
 
 This prevents schema meaning from changing silently and keeps compatibility
 claims testable.

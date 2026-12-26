@@ -15,6 +15,9 @@ together: the skill stops when the two versions differ.
   [review guide](docs/high-level-review.md#pinned-snapshot-explicit-alternative-to-a-change).
   These reviews write intent 3 and packet 1.2, which 0.2.0 and 0.2.1 cannot
   verify. Change reviews keep intent 2 and packet 1.1.
+- Node 22 is supported from 22.19, beside 24 and 26, by the package, `torture
+  doctor` and `cloud/setup.sh`. Node 22 reaches end of life in April 2027. The
+  check workflow runs Node 24 only.
 - `torture review --inspect-packet` (opt-in, needs `--input <file>`) pauses
   after the checks and before the critic. The review prints a
   `torture.packet-inspection` event with the packet path, its SHA-256 and a

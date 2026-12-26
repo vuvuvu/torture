@@ -42,7 +42,7 @@ This is a useful security habit whenever an agent installs unfamiliar software.
 
 ### Claude Code on the web (recommended)
 
-The cloud setup script writes a `torture` launcher that uses an installed Node.js 24 or 26, and copies the Claude skill. It does not install Node.js or change your PATH. Reviews also need Git 2.42 or newer.
+The cloud setup script writes a `torture` launcher that uses an installed Node.js 22 (22.19 or newer), 24 or 26, and copies the Claude skill. It does not install Node.js or change your PATH. Reviews also need Git 2.42 or newer.
 
 In your Claude Cloud session, install the package without running its lifecycle scripts:
 
@@ -72,7 +72,7 @@ See the Claude Cloud guide in [Further reading](#further-reading) for environmen
 
 ### Local development
 
-Use the Claude Code or Codex CLI with Node.js 24 or 26 and Git 2.42 or newer. Sign in to the reviewer you intend to use.
+Use the Claude Code or Codex CLI with Node.js 22 (22.19 or newer), 24 or 26, and Git 2.42 or newer. Sign in to the reviewer you intend to use.
 
 Install outside the project you are reviewing:
 
