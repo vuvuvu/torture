@@ -61,7 +61,7 @@ An operational stop can have no route. Read `status`, `route`, check outcomes, a
 
 - Authorize the selection and the check commands. Checks run in separate candidate extractions with your normal machine access and can modify accessible files, including the source. Preparation itself does not write to the source.
 - A live review gives the selected reviewer CLI the packet, which normally goes to its vendor's hosted model. It can include source, diffs, and check output. Inspect scope and avoid sending sensitive evidence you have not authorized.
-- Reviewer read restrictions depend on the CLI. Codex's read-only sandbox does not confine reads to the packet; Claude adapter flags are not an OS sandbox.
+- Reviewer read restrictions depend on the CLI. Codex's read-only sandbox does not confine reads to the packet, and Codex may load your personal skills; Claude adapter flags are not an OS sandbox.
 
 ## Further reading
 

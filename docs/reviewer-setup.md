@@ -69,6 +69,9 @@ files and check commands before authorizing that transfer. See the
   These flags are not an OS sandbox or a general network restriction.
 - **Codex:** requests a read-only sandbox. It restricts writes and does not
   confine reads to the packet; the reviewer can access other readable paths.
+  Codex may also load your personal skills: `--ignore-user-config` did not stop
+  codex-cli 0.180.0 from trying. Whether their text reaches the critic is not
+  known.
 
 The receipt records the boundary each adapter used. The
 [trust model](trust-model.md#reviewer-boundary) has the measurements.
@@ -113,6 +116,10 @@ and 0.180.0):
 - **Codex with an effort its bundled catalog does not list for that model.** A
   model the catalog does not know is forwarded as given.
 
+Codex 0.180.0 warns that this form of the effort option is deprecated and still
+accepts it. TORTURE keeps it because 0.179.0 does not have the replacement. The
+warning is kept in the receipt and does not affect the review.
+
 Some cases cannot be settled beforehand. An unknown model name fails at the
 provider, as a `BLOCKED` receipt. Claude Code leaves effort out, without a
 message, for a model that does not take one, and TORTURE cannot detect that:
@@ -138,7 +145,8 @@ Receipt 1.6 holds `reviewerBoundary.configuration`:
 the model and effort in its recorded invocation flags. That shows the receipt
 agrees with itself. It is not attestation of the model a provider served.
 
-`modelUsage` is Claude Code's own record of the models it used. It is not the
+`modelUsage` is Claude Code's own record of the models it used. It can list a
+model you did not select, and does not say what that model did. It is not the
 model name in the provider's response, so `observed` is not proof of which
 model answered.
 

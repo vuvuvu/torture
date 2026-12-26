@@ -85,6 +85,11 @@ together: the skill stops when the two versions differ.
   neither runtime reports effort. Reviews of the same evidence can end on
   different routes; see the
   [validation record](docs/maintainer/0.3.0-rc.1-validation.md).
+- Known limit: a Codex critic is not confined to the packet and may load your
+  personal skills. See the [trust model](docs/trust-model.md#reviewer-boundary).
+- Live acceptance: 0.3.0-rc.6 reviewed one small change correctly with each
+  reviewer. See the [record](docs/maintainer/0.3.0-rc.6-live-acceptance.md) for
+  what one case does and does not show.
 - The skill's evidence guide adds a packet inspection checklist.
 - The critic also gets the packet as files it can read by line:
   `packet/index.json` and one file for each long text. `packet.json` is one

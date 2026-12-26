@@ -157,6 +157,8 @@ The original measurements used Claude Code 2.1.284. The [RC13 acceptance record]
 
 `--restricted` removes WebFetch but not WebSearch. A canary under `--permission-mode plan --restricted --strict-mcp-config` with Claude Code 2.1.291 recorded two web searches, so earlier live reviews could search the web. The adapter also passes `--disallowedTools WebSearch`. The saved 2.1.326 adapter/control streams show WebSearch absent with that flag and offered and called without it. This historical measurement is not incorporated into the adapter's conservative receipt gap text and does not establish the behavior of other CLI versions. `--restricted` is not a tool allowlist either: in a Claude cloud session with Claude Code 2.1.355 it still offered the critic messaging, notification, scheduling, agent, edit and skill tools. The adapter therefore also passes `--tools Read,Glob,Grep` and `--disable-slash-commands`; with them that version offered only those three tools and the CLI's structured-output tool. The probe now observes tool events and requires successful completion; running it spends a live critic call. Other network access is not constrained. Context that the Claude CLI injects from its own environment, such as the signed-in user's identity and harness reminders, still reached the critic in both modes. The Codex adapter's read-only sandbox limits writes, not reads, and has not been measured; its receipt says so.
 
+A Codex critic is therefore not limited to the packet. `--ignore-user-config` skips Codex's `config.toml`, not everything in the user's setup: in a live review with codex-cli 0.180.0, Codex tried to load a skill from the user's personal skills directory. Whether text from any skill reached the critic is not known, and the receipt's `gaps` do not mention it. If the critic must not see your personal skills or other local files, use the Claude reviewer, or run Codex as a user or in a container that does not have them.
+
 ## Approval rules
 
 An `APPROVED` judgment is admissible only when the maintained validation rules hold.
@@ -178,7 +180,7 @@ These rules act on what the critic recorded, plus one fact the kernel reads from
 
 Treat findings, example values and suggested tests as the critic's claims.
 Compare them with the packet before acting. Report contradictions separately
-from the recorded route; a valid receipt can carry a false example. Before
+from the recorded route; a valid receipt can carry a false example or a wrong line number. Before
 relying on a proposed regression, check that it fails when the defect is
 present. If that check is declared in a later review and fails, the kernel
 cannot admit approval. The [evidence-integrity changelog](../CHANGELOG.md#evidence-integrity)
