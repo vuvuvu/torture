@@ -40,7 +40,7 @@ This README describes TORTURE **0.3.0**.
 
 ### Requirements
 
-- Node.js 22 (22.19 or newer), 24 or 26, with npm and access to the npm registry
+- Node.js 22.19+ ([supported versions](package.json)) and npm, with access to the npm registry
 - Git 2.42 or newer, and a Git repository containing the change to review
 - [Claude Code](https://code.claude.com/docs/en/setup) or the [Codex CLI](https://developers.openai.com/codex/cli), signed in and allowed to run shell commands
 
