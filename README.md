@@ -32,17 +32,31 @@ Your agent prepares the review and presents the scope before running checks or c
 
 This README describes TORTURE **0.3.0**.
 
+**Have Claude Code? The easiest start is to [open Claude Code on the web](https://claude.ai/code):**
+
+1. Start a session on your own repository and branch. If this is your first one, [Anthropic's guide](https://code.claude.com/docs/en/web-quickstart) covers eligible plans and GitHub access.
+2. Paste the [install prompt](#install-with-an-agent).
+3. When setup is ready, ask for a review: "Use TORTURE to review my changes against the requirements we agreed on."
+
+### Requirements
+
+- Node.js 22.19+ ([supported versions](package.json)) and npm, with access to the npm registry
+- Git 2.42 or newer, and a Git repository containing the change to review
+- [Claude Code](https://code.claude.com/docs/en/setup) or the [Codex CLI](https://developers.openai.com/codex/cli), signed in and allowed to run shell commands
+
+Your existing sign-in is enough; TORTURE needs no API key of its own. Each review counts toward your usage or costs with that provider. Cloud sessions usually include Node.js and Git, and `torture doctor` checks the versions and your sign-in.
+
 ### Install with an agent
 
 You can give a coding agent the instructions below:
 
-> Install TORTURE 0.3.0 for my environment. Before executing any downloaded code, confirm the package name, version and source; inspect its manifest, installation scripts and the code they invoke. Look for unexpected network requests, credential access, destructive operations, privilege escalation or writes outside the intended installation paths. Use installation with lifecycle scripts disabled. Inspect the installed setup script and entry points before running them. If anything looks suspicious or cannot be assessed, stop and explain the concern. Otherwise, complete the appropriate setup below, verify the CLI and skill versions, and run the readiness check. Do not invoke a critic as part of setup.
+> Install TORTURE 0.3.0 (npm package `torture`) for my environment. Before executing any downloaded code, confirm the package name, version and source; inspect its manifest, installation scripts and the code they invoke. Look for unexpected network requests, credential access, destructive operations, privilege escalation or writes outside the intended installation paths. Use installation with lifecycle scripts disabled. Inspect the installed setup script and entry points before running them. If anything looks suspicious or cannot be assessed, stop and explain the concern. Otherwise, complete the appropriate setup in the package's README, verify the CLI and skill versions, and run the readiness check. Do not invoke a critic as part of setup.
 
 This is a useful security habit whenever an agent installs unfamiliar software.
 
 ### Claude Code on the web (recommended)
 
-The cloud setup script writes a `torture` launcher that uses an installed Node.js 22 (22.19 or newer), 24 or 26, and copies the Claude skill. It does not install Node.js or change your PATH. Reviews also need Git 2.42 or newer.
+The cloud setup script writes a `torture` launcher that uses the Node.js already installed, and copies the Claude skill. It does not install Node.js or change your PATH.
 
 In your Claude Cloud session, install the package without running its lifecycle scripts:
 
@@ -72,9 +86,7 @@ See the Claude Cloud guide in [Further reading](#further-reading) for environmen
 
 ### Local development
 
-Use the Claude Code or Codex CLI with Node.js 22 (22.19 or newer), 24 or 26, and Git 2.42 or newer. Sign in to the reviewer you intend to use.
-
-Install outside the project you are reviewing:
+Check the [requirements](#requirements), then install outside the project you are reviewing:
 
 ```sh
 TOOLING_DIR="$HOME/torture-tools"
