@@ -86,6 +86,8 @@ Enforced by:
 - `src/run.ts` invokes one critic from a scratch directory, then validates and
   derives the route;
 - `src/core/validate-judgment.ts` rejects contradictory route content;
+- `src/core/obligations.ts` lists the verdicts a packet needs, for both the
+  critic and the validator;
 - `schemas/judgment.schema.json` defines the critic output contract. The
   adapters ask the reviewer CLIs to enforce it. The kernel validator
   independently checks the fields its admission rules read. The schema

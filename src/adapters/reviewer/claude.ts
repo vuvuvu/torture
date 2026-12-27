@@ -224,7 +224,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
       // --json-schema is emitted unconditionally: an empty or invalid
       // schema makes the CLI reject the run, which surfaces as a BLOCKED
       // receipt - enforcement is never silently dropped.
-      const effectiveSchema = stripMetaSchema(request.schemaContent);
+      const effectiveSchema = claudeSchema(request.schemaContent, request.verdictCount);
       const args = [
         "--print",
         "--output-format",
@@ -275,7 +275,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
   };
 }
 
-function stripMetaSchema(schemaContent: string): string {
+function claudeSchema(schemaContent: string, verdictCount: number | undefined): string {
   // The CLI's bundled validator rejects draft-2020-12 $schema/$id keys; the
   // remaining schema keywords are validator-agnostic. Unparseable content is
   // passed through unchanged so the CLI rejects it and the run fails closed
@@ -284,6 +284,14 @@ function stripMetaSchema(schemaContent: string): string {
     const schema = JSON.parse(schemaContent) as Record<string, unknown>;
     delete schema.$schema;
     delete schema.$id;
+    // The CLI holds the critic to this schema before it ends, so a judgment
+    // that leaves out verdicts is corrected within the one call instead of
+    // being refused after it. The kernel still checks which verdicts they are.
+    const verdicts = isPlainObject(schema.properties) ? schema.properties.obligationVerdicts : undefined;
+    if (verdictCount !== undefined && isPlainObject(verdicts)) {
+      verdicts.minItems = verdictCount;
+      verdicts.maxItems = verdictCount;
+    }
     return JSON.stringify(schema);
   } catch {
     return schemaContent;

@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { createFsArtifactStore } from "../src/adapters/fs-artifact-store.ts";
 import { createGitSnapshotReader } from "../src/adapters/git-snapshot-reader.ts";
 import { canonicalize, computePacketSha256 } from "../src/core/canonical.ts";
+import { requiredVerdictsFile } from "../src/core/obligations.ts";
 import { validateIntent } from "../src/core/validate-intent.ts";
 import type { ReviewPacket } from "../src/core/types.ts";
 import type { CriticRequest, ReviewerRuntimePort } from "../src/ports/reviewer-runtime.ts";
@@ -124,7 +125,7 @@ function subject(name: string, edit: string): { repo: string; base: string; cand
   git(repo, "add", "-A"); git(repo, "commit", "-qm", "candidate");
   return { repo, base: from, candidate: git(repo, "rev-parse", "HEAD") };
 }
-interface Seen { files: string[]; packetBytes: string; view: ViewFile[]; prompt: string }
+interface Seen { files: string[]; checklist: string; verdictCount: number | undefined; packetBytes: string; view: ViewFile[]; prompt: string }
 let seen: Seen | null = null;
 const runtime: ReviewerRuntimePort = {
   name: "stub",
@@ -135,7 +136,7 @@ const runtime: ReviewerRuntimePort = {
     const files = readdirSync(request.scratchDir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
       .map((entry) => path.relative(request.scratchDir, path.join(entry.parentPath, entry.name)).split(path.sep).join("/")).sort();
     const load = (file: string): string => readFileSync(path.join(request.scratchDir, file), "utf8");
-    seen = { files, packetBytes: load("packet.json"), prompt: request.promptText, view: files.filter((file) => file.startsWith("packet/")).map((file) => ({ path: file, content: load(file) })) };
+    seen = { files, checklist: load("required-verdicts.json"), verdictCount: request.verdictCount, packetBytes: load("packet.json"), prompt: request.promptText, view: files.filter((file) => file.startsWith("packet/")).map((file) => ({ path: file, content: load(file) })) };
     return { status: "completed", failureReason: null, exitStatus: 0, signal: null, errorCode: null, stdout: "", stderr: "" };
   },
   extractJudgment: () => ({ judgment: null, outputBounded: "", usage: null })
@@ -165,7 +166,9 @@ test("the critic is handed the canonical packet unchanged, and files that hold t
   assert.equal(computePacketSha256(JSON.parse(seen.packetBytes)), packet.packetSha256);
   assert.ok(seen.view.length > 0, "the critic gets the packet as files");
   assert.equal(canonicalize(rebuild(seen.view)), canonicalize(packet), "the files hold exactly the hashed packet");
-  assert.deepEqual(seen.files.filter((file) => !file.startsWith("packet/")), ["judgment.schema.json", "packet.json"], "nothing else is added");
+  assert.deepEqual(seen.files.filter((file) => !file.startsWith("packet/")), ["judgment.schema.json", "packet.json", "required-verdicts.json"], "nothing else is added");
+  assert.equal(seen.checklist, requiredVerdictsFile(packet), "the checklist is this packet's");
+  assert.equal(seen.verdictCount, 2, "one criterion and one claim");
   assert.deepEqual(readdirSync(path.dirname(outcome.packetPath as string)).filter((name) => !name.startsWith("receipt-")), ["packet.json"], "the durable record gains no file");
 });
 

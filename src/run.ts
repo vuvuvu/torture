@@ -10,6 +10,7 @@ import { assemblePacket, refuseBeforeChecks, type CapturedEvidence, type PacketS
 import { resolveMaxPacketBytes } from "./core/budget.ts";
 import { buildReceipt } from "./core/receipt.ts";
 import { validatePacket } from "./core/packet-schema.ts";
+import { declaredObligations, requiredVerdictsFile } from "./core/obligations.ts";
 import { packetView } from "./core/packet-view.ts";
 import { validateIntent } from "./core/validate-intent.ts";
 import { validateJudgment } from "./core/validate-judgment.ts";
@@ -781,6 +782,7 @@ function criticCycleSteps(ready: ReadyCycle, progress: CycleProgress, afterInspe
     writeFileSync(packetCopyPath, canonicalize(packet));
     mkdirSync(path.join(scratchDir, "packet"));
     for (const file of packetView(packet)) writeFileSync(path.join(scratchDir, file.path), file.content);
+    writeFileSync(path.join(scratchDir, "required-verdicts.json"), requiredVerdictsFile(packet));
     writeFileSync(schemaPath, schemaContent);
     const promptText = `${criticPrompt.trim()}\n\nThe review packet is packet.json in your working directory. Its packetSha256 is ${packet.packetSha256}.\n\n${PACKET_VIEW_PROMPT}`;
     const request: CriticRequest = {
@@ -788,6 +790,7 @@ function criticCycleSteps(ready: ReadyCycle, progress: CycleProgress, afterInspe
       packetPath: packetCopyPath,
       schemaPath,
       schemaContent,
+      verdictCount: declaredObligations(packet).length,
       outputPath,
       promptText,
       timeoutMs: liveReview.reviewerTimeoutMs,

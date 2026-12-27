@@ -1,4 +1,5 @@
 import { violation } from "./helpers.ts";
+import { declaredObligations } from "./obligations.ts";
 import { isHex64, isPlainObject } from "./helpers.ts";
 import { JUDGMENT_STATUSES, validateJudgmentShape } from "./judgment-schema.ts";
 import { PACKET_VERSION, SNAPSHOT_PACKET_VERSION, type CriticJudgment, type ObligationKind, type ReviewPacket, type ValidationResult, type Violation } from "./types.ts";
@@ -149,10 +150,8 @@ function obligationCoverage(judgment: CriticJudgment, packet: ReviewPacket, viol
     violations.push({ rule: "judgment.coverage.missingVerdicts", detail: "the packet declares obligations but the judgment has no obligationVerdicts" });
     return { unmet: 0 };
   }
-  const declared: Record<ObligationKind, number> = {
-    criterion: Array.isArray(packet.acceptanceCriteria) ? packet.acceptanceCriteria.length : 0,
-    claim: packet.snapshot?.claims.length ?? (Array.isArray(packet.workerClaims) ? packet.workerClaims.length : 0)
-  };
+  const obligations = declaredObligations(packet);
+  const declared = new Set(obligations.map(({ obligation, index }) => `${obligation}:${index}`));
   const seen = new Set<string>();
   let unmet = 0;
   for (const entry of verdicts as unknown[]) {
@@ -162,7 +161,7 @@ function obligationCoverage(judgment: CriticJudgment, packet: ReviewPacket, viol
     const kind = entry.obligation as ObligationKind;
     const index = entry.index as number;
     const key = `${kind}:${index}`;
-    if (index < 0 || index >= declared[kind]) {
+    if (!declared.has(key)) {
       violations.push({ rule: "judgment.coverage.unknownObligation", detail: `${key} does not name a declared obligation` });
       continue;
     }
@@ -190,12 +189,7 @@ function obligationCoverage(judgment: CriticJudgment, packet: ReviewPacket, viol
       unmet += 1;
     }
   }
-  const missing: string[] = [];
-  for (const kind of ["criterion", "claim"] as const) {
-    for (let index = 0; index < declared[kind]; index += 1) {
-      if (!seen.has(`${kind}:${index}`)) missing.push(`${kind}:${index}`);
-    }
-  }
+  const missing = [...declared].filter((key) => !seen.has(key));
   if (missing.length > 0) {
     violations.push({ rule: "judgment.coverage.missingObligation", detail: `no verdict for ${missing.join(", ")}` });
   }

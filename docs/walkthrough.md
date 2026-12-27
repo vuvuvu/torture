@@ -459,8 +459,9 @@ selected runtime passes the reviewer, including adapter-added instructions,
 with the packet's own `packetSha256` replaced by the literal `<packetSha256>`
 so one policy hashes the same across packets. `effectiveJudgmentSchemaSha256`
 is the sha256 of the exact schema text the runtime hands the reviewer: for
-Claude the `$schema`/`$id`-stripped JSON passed to `--json-schema`, for Codex
-the schema file written verbatim. It is null when no reviewer invocation was
+Claude the `$schema`/`$id`-stripped JSON passed to `--json-schema`, with the
+number of verdicts the packet needs, so it differs between packets that need
+different numbers; for Codex the schema file written verbatim. It is null when no reviewer invocation was
 built. Runtime version and flags are recorded separately in reviewer
 provenance. `torture verify` checks its shape only; an older policy is
 different, not invalid.
@@ -490,12 +491,14 @@ flowchart TB
     subgraph scratch["Ephemeral scratch directory (critic's cwd)"]
         PK["packet.json — canonical copy of the packet"]
         PV["packet/ — the same packet as readable files"]
+        RV["required-verdicts.json — which verdicts the packet needs"]
         SJ["judgment.schema.json — the output contract"]
         OJ["judgment.json — where the answer must land"]
     end
     PROMPT["Critic prompt +<br/>'echo packetSha256 exactly'"] --> CLI["reviewer CLI with<br/>read-only + ephemeral +<br/>structured-output flags"]
     PK --> CLI
     PV --> CLI
+    RV --> CLI
     SJ --> CLI
     CLI --> OJ
     REPO["Target repository —<br/>not present in the scratch dir"] -.->|"already reduced to<br/>the packet's evidence"| PK
@@ -507,6 +510,14 @@ breaks, and each long text (the diff, check output, supporting content) is its
 own file that the index names. These files add and drop nothing, have names
 fixed by the kernel, are deleted with the scratch directory, and are not part
 of the receipt. The kernel cannot tell whether a critic read them all.
+
+`required-verdicts.json` lists the address of every criterion and claim the
+packet declares, from the same list the validator requires
+(`src/core/obligations.ts`). A judgment that leaves one out is refused as a
+whole, and the call is not repeated. For Claude the inline schema also asks for
+exactly that many verdicts, so the CLI can have the critic complete its answer
+within the call. Neither replaces the validator, which still decides whether
+each obligation has one verdict. Codex gets the list, not the count.
 
 The packet is copied in canonical JSON, including its hash and byte-count
 fields. The hash and byte count both exclude those two self-referential
@@ -551,7 +562,7 @@ spawn failure, and adapter-boundary error.
 means each review is a first impression, not a continuation of a
 conversation that could have been steered. The packet is the intended
 review context: the scratch directory deliberately contains only the
-packet in its two forms, the judgment schema, and the answer file — the reviewed
+packet in its two forms, the list of required verdicts, the judgment schema, and the answer file — the reviewed
 repository is not copied in — and the prompt instructs the critic to
 judge only the packet. That context boundary is a contract about what is
 supplied, not a strong operating-system or filesystem isolation
