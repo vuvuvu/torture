@@ -30,7 +30,7 @@ Your agent prepares the review and presents the scope before running checks or c
 
 ## Getting started
 
-This README describes TORTURE **0.3.0**.
+This README describes TORTURE **0.3.1**.
 
 **Have Claude Code? The easiest start is to [open Claude Code on the web](https://claude.ai/code):**
 
@@ -50,7 +50,7 @@ Your existing sign-in is enough; TORTURE needs no API key of its own. Each revie
 
 You can give a coding agent the instructions below:
 
-> Install TORTURE 0.3.0 (npm package `torture`) for my environment. Before executing any downloaded code, confirm the package name, version and source; inspect its manifest, installation scripts and the code they invoke. Look for unexpected network requests, credential access, destructive operations, privilege escalation or writes outside the intended installation paths. Use installation with lifecycle scripts disabled. Inspect the installed setup script and entry points before running them. If anything looks suspicious or cannot be assessed, stop and explain the concern. Otherwise, complete the appropriate setup in the package's README, verify the CLI and skill versions, and run the readiness check. Do not invoke a critic as part of setup.
+> Install TORTURE 0.3.1 (npm package `torture`) for my environment. Before executing any downloaded code, confirm the package name, version and source; inspect its manifest, installation scripts and the code they invoke. Look for unexpected network requests, credential access, destructive operations, privilege escalation or writes outside the intended installation paths. Use installation with lifecycle scripts disabled. Inspect the installed setup script and entry points before running them. If anything looks suspicious or cannot be assessed, stop and explain the concern. Otherwise, complete the appropriate setup in the package's README, verify the CLI and skill versions, and run the readiness check. Do not invoke a critic as part of setup.
 
 This is a useful security habit whenever an agent installs unfamiliar software.
 
@@ -61,7 +61,7 @@ The cloud setup script writes a `torture` launcher that uses the Node.js already
 In your Claude Cloud session, install the package without running its lifecycle scripts:
 
 ```sh
-npm install --prefix "$HOME/torture-tools" --no-save --ignore-scripts torture@0.3.0
+npm install --prefix "$HOME/torture-tools" --no-save --ignore-scripts torture@0.3.1
 ```
 
 Inspect the installed code and setup script before running:
@@ -70,11 +70,11 @@ Inspect the installed code and setup script before running:
 bash "$HOME/torture-tools/node_modules/torture/cloud/setup.sh"
 ```
 
-Setup prints the launcher's path. If that is in `~/.local/bin` and `torture` is not found, add the directory to PATH or use the printed path. Then confirm that the CLI and the copied skill are both 0.3.0:
+Setup prints the launcher's path. If that is in `~/.local/bin` and `torture` is not found, add the directory to PATH or use the printed path. Then confirm that the CLI and the copied skill are both 0.3.1:
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"  # only if the launcher is there
-torture doctor --reviewer claude --expect-version 0.3.0
+torture doctor --reviewer claude --expect-version 0.3.1
 grep '^skillVersion:' "$HOME/.claude/skills/torture/SKILL.md"
 ```
 
@@ -91,7 +91,7 @@ Check the [requirements](#requirements), then install outside the project you ar
 ```sh
 TOOLING_DIR="$HOME/torture-tools"
 AGENT_SKILLS_DIR="$HOME/.claude/skills"  # Codex: "$HOME/.agents/skills"
-npm install --prefix "$TOOLING_DIR" --no-save --ignore-scripts torture@0.3.0
+npm install --prefix "$TOOLING_DIR" --no-save --ignore-scripts torture@0.3.1
 ```
 
 After the same security preflight, copy the [bundled skill](skills/torture/SKILL.md) and expose the CLI on your agent's PATH:
@@ -100,7 +100,7 @@ After the same security preflight, copy the [bundled skill](skills/torture/SKILL
 mkdir -p "$AGENT_SKILLS_DIR/torture"
 cp -R "$TOOLING_DIR/node_modules/torture/skills/torture/." "$AGENT_SKILLS_DIR/torture/"
 export PATH="$TOOLING_DIR/node_modules/.bin:$PATH"
-torture doctor --expect-version 0.3.0
+torture doctor --expect-version 0.3.1
 ```
 
 Start a new agent session with that PATH. Repeat the skill copy after upgrades, keeping its version aligned with the CLI.

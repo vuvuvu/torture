@@ -1,6 +1,6 @@
 # npm packaging and CI protocol
 
-This page describes TORTURE 0.3.0.
+This page describes TORTURE 0.3.1.
 
 Status: active release-engineering protocol.
 
