@@ -20,9 +20,10 @@ are rejected as unnecessary for one bounded cycle.
 
 ## Review and reconciliation
 
-The [frozen PING](high-level-review-cli.ping.md), SHA-256
-`39e5d0ecab1690c06a934fb5f4e45421a3d884b6c96963fcf8affdf408a3254d`,
-and [unedited PONG](high-level-review-cli.pong-1.md) are retained.
+The proposal (PING, SHA-256
+`39e5d0ecab1690c06a934fb5f4e45421a3d884b6c96963fcf8affdf408a3254d`)
+and the independent challenge to it (PONG) are no longer kept beside this
+decision. They remain in Git history at `ccadf14`, in `docs/proposals/`.
 Requested/host-reported models were GPT-6.1-Sol High and Claude Opus 5.5 High.
 Provider-served identities are not independently attested; record this as
 `PONG_RETURNED_UNATTESTED_MODEL_IDENTITY`, not attested model independence.

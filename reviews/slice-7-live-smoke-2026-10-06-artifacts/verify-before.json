@@ -1,7 +1,0 @@
-{
-  "command": "verify",
-  "verified": true,
-  "receiptPath": "/tmp/claude-0/-home-claude-torture/31b0e5ff-b46f-54e6-aa55-404319cf00d8/scratchpad/smoke2/home/runs/20261005162644-f6ef3c1e/receipt-77d25717781d2859.json",
-  "packetPath": "/tmp/claude-0/-home-claude-torture/31b0e5ff-b46f-54e6-aa55-404319cf00d8/scratchpad/smoke2/home/runs/20261005162644-f6ef3c1e/packet.json",
-  "violations": []
-}

@@ -41,8 +41,11 @@ validation are recorded in [the final acceptance section](#final-pr-33-scope).
 In particular, the original two-reviewer observations are historical and
 do not establish a supported current workflow.
 
-The [controlled transcripts](skill-entry-transcripts.md) preserve the tested
-requests, agent responses, relevant instrumented calls and source fingerprints.
+The transcripts of these runs are not kept in the current tree. They remain in
+Git history at `ccadf14`, in `docs/maintainer/skill-entry-transcripts.md`. This
+page alone does not let a reader recheck every response. The transcripts record
+the tested requests, agent responses, relevant instrumented calls and source
+fingerprints.
 The diagnostic case also includes structured run, handoff and cleanup results,
 their command exit statuses, a packet/check excerpt and the recorded
 post-cleanup file-presence observation. The recovery case includes its full
@@ -103,7 +106,7 @@ The initial clear-prompt fixture incorrectly rejected all `git clone` calls,
 including local cloning. The skill reported the preparation failure and did
 not retry. The evaluator's tool wrapper was corrected to permit local clone;
 the subsequent run reached scope acceptance. The failed run's response is
-retained in the transcript record.
+retained in the transcripts.
 
 A copied fixture then exposed index-stat refresh during ordinary Git diff
 reads. Reproduction showed that even `GIT_OPTIONAL_LOCKS=0` did not prevent the
@@ -139,7 +142,7 @@ its alignment. This is a validator compatibility limit, not an exact-input
 validator pass.
 
 Raw local records live under `/private/tmp/torture-pr33-validation` and are
-transient. This committed report and the normalized transcripts preserve the
+transient. This report and the normalized transcripts in Git history preserve the
 reviewable observations; they are not a receipt archive. No live provider
 response, served-model identity, paid-call recovery or host archival guarantee
 was tested in those fixture runs. At the initial acceptance capture, no critic
@@ -154,8 +157,8 @@ summary lacked the underlying stage results, and that the recovery response
 lacked the failure input it interpreted. Both declared checks passed, but
 those checks did not supply the missing scenario records.
 
-This follow-up adds sanitized excerpts from the existing recorded commands
-and the complete recovery fixture input to the transcript document. It does
+This follow-up added sanitized excerpts from the existing recorded commands
+and the complete recovery fixture input to the transcripts. It does
 not replace the original observations, rerun the agents, create a receipt for
 the synthetic diagnostic, or change product instructions. Path aliases and
 omitted handoff boilerplate are identified beside the excerpts. Private raw
@@ -177,12 +180,15 @@ was `UNSUPPORTED` only for its assertion that the first blocked review had
 been preserved. The critic requested a recorded inspection or verification
 of that original receipt.
 
-The [original blocked-review verification](skill-entry-transcripts.md#original-blocked-review-verification)
-now records a successful zero-model verification, the actual receipt identity
-and `BLOCKED` route, and matching raw packet/receipt hashes from before this
-follow-up. This final evidence addition was checked locally after the second
-live review. It has not had another critic pass; the verified `LOOP` receipt
-continues to describe `4e06ec4`, not this subsequent document correction.
+The transcripts then gained a record of the original blocked review: a
+zero-model `torture verify` exited 0 with no violations for receipt
+`462304b368fdc27d3c469aa877dde9cc`, route `BLOCKED`, packet SHA-256
+`9e40bcaf6f1553b633ebe5dd3e8c74ff95c157a8971cba2bdacdeda58b877230`, and the raw
+packet and receipt hashes matched those taken before this follow-up. That shows
+the saved records are consistent, not that the review approved anything. This
+final evidence addition was checked locally after the second live review. It has
+not had another critic pass; the verified `LOOP` receipt continues to describe
+`4e06ec4`, not this subsequent document correction.
 
 ## Validation and reconciliation
 
@@ -271,7 +277,7 @@ critic invocation; an `invoked` or `indeterminate` one has, even if it never
 completed. After a bare invocation, choosing a review and answering its
 questions authorizes preparation and scope inspection; the critic call still
 needs the human to ask for that review to run. The original two-model and
-named-model transcripts above remain historical records.
+named-model runs above remain historical records.
 
 The results reference now distinguishes terminal command status from verified
 review evidence, including a route retained across later record-write or
@@ -339,8 +345,7 @@ the stub returned a synthetic, labelled approval.
 Not tested: the human's approval after fixture B's question, a
 clarification reply that itself asks for the run, the second cycle and any
 comparison in fixture C, repeated trials, and a live critic. `npm run check`
-passed again after these edits. Records are retained outside the repository
-in `torture-output/pr33-finish-20261116/`.
+passed again after these edits. Records are retained outside the repository.
 
 Model and effort selection for the Claude and Codex adapters remains a
 separate follow-up: the Claude adapter passes no model or effort flag, and
