@@ -17,6 +17,7 @@ export function buildRunCommandOutput(outcome: CycleOutcome): Record<string, unk
     packetPath: outcome.packetPath,
     receiptPath: outcome.receiptPath,
     receipt: outcome.receipt,
-    receiptPersistence: outcome.receiptPersistence
+    receiptPersistence: outcome.receiptPersistence,
+    evidenceCapture: outcome.evidenceCapture
   };
 }

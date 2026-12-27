@@ -112,19 +112,21 @@ const INSPECTION_NEXT_ACTION = "No critic was invoked. Read the retained packet 
 function unverifiedRunNextAction(run: CycleOutcome, verification: Record<string, unknown>): string {
   const packetConfirmed = verification.state === "packet-only" && typeof run.packetPath === "string" && verification.packetPath === run.packetPath &&
     run.packetSha256 !== undefined && verification.packetSha256 === run.packetSha256;
+  const kept = run.evidenceCapture;
+  const captured = kept === undefined ? "" : ` What the checks${run.reviewerInvocation === "not-invoked" ? "" : " and the reviewer"} returned is kept in ${kept.directory} (evidenceCapture)${kept.state === "persisted" ? "" : ", but not completely: read evidenceCapture.entries for what is cut, missing or only in temporary storage"}. Read it there rather than run anything again to see it; it is not a packet or a review.`;
   const packet = packetConfirmed
     ? ` The packet this attempt captured is kept at ${run.packetPath} (stages.run.packetPath), with its check results in checkEvidence. It is a record for diagnosis, not a review, and nothing resumes it.`
     : run.packetSha256 === undefined && run.packetPath === undefined
-      ? " No packet was kept, so no check result from this attempt is available."
+      ? kept === undefined ? " No packet was kept, so no check result from this attempt is available." : " No packet was kept."
       : " No kept packet could be confirmed; inspect stages.run and stages.handoff before relying on any file this attempt left.";
   if (run.reviewerInvocation === "not-invoked") {
-    return `No critic was invoked.${packet} Resolve the reported problem, then invoke review again: the scope token still holds if everything it covers is unchanged (source, selection, input, critic model and effort, packet inspection), otherwise inspect and accept the new scope. A new attempt captures its evidence and runs its checks again.`;
+    return `No critic was invoked.${packet}${captured} Resolve the reported problem, then invoke review again: the scope token still holds if everything it covers is unchanged (source, selection, input, critic model and effort, packet inspection), otherwise inspect and accept the new scope. A new attempt captures its evidence and runs its checks again.`;
   }
   const critic = run.reviewerInvocation === "invoked"
     ? "The reviewer adapter returned a result, but no verified review resulted. That does not show that a critic process started; check any reviewer execution status recorded in stages.run."
     : "It is not known whether the critic ran, and no verified review resulted.";
   const receipt = run.receiptPersistence?.state === "unpersisted" ? " The receipt was not stored; stages.run.receipt holds its value, unverified." : "";
-  return `${critic} Do not call a critic again without new authority from the surrounding task, and do not report a route or finding from stages as the review outcome.${receipt}${packet} Inspect stages.run and stages.handoff.`;
+  return `${critic} Do not call a critic again without new authority from the surrounding task, and do not report a route or finding from stages as the review outcome.${receipt}${packet}${captured} Inspect stages.run and stages.handoff.`;
 }
 
 function firstLine(error: unknown): string {
@@ -246,7 +248,7 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
     route: null, routeReason: null, findings: null, unsupportedClaims: null, unmetObligations: null, reviewerConfiguration: null,
     lifecycle: { state: "incomplete", reasons: ["not-started"] },
     verification: { state: "none" }, invocation: { state: "not-invoked" },
-    checks: [], scope: null, cleanup: { state: "not-prepared" }, needsInput: [], ignoredFiles: IGNORED_FILES,
+    checks: [], evidenceCapture: null, scope: null, cleanup: { state: "not-prepared" }, needsInput: [], ignoredFiles: IGNORED_FILES,
     artifacts, authority: authorityBoundary(), stages,
     nextAction: "Supply the caller-owned review semantics and select the review scope.",
     persistence: { terminal: "unpersisted", errors: persistenceErrors },
@@ -463,6 +465,11 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
     }
     stages.run = buildRunCommandOutput(run);
     result.invocation = { state: run.reviewerInvocation };
+    // Named whatever the outcome, before any later record write can fail.
+    if (run.evidenceCapture !== undefined) {
+      result.evidenceCapture = run.evidenceCapture;
+      artifacts.capture = run.evidenceCapture.directory;
+    }
     save("run", stages.run);
     await safePoint();
     if (run.exitCode === 1) throw new ReviewStop(1, run.problem ?? "kernel-internal-error", run.detail ?? "The existing kernel reported an unexpected internal failure.");

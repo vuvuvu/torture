@@ -65,12 +65,14 @@ A human who runs TORTURE at their own terminal uses `torture review ... --intera
 
 Corrections after a stop with `invocation.state` `not-invoked` (needs-input, readiness or preparation failures) stay within the same authorized review if the candidate, scope, claims, and reviewer authority remain the same. Once `invocation.state` is `invoked` or `indeterminate`, another call is another review and needs independent authority. Do not retry automatically, switch reviewers, or treat a `LOOP` route as a retry instruction.
 
+After any stop, read what already ran before you run anything again: `artifacts.capture` holds the raw output of the checks and the critic even when there is no packet or receipt ([captured evidence](references/results-and-follow-up.md#captured-evidence)). Never repeat a check or a critic call only to see output it holds. Never delete run records.
+
 ## Claude cloud sessions
 
 When `CLAUDE_CODE_REMOTE` is `true`, the session runs in a disposable container.
 
 - Run the `--accept-scope` call of step 5 as a background command: a critic can outlast the foreground command limit. Wait for it to finish; never start a second one because the first is slow. With packet inspection, make that call through the helper as in step 5 instead: `start` returns while the session runs, and `status` follows it.
-- Run records are lost when the container is reclaimed. When you report, say so and offer to attach the packet and receipt to the conversation. Never commit or push them unasked: the packet holds source, diffs and check output.
+- Run records are lost when the container is reclaimed. Before you report, and also after a stop or failure, make the checksummed archive described in [collecting the records](references/results-and-follow-up.md#collecting-the-records). Say that it is still inside the container, and offer to attach it to the conversation. Never commit, push or upload records unasked: they hold source, diffs and raw output.
 
 ## Boundaries
 

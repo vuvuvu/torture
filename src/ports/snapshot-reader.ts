@@ -1,3 +1,4 @@
+import type { CheckCapturePort } from "./evidence-capture.ts";
 import type { CheckEvidence, DeclaredCheck, EvidenceSet, SupportingContent, SupportingFileSelector } from "../core/types.ts";
 
 // Port: reads the subject's evidence. Git is one adapter; other evidence
@@ -26,6 +27,9 @@ export interface EvidenceRequest extends SubjectRef {
   // Optional: a reader that never asks only costs the early refusal, since
   // the assembled packet is still held to the limit.
   beforeChecks?: BeforeChecks<Omit<EvidenceSet, "checkEvidence">>;
+  // Optional: where each check's raw output is kept as it ends. It never
+  // changes the evidence returned.
+  capture?: CheckCapturePort;
 }
 
 export type EvidenceOutcome =

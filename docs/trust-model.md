@@ -215,7 +215,7 @@ The packet records what was presented for judgment.
 
 The receipt records the bounded review that occurred.
 
-Command-line summaries are convenience output. The stored artifacts are the durable inspection surface. Packet and receipt are kept together in one run directory, survive disposal of the prepared review repository, and are retained until an operator removes them. Packets contain source, diffs, check output and project information; TORTURE creates artifact directories and files owner-only where the platform supports it, but it is not a secret store.
+Command-line summaries are convenience output. The stored artifacts are the durable inspection surface. Packet and receipt are kept together in one run directory, survive disposal of the prepared review repository, and are retained until an operator removes them. Packets contain source, diffs, check output and project information; TORTURE creates artifact directories and files owner-only where the platform supports it, but it is not a secret store. The same holds for [the capture](high-level-review.md#what-is-captured) of raw check and critic output. Any process of the same user, including a later declared check, can change it, so its hashes identify the stored bytes and do not authenticate them.
 
 If receipt persistence fails after a completed review, the completed receipt value may still be returned in structured output, but it has no durable artifact authority until that same value is persisted and successfully verifies against its packet.
 
@@ -227,7 +227,7 @@ It can re-check supported structural and binding invariants, including packet id
 
 It also compares what a review records twice. The judgment must match the reviewer output kept beside it (for the bundled runtimes, from receipt 1.3), the receipt and packet versions must be a pair some kernel wrote, and a file or run directory that still has the name TORTURE gave it must hold the receipt and packet it was named for.
 
-Only the first 4000 bytes of a reviewer's output are kept. In longer output, `verify` compares the values that text shows and takes the last one shown for a repeated JSON key, as the reviewer adapter did. Text that stops being JSON before the cut agrees with no judgment.
+A receipt keeps only the first 4000 bytes of a reviewer's output. The whole output is in the capture directory, which `verify` does not read and which proves nothing about the receipt. In longer output, `verify` compares the values that text shows and takes the last one shown for a repeated JSON key, as the reviewer adapter did. Text that stops being JSON before the cut agrees with no judgment.
 
 One genuine receipt can therefore fail: reviewer output over 4000 bytes that gives a key a second, different value only after the cut. The kept text then shows just the replaced value, which looks the same as an edited judgment, so `verify` refuses it with `verify.binding.judgment.output`. No such receipt is known. `verify` cannot tell the two apart, so do not read that refusal as proof of tampering.
 

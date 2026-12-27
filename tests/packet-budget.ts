@@ -75,7 +75,7 @@ function cycle(candidate: string, command: string, options: Partial<CycleOptions
 
 const EARLY = /^packet would be at least (\d+) canonical bytes without any check results; the limit is (\d+)\. No check was run\./;
 const EXACT = /^packet is (\d+) canonical bytes; the limit is (\d+)\./;
-function refused({ outcome, files }: Result, detail: RegExp): number {
+function refused({ outcome, files, ran }: Result, detail: RegExp): number {
   assert.equal(outcome.problem, "packet-over-budget", JSON.stringify(outcome));
   assert.match(String(outcome.detail), detail);
   assert.equal(outcome.route, null);
@@ -83,7 +83,9 @@ function refused({ outcome, files }: Result, detail: RegExp): number {
   assert.equal(outcome.prepared, false);
   assert.equal(outcome.packetPath, undefined);
   assert.equal(outcome.receipt, undefined);
-  assert.deepEqual(files, [], "nothing was written");
+  // After the checks, what they returned is kept, and only that.
+  assert.deepEqual(files.filter((name) => !name.startsWith("capture-")), [], "no packet or receipt was written");
+  assert.equal(files.length > 0, ran, "a capture exists exactly when a check ran");
   return Number(detail.exec(String(outcome.detail))![1]);
 }
 

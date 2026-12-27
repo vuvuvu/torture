@@ -105,6 +105,10 @@ TORTURE does not select or attest a model or effort level. It forwards a caller'
 
 Reviewer invocations are fresh and configured as non-editing. The exact trust boundary is documented in [trust-model.md](trust-model.md).
 
+### Evidence capture
+
+`src/adapters/fs-evidence-capture.ts` keeps the raw output of each check and of the critic call in one directory per `run` or `review` cycle, before it is decoded, admitted or judged. It is separate from the packet and receipt: nothing in it is hashed into them or given to the critic, and a write that fails is reported in `evidenceCapture`, not thrown. The [review guide](high-level-review.md#what-is-captured) lists the files and limits.
+
 ### Artifact store
 
 The filesystem artifact store uses exclusive create-only writes for packets and receipts, refusing to overwrite an existing artifact path. This is an application-level persistence rule, not immutable filesystem storage. Without `--out`, run directories go under the durable default root (`$TORTURE_HOME/runs`, else `~/.torture/runs`), never the working directory. Directories the store creates are owner-only and artifacts are written owner-only.

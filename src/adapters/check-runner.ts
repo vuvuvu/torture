@@ -1,9 +1,10 @@
-import { closeSync, fstatSync, mkdtempSync, openSync, readSync, rmSync } from "node:fs";
+import { closeSync, fstatSync, mkdtempSync, openSync, readdirSync, readSync, rmSync } from "node:fs";
 import { constants as osConstants, tmpdir } from "node:os";
 import path from "node:path";
 import { NOT_CONTAINED, runContained } from "./contained-process.ts";
 import { runGit } from "./git-command.ts";
 import { decodeStrictUtf8 } from "./strict-utf8.ts";
+import type { CapturedCheckRun, CheckCapturePort } from "../ports/evidence-capture.ts";
 
 export const DEFAULT_CHECK_TIMEOUT_MS = 600000;
 // Each stream keeps at most DEFAULT_OUTPUT_LIMIT_BYTES of the check's own
@@ -13,7 +14,8 @@ export const DEFAULT_CHECK_TIMEOUT_MS = 600000;
 // silent. Exit status and timeout are recorded independently of output
 // length: deterministic approval gating uses those facts even when output
 // is cut. The critic still reads the captured output. Known limit: output
-// printed only in the omitted middle is lost.
+// printed only in the omitted middle is not in the packet; the capture
+// (ports/evidence-capture.ts) keeps it apart from the packet.
 // Reference: docs/walkthrough.md, "Stage 3"; docs/architecture.md,
 // "Declared check runner"; tests/check-evidence.ts.
 export const DEFAULT_OUTPUT_LIMIT_BYTES = 8000;
@@ -185,11 +187,16 @@ function signalExitStatus(signal: NodeJS.Signals): number {
 // fill the disk until its timeout fires, as it could already by writing
 // anywhere its user can. The shell's exit ends the check: a background
 // process it leaves in its process group is stopped, not waited for.
-function runOneCheck({ checkRoot, treeDir, check, candidate, outputLimitBytes }: { checkRoot: string; treeDir: string; check: { command: string; timeoutMs?: number }; candidate: string; outputLimitBytes: number }): BoundedCheckEvidence | { problem: string; detail: string } {
+function runOneCheck({ checkRoot, treeDir, check, index, candidate, outputLimitBytes, capture, keepRaw }: {
+  checkRoot: string; treeDir: string; check: { command: string; timeoutMs?: number }; index: number; candidate: string; outputLimitBytes: number;
+  capture?: CheckCapturePort; keepRaw: (names: string[]) => void;
+}): BoundedCheckEvidence | { problem: string; detail: string } {
   const stdoutFd = openSync(path.join(checkRoot, "stdout"), "w+", 0o600);
   try {
     const stderrFd = openSync(path.join(checkRoot, "stderr"), "w+", 0o600);
+    let unsaved: CapturedCheckRun | undefined;
     try {
+      const startedAtTime = new Date().toISOString();
       const startedAt = process.hrtime.bigint();
       const result = runContained({
         command: "/bin/sh",
@@ -200,19 +207,30 @@ function runOneCheck({ checkRoot, treeDir, check, candidate, outputLimitBytes }:
         timeoutMs: typeof check.timeoutMs === "number" && Number.isSafeInteger(check.timeoutMs) && check.timeoutMs > 0 ? check.timeoutMs : DEFAULT_CHECK_TIMEOUT_MS
       });
       const durationMs = Number((process.hrtime.bigint() - startedAt) / 1000000n);
-      if (result.errorCode === NOT_CONTAINED) {
-        return { problem: "check-processes-not-contained", detail: `could not confirm that every process of this check stopped: ${check.command}` };
-      }
-      // Neither a further check nor the critic starts after a stop request.
-      if (result.cancelled) {
-        return { problem: "check-cancelled", detail: `${result.signal ?? "a stop request"} arrived while this check ran: ${check.command}` };
-      }
+      const notContained = result.errorCode === NOT_CONTAINED;
       const timedOut = result.errorCode === "ETIMEDOUT";
       const exitStatus = result.status ?? (timedOut
         ? TIMED_OUT_EXIT_STATUS
         : result.signal
           ? signalExitStatus(result.signal)
           : SPAWN_FAILURE_EXIT_STATUS);
+      // Before any refusal below and before anything is decoded: the check has
+      // run, so its raw output is kept whatever becomes of the packet.
+      if (capture !== undefined) {
+        const run: CapturedCheckRun = {
+          index, command: check.command, candidate, cwd: treeDir, startedAt: startedAtTime, durationMs,
+          outcome: notContained ? "not-contained" : result.cancelled ? "cancelled" : timedOut ? "timed-out" : "exited",
+          exitStatus: notContained ? null : exitStatus, timedOut, signal: result.signal, errorCode: result.errorCode
+        };
+        if (!capture.saveCheck(run, { stdoutFd, stderrFd, rawDirectory: checkRoot })) unsaved = run;
+      }
+      if (notContained) {
+        return { problem: "check-processes-not-contained", detail: `could not confirm that every process of this check stopped: ${check.command}` };
+      }
+      // Neither a further check nor the critic starts after a stop request.
+      if (result.cancelled) {
+        return { problem: "check-cancelled", detail: `${result.signal ?? "a stop request"} arrived while this check ran: ${check.command}` };
+      }
       // Output the packet cannot carry exactly is refused, not recorded with
       // U+FFFD in place of what the check printed. The check has run, so the
       // detail keeps how it ended.
@@ -233,11 +251,24 @@ function runOneCheck({ checkRoot, treeDir, check, candidate, outputLimitBytes }:
         stderr
       };
     } finally {
+      // Only now, because the retry cuts the files the packet text was read
+      // from. The extraction goes first: it may hold the space the copy needs.
+      if (capture !== undefined && unsaved !== undefined) {
+        const raw = ["stdout", "stderr"];
+        keepRaw(raw);
+        try { removeAllBut(checkRoot, raw); } catch { /* the caller removes it again, and reports it */ }
+        keepRaw(capture.retryCheck(unsaved, { stdoutFd, stderrFd, rawDirectory: checkRoot }));
+      }
       closeSync(stderrFd);
     }
   } finally {
     closeSync(stdoutFd);
   }
+}
+
+function removeAllBut(directory: string, names: string[]): void {
+  const targets = names.length === 0 ? [directory] : readdirSync(directory).filter((name) => !names.includes(name)).map((name) => path.join(directory, name));
+  for (const target of targets) rmSync(target, { recursive: true, force: true });
 }
 
 export interface DeclaredChecksOutcome {
@@ -252,13 +283,15 @@ export function runDeclaredChecks({
   candidate,
   checks,
   snapshot = false,
-  outputLimitBytes = DEFAULT_OUTPUT_LIMIT_BYTES
+  outputLimitBytes = DEFAULT_OUTPUT_LIMIT_BYTES,
+  capture
 }: {
   repo: string;
   candidate: string;
   checks: { command: string; timeoutMs?: number }[];
   snapshot?: boolean;
   outputLimitBytes?: number;
+  capture?: CheckCapturePort;
 }): DeclaredChecksOutcome {
   if (!Array.isArray(checks) || checks.length === 0) {
     return { ok: false, problem: "no-checks-declared", checkEvidence: [] };
@@ -283,7 +316,14 @@ export function runDeclaredChecks({
   // its user can.
   const checkEvidence: BoundedCheckEvidence[] = [];
   const gitEnv: Record<string, string> = snapshot ? { GIT_NO_REPLACE_OBJECTS: "1", GIT_NO_LAZY_FETCH: "1" } : {};
-  for (const check of checks) {
+  // Running checks whose results could not be stored would lose them, so
+  // unusable storage stops here, before the first one.
+  const opened = capture?.open();
+  if (opened !== undefined && !opened.ok) {
+    return { ok: false, problem: "capture-storage-unavailable", detail: `the artifact directory cannot hold what the checks return (${opened.detail}). No check was run.`, checkEvidence: [] };
+  }
+  for (const [index, check] of checks.entries()) {
+    let rawToKeep: string[] = [];
     const checkRoot = mkdtempSync(path.join(tmpdir(), "torture-checks-"));
     try {
       const indexPath = path.join(checkRoot, "candidate.index");
@@ -296,11 +336,14 @@ export function runDeclaredChecks({
       if (!materialized.ok) {
         return { ok: false, problem: materialized.problem, detail: materialized.detail, checkEvidence: [] };
       }
-      const ran = runOneCheck({ checkRoot, treeDir, check, candidate, outputLimitBytes });
+      const ran = runOneCheck({ checkRoot, treeDir, check, index, candidate, outputLimitBytes, capture, keepRaw: (names) => { rawToKeep = names; } });
       if ("problem" in ran) return { ok: false, ...ran, checkEvidence: [] };
       checkEvidence.push(ran);
     } finally {
-      rmSync(checkRoot, { recursive: true, force: true });
+      // Raw output that could not be stored elsewhere stays here, cut to the
+      // retention limit, and the capture reports it as temporary. The rest
+      // goes, including anything the check wrote beside it.
+      removeAllBut(checkRoot, rawToKeep);
     }
   }
   return { ok: true, checkEvidence };

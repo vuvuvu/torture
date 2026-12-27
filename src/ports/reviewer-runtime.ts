@@ -35,6 +35,9 @@ export type ConfigurationSupport = { supported: true } | { supported: false; det
 export type RuntimeInvocationResult = RuntimeExecution & {
   stdout: string;
   stderr: string;
+  // The output as the runtime produced it, for the capture. An adapter that
+  // has only text leaves it out, and the capture then says so.
+  raw?: { stdout: Uint8Array; stderr: Uint8Array; truncated: boolean };
 };
 
 export interface ExtractedJudgment {

@@ -10,7 +10,7 @@
 // PATH that records each critic launch; no live critic is called.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -117,11 +117,13 @@ function stoppedBeforeCritic(outcome: Outcome, problem: string): void {
   assert.deepEqual(JSON.parse(readFileSync(result.artifacts.final, "utf8")).nextAction, result.nextAction, "the saved result says the same");
 }
 
-function noPacket(outcome: Outcome): void {
+/** `captured`: the check ran, so what it returned is kept although no packet is. */
+function noPacket(outcome: Outcome, captured: boolean): void {
   assert.equal(outcome.result.stages.run.packetPath, undefined);
   assert.equal(outcome.result.verification.state, "none");
   assert.deepEqual(named(outcome.result.artifacts.directory, /^packet\.json$/), []);
-  assert.match(outcome.next, /No packet was kept, so no check result from this attempt is available\./);
+  if (captured) assert.ok(outcome.next.includes(`No packet was kept. What the checks returned is kept in ${outcome.result.artifacts.capture} (evidenceCapture).`), outcome.next);
+  else assert.match(outcome.next, /No packet was kept, so no check result from this attempt is available\./);
 }
 
 const cases: Record<string, () => void> = {
@@ -130,7 +132,7 @@ const cases: Record<string, () => void> = {
     stoppedBeforeCritic(outcome, "evidence-not-utf8");
     assert.match(outcome.result.detail, /^check stdout: not valid UTF-8/);
     assert.equal(outcome.ran, true);
-    noPacket(outcome);
+    noPacket(outcome, true);
   },
 
   "a packet over budget because of check output: failed in the run, no packet": () => {
@@ -138,7 +140,7 @@ const cases: Record<string, () => void> = {
     stoppedBeforeCritic(outcome, "packet-over-budget");
     assert.match(outcome.result.detail, /^packet is \d+ canonical bytes; the limit is 5000\./);
     assert.equal(outcome.ran, true);
-    noPacket(outcome);
+    noPacket(outcome, true);
   },
 
   "a packet over budget without any check results: refused before the check runs": () => {
@@ -146,7 +148,7 @@ const cases: Record<string, () => void> = {
     stoppedBeforeCritic(outcome, "packet-over-budget");
     assert.match(outcome.result.detail, /^packet would be at least \d+ canonical bytes without any check results; the limit is 500\. No check was run\./);
     assert.equal(outcome.ran, false, "the declared check did not run");
-    noPacket(outcome);
+    noPacket(outcome, false);
   },
 
   "a check that wrote into the review repository: the kept packet is named, and is only a record": () => {
@@ -166,10 +168,17 @@ const cases: Record<string, () => void> = {
   },
 
   "a critic that ran but whose receipt was not stored: no retry authority": () => {
-    // The stand-in makes the run directory read-only, so the store refuses.
-    const outcome = review("true", [], { STUB_STEP: "for packet in \"$STUB_OUT\"/review-*/*/packet.json; do chmod 500 \"$(dirname \"$packet\")\"; done" });
+    // The stand-in moves the run directory aside and leaves a regular file in
+    // its place. Creating a file below a regular file fails for every user; a
+    // read-only directory would not stop root, and the case would then review
+    // normally.
+    const outcome = review("true", [], { STUB_STEP: "for packet in \"$STUB_OUT\"/review-*/*/packet.json; do run=$(dirname \"$packet\"); mv \"$run\" \"$run.aside\"; echo blocked > \"$run\"; done" });
     const { result, next } = outcome;
-    chmodSync(path.dirname(result.stages.run.packetPath), 0o700);
+    const runDir = path.dirname(result.stages.run.packetPath);
+    assert.equal(readFileSync(runDir, "utf8"), "blocked\n", "the fault was in place");
+    assert.deepEqual(readdirSync(`${runDir}.aside`), ["packet.json"], "the packet had been written before it, and no receipt was");
+    assert.equal(result.stages.run.receiptPersistence.problem, "receipt-write-failed", "the receipt write is what failed");
+    assert.match(result.stages.run.receiptPersistence.detail, /^(EEXIST|ENOTDIR)/);
     assert.equal(outcome.status, 24, JSON.stringify(result));
     assert.equal(outcome.launches, 1);
     assert.equal(result.invocation.state, "invoked");

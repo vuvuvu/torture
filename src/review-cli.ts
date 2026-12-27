@@ -450,6 +450,13 @@ function scopeLines(scope: ReviewScope): string[] {
 
 // ---------------------------------------------------------------- output
 
+// JSON quoting keeps a command on one line and its control characters inert.
+function checkOutcome(check: Record<string, unknown>): string {
+  const ended = check.outcome === "exited" ? "ended" : String(check.outcome);
+  const status = typeof check.exitStatus === "number" ? ` with status ${check.exitStatus}` : ", status not established";
+  return `check ${JSON.stringify(check.command)} ${ended}${status}`;
+}
+
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
@@ -661,6 +668,14 @@ export function renderHuman(result: Record<string, unknown>): string {
   if (isRecord(result.packetInspection)) {
     const packetPath = text(result.packetInspection.packetPath);
     lines.push(`Packet inspection: ${stateOf(result.packetInspection) ?? "unknown"}${packetPath !== undefined ? ` (${packetPath})` : ""}`);
+  }
+  if (isRecord(result.evidenceCapture)) {
+    lines.push(`Evidence capture: ${stateOf(result.evidenceCapture) ?? "unknown"} on this machine only`);
+    for (const entry of Array.isArray(result.evidenceCapture.entries) ? result.evidenceCapture.entries : []) {
+      if (isRecord(entry) && entry.state !== "persisted") {
+        lines.push(`  - ${String(entry.record)}: ${String(entry.state)}${text(entry.detail) !== undefined ? ` (${entry.detail as string})` : ""}${isRecord(entry.check) ? `; ${checkOutcome(entry.check)}` : ""}${text(entry.temporaryPath) !== undefined ? `; raw output left in temporary storage at ${entry.temporaryPath as string}` : ""}${Array.isArray(entry.partialFiles) ? `; possibly incomplete files left at ${entry.partialFiles.join(", ")}` : ""}`);
+      }
+    }
   }
   if (isRecord(result.verification) && text(result.verification.receiptPath) !== undefined) {
     lines.push(`Receipt: ${result.verification.receiptPath as string}`);
