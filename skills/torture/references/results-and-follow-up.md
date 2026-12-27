@@ -1,6 +1,6 @@
 # Results and follow-up
 
-Skill version 0.3.0. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
+Skill version 0.3.1. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
 
 `torture review --json` prints one JSON document. Read it even on a nonzero exit: an early stop still reports what happened. Missing or malformed output is an execution problem, never approval or proof that no critic was invoked. Inspect available records without replaying the review. Read `status` first; it is authoritative for command completion. Report lifecycle, verification, invocation, persistence and cleanup separately, using the actual fields rather than inferring one from another.
 

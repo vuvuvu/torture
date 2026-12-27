@@ -1,6 +1,6 @@
 # Claude cloud sessions
 
-This page describes TORTURE 0.3.0. It covers running it inside a Claude Code cloud session
+This page describes TORTURE 0.3.1. It covers running it inside a Claude Code cloud session
 (Claude Code on the web). The review itself is the ordinary one in the
 [review guide](high-level-review.md); this page covers what differs in a
 cloud container.
@@ -22,7 +22,7 @@ cloud container.
 
 Setup has been tested in a fresh cloud session, up to a ready `torture doctor`,
 with a package built from source and Node 24. That session ran no review. The
-[release checklist](maintainer/0.3.0-release-checklist.md#cloud-setup-check) has
+[0.3.0 release checklist](maintainer/0.3.0-release-checklist.md#cloud-setup-check) has
 the details. First-use setup in a desktop app has not been validated.
 
 ### Install
@@ -31,7 +31,7 @@ Ask Claude to do this in the session. Install the package without running its
 lifecycle scripts:
 
 ```sh
-npm install --prefix "$HOME/torture-tools" --no-save --ignore-scripts torture@0.3.0
+npm install --prefix "$HOME/torture-tools" --no-save --ignore-scripts torture@0.3.1
 ```
 
 Inspect the installed code and the setup script, then run it:
@@ -45,7 +45,7 @@ bash "$HOME/torture-tools/node_modules/torture/cloud/setup.sh"
 The last line that setup prints names the launcher:
 
 ```text
-torture 0.3.0 installed: <launcher path> (<node version>), skill in <skill directory>
+torture 0.3.1 installed: <launcher path> (<node version>), skill in <skill directory>
 ```
 
 If the launcher is in `~/.local/bin` and `torture` is not found, add that
@@ -56,8 +56,8 @@ packet inspection helper needs `torture` on `PATH`.
 ```sh
 export PATH="$HOME/.local/bin:$PATH"    # only if the launcher is there
 command -v torture                      # expect the printed launcher path
-torture doctor --reviewer claude --expect-version 0.3.0
-grep '^skillVersion:' "$HOME/.claude/skills/torture/SKILL.md"    # expect 0.3.0
+torture doctor --reviewer claude --expect-version 0.3.1
+grep '^skillVersion:' "$HOME/.claude/skills/torture/SKILL.md"    # expect 0.3.1
 ```
 
 If `command -v` prints another path, an older copy comes first. Use the printed

@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.3.1
+
+This changelog describes TORTURE **0.3.1**. The version in source does not
+establish registry publication: `npm view torture@0.3.1 version` shows whether
+npm has it. Upgrade the CLI and the copied skill together: the skill stops when
+the two versions differ.
 
 - The critic is told which verdicts a packet needs. In pinned snapshot reviews
   it sometimes answered the criteria and left out the claims, and the whole
@@ -13,12 +18,9 @@
 
 ## 0.3.0
 
-This changelog describes TORTURE **0.3.0**. The version in source does not
-establish registry publication: `npm view torture@0.3.0 version` shows whether
-npm has it. 0.2.1 was never published, so an upgrade from npm 0.2.0 includes
-both sections. The minor version changes because 0.2.1 and earlier cannot
-verify the new receipts. Upgrade the CLI and the copied skill
-together: the skill stops when the two versions differ.
+0.2.1 was never published, so an upgrade from npm 0.2.0 includes both this
+section and 0.2.1. The minor version changes because 0.2.1 and earlier cannot
+verify the new receipts.
 
 - `torture review` accepts a pinned snapshot: an input with `snapshot` reviews
   attributed claims against selected files of one commit, without a base or
