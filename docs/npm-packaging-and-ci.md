@@ -43,8 +43,8 @@ without a demonstrated requirement.
 ### Package contents are explicit
 
 `package.json#files` is the package allow-list. It contains emitted
-JavaScript, runtime schemas and prompts, the consumer-facing TORTURE skill, and
-the cloud setup script.
+JavaScript, runtime schemas and prompts, the consumer-facing TORTURE skill, the
+glossary, and the cloud setup script.
 Repository presence alone is not a reason to ship a file.
 
 Development tests, fixtures, source, local artifacts, receipts, maintainer
@@ -82,6 +82,8 @@ The current package allow-list admits:
 - `prompts/`
 - `schemas/`
 - `skills/torture/`
+- `cloud/`
+- `docs/glossary.md`, the only file under `docs/` that ships
 - `LICENSE`
 
 npm also includes required package metadata and standard public files such as

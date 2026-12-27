@@ -31,6 +31,7 @@
     "schemas",
     "skills/torture",
     "cloud",
+    "docs/glossary.md",
     "LICENSE"
   ],
   "scripts": {

@@ -14,12 +14,25 @@ Skill version 0.3.1. This reference must match the `skillVersion` in `SKILL.md` 
 
 Exit 21 from `torture review` is always a verified `BLOCKED`. Never infer a route from an exit code, and never take one from `stages`.
 
-| Route | Meaning |
-| --- | --- |
-| `APPROVED` | No material issue was found for this mission against this packet. |
-| `LOOP` | Report the critic's findings as its claims; see [findings are the critic's claims](#findings-are-the-critics-claims). An `EVIDENCE_GAP` finding asks for evidence; it does not say the work is wrong. |
-| `BLOCKED` | The review could not reach an admissible decision. Report the cause named by `routeReason`. |
-| `ESCALATE` | Return the identified decision to its owner. |
+## Route meanings
+
+A route describes how the review came out. The codes are kept for compatibility and are not instructions to you: none of them tells you to repair, repeat, contact someone or merge.
+
+| Route | Meaning | Report |
+| --- | --- | --- |
+| `APPROVED` | No material issue found in this review, for this mission against this packet. Not proof of correctness or permission to merge. | The bounded result, with its scope and omissions. |
+| `LOOP` | Repairable findings. | The critic's findings as its claims; see [findings are the critic's claims](#findings-are-the-critics-claims). An `EVIDENCE_GAP` finding asks for evidence; it does not say the work is wrong. |
+| `BLOCKED` | No admissible review decision. The code alone does not show that the work is wrong. | The cause named by `routeReason`, and any judgment or findings the receipt holds. |
+| `ESCALATE` | Human decision required. | The decision, and who owns it if you know. The code does not tell you to contact anyone. |
+
+Keep these apart:
+
+- **Verdict and route.** `PASS`, `FAIL` and `UNSUPPORTED` are the critic's verdicts on single criteria and claims. The route is the kernel's outcome for the whole review. `UNSUPPORTED` means not shown, and `FAIL` means contradicted.
+- **`BLOCKED` and a stop.** With `route: null` there is no route: name the `problem`, and do not call it `BLOCKED`.
+- **Route and status.** A failure after verification, such as refused cleanup, leaves the route set while `status` is `operational-failure`. Report both.
+- **`criticRouting.returnTo`** in a receipt (`Worker`, `Planner`, `Human`, `Landing`) is a label checked for consistency. `Landing` is not permission to merge, and `Human` does not tell you to hand work over.
+
+Every other term is in the glossary, `docs/glossary.md` in the installed `torture` package (the directory that holds `dist/cli.js`).
 
 ## Fields
 
@@ -131,7 +144,7 @@ For a diagnostic failure, record the stage/command, observed problem, relevant n
 
 Write the summary from the review result. If you discuss individual criterion or claim verdicts, read the persisted receipt's `judgment.obligationVerdicts` at `artifacts.receipt`; their indices count from 0 in the packet's criteria and claims, so `criterion:0` is the first. For the human, quote or summarize the criterion or claim beside its address and never give a bare number. Older critics wrote "criterion 1" for `criterion:1`; check which entry they meant. Never re-derive a route, a lifecycle state or a verification state. If the lifecycle is `incomplete` or `unverified`, say so first.
 
-- **Route or stop:** always report `status`; include `problem`, `detail` and `failedStage` for a failure or stop, plus `route` and `routeReason` when set. Never replace a terminal failure with a route alone.
+- **Route or stop:** give the outcome in words before the code, for example "repairable findings (`LOOP`)". Always report `status`; include `problem`, `detail` and `failedStage` for a failure or stop, plus `route` and `routeReason` when set. Never replace a terminal failure with a route alone.
 - **Claim tested:** the mission and criteria from your input, and the worker claims.
 - **Findings, cause or refusal:** `findings`, as the critic's claims, with each example labelled as above; for a `BLOCKED` route, the cause from `routeReason`; for `invalid-judgment`, the refused rules from `review.judgmentValidation`, marked as verified or as recorded only.
 - **Unestablished claims:** every `unsupportedClaims` and `unmetObligations` entry, apart from the findings.

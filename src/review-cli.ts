@@ -14,6 +14,7 @@ import path from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { readJsonFile } from "./adapters/fs-artifact-store.ts";
 import { configurationViolations } from "./core/critic-configuration.ts";
+import type { Route } from "./core/types.ts";
 import { parseDoctorArgs } from "./doctor.ts";
 import type { ReviewDependencies, ReviewOutcome, ReviewRequest, ReviewScope } from "./review-types.ts";
 
@@ -95,6 +96,9 @@ candidate is not an operating-system sandbox. The critic is called at most
 once and never retried. Records are retained, owner-only, never pruned.
 
 Exit 0 APPROVED, 20 LOOP, 21 BLOCKED, 22 ESCALATE: a verified review route.
+A route describes the review; it is not an instruction. APPROVED: no material
+issue found in this review. LOOP: repairable findings. BLOCKED: no admissible
+review decision, see routeReason. ESCALATE: human decision required.
 Exit 23 needs input (missing semantics, reviewer, selection or scope
 acceptance). Exit 24 operational failure, including refused cleanup after a
 verified review. Exit 64 usage. Exit 1 unexpected internal error. The JSON
@@ -450,6 +454,39 @@ function scopeLines(scope: ReviewScope): string[] {
 
 // ---------------------------------------------------------------- output
 
+/**
+ * What each route code says about a review. The codes are kept because
+ * receipts, exit codes and callers depend on them, but they read like orders,
+ * so the human output puts the meaning on its own line under the unchanged
+ * `Route:` line. JSON output carries the codes only.
+ * Reference: docs/routes.md; tests/review-cli.ts keeps the documents that
+ * explain a route on these words.
+ */
+export const ROUTE_LABELS: Readonly<Record<Route, string>> = Object.freeze({
+  APPROVED: "no material issue found in this review",
+  LOOP: "repairable findings",
+  BLOCKED: "no admissible review decision",
+  ESCALATE: "human decision required"
+});
+
+const ROUTE_LIMITS: Readonly<Record<Route, string>> = Object.freeze({
+  APPROVED: "This is not proof that the work is correct, and not permission to merge.",
+  LOOP: "A finding can ask for missing evidence rather than report a defect. TORTURE repairs and retries nothing.",
+  BLOCKED: "The route reason names the cause. The code alone does not show that the work is wrong; any findings can still be useful.",
+  ESCALATE: "Identify the decision and who owns it. TORTURE contacts nobody."
+});
+
+function routeMeaning(route: string, routeReason: unknown): string[] {
+  if (!Object.hasOwn(ROUTE_LABELS, route)) return [];
+  const known = route as Route;
+  // "BLOCKED (valid-judgment)" does not explain itself. The critic answered and
+  // the answer was admitted: the critic, not a failure, chose BLOCKED.
+  const limit = known === "BLOCKED" && routeReason === "valid-judgment"
+    ? "The critic chose this itself, in a valid judgment. Read what it says is missing. The code alone does not show that the work is wrong."
+    : ROUTE_LIMITS[known];
+  return [`Meaning: ${ROUTE_LABELS[known]}. ${limit}`];
+}
+
 // JSON quoting keeps a command on one line and its control characters inert.
 function checkOutcome(check: Record<string, unknown>): string {
   const ended = check.outcome === "exited" ? "ended" : String(check.outcome);
@@ -620,6 +657,7 @@ export function renderHuman(result: Record<string, unknown>): string {
   lines.push(`TORTURE review: ${status} (exit ${String(result.exitCode)})`);
   if (text(result.route) !== undefined) {
     lines.push(`Route: ${result.route as string}${text(result.routeReason) !== undefined ? ` (${result.routeReason as string})` : ""}`);
+    lines.push(...routeMeaning(result.route as string, result.routeReason));
   } else if (status !== "review-completed") {
     lines.push("Route: none (no verified review route)");
   }

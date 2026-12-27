@@ -6,12 +6,20 @@ TORTURE resolves a completed review to one of four routes.
 
 The route is derived from execution facts, deterministic validation, required workspace observations, and the validated critic judgment. It is not merely a label supplied by the critic.
 
-| Route | Exit code | Meaning |
-| --- | ---: | --- |
-| `APPROVED` | `0` | No material issue was found for the stated mission against the supplied evidence, and the approval contract was satisfied. |
-| `LOOP` | `20` | Every remaining material issue has a concrete, feasible repair that can be reviewed in a new cycle. |
-| `BLOCKED` | `21` | TORTURE could not reach an admissible review decision under the required evidence or execution state. |
-| `ESCALATE` | `22` | A human-owned architecture, policy, safety, or specification decision is required. |
+| Route | Exit code | In short | Meaning |
+| --- | ---: | --- | --- |
+| `APPROVED` | `0` | No material issue found in this review | None was found for the stated mission against the supplied evidence, and the approval contract was satisfied. Not proof of correctness or permission to merge. |
+| `LOOP` | `20` | Repairable findings | Every remaining material issue has a concrete, feasible repair that can be reviewed in a new cycle. The repair can be missing evidence. |
+| `BLOCKED` | `21` | No admissible review decision | TORTURE could not reach an admissible review decision under the required evidence or execution state. `routeReason` says why. |
+| `ESCALATE` | `22` | Human decision required | A human-owned architecture, policy, safety, or specification decision is required. |
+
+The codes read like instructions, and they are not. The names are older than
+this contract and are kept so that existing receipts, exit codes and callers
+keep working. A route describes how a review came out. It does not tell a person
+or an agent to repeat, stop, contact someone or merge. `torture review` prints
+the short meaning under the code; `--json` carries the code only. The
+[glossary](glossary.md#outcomes-that-look-alike) compares outcomes that are easy
+to confuse.
 
 Routes are review outcomes only. An operational failure (an unreadable or invalid intent, an invalid budget or timeout configuration, an unavailable kernel version, or an internal error) is never itself a review route:
 
@@ -99,7 +107,7 @@ A blocked result should be read through its `routeReason`, validation violations
 
 Examples can include architecture, policy, safety, or unresolved specification decisions.
 
-An escalated judgment must route back to `Human`.
+An escalated judgment must carry `criticRouting.returnTo: "Human"`. Like the other values (`Worker`, `Planner`, `Landing`), it is a label the validator checks for consistency. It contacts nobody and assigns no work.
 
 ## Route precedence
 

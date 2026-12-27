@@ -109,12 +109,14 @@ Local CLI reviews and Claude Cloud setup have been tested. First-use onboarding 
 
 ## Read the result
 
-| Outcome | Meaning |
-| --- | --- |
-| `APPROVED` | The critic's validated judgment supports the requirements and claims on the selected evidence. |
-| `LOOP` | A concrete issue needs addressing. |
-| `BLOCKED` | A necessary prerequisite or evidence is missing, or an admissible decision could not be reached. |
-| `ESCALATE` | A decision needs the caller or another authorized owner. |
+| Result | Code | What it tells you |
+| --- | --- | --- |
+| No material issue found in this review | `APPROVED` | The critic judged the requirements and claims supported by the selected evidence. It is not proof that the work is correct. |
+| Repairable findings | `LOOP` | Each issue has a concrete repair. The repair can be missing evidence, not a defect. |
+| No admissible review decision | `BLOCKED` | Something needed was missing, or the review failed. The route reason says which. The code alone does not mean the work is wrong. |
+| Human decision required | `ESCALATE` | Someone with authority has to decide something first. |
+
+The codes are kept for compatibility. They describe the review and do not tell you or your agent to do anything. If the review stopped before reaching a result, there is no code, and the output names the problem. The [glossary](docs/glossary.md#reading-a-result) covers results that look alike and every other term.
 
 TORTURE invokes at most one critic per review cycle and preserves the record for inspection. Receipt verification establishes consistency of that record, not proof that the judgment is true.
 
@@ -126,6 +128,7 @@ Review evidence normally goes to the reviewer's provider. Agreed checks run with
 
 - [Claude Cloud setup](docs/claude-cloud.md)
 - [Getting started](docs/getting-started.md)
+- [Glossary](docs/glossary.md)
 - [Review guide](docs/high-level-review.md)
 - [Reviewer setup](docs/reviewer-setup.md)
 - [Trust model](docs/trust-model.md)
@@ -133,6 +136,6 @@ Review evidence normally goes to the reviewer's provider. Agreed checks run with
 - [Architecture](docs/architecture.md)
 - [Troubleshooting](docs/troubleshooting.md)
 
-The npm package includes this README and the bundled skill. The longer guides are in the source repository.
+The npm package includes this README, the glossary and the bundled skill. The longer guides are in the source repository.
 
 Apache-2.0. See [LICENSE](LICENSE).

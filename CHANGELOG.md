@@ -21,6 +21,13 @@
   first and their results were then lost.
 - The skill and the cloud guide say how to make a checksummed archive of the
   records before a session ends.
+- `torture review` prints a `Meaning:` line under the route, such as
+  "repairable findings" for `LOOP`. The route codes read like instructions, and
+  they are not. README, the skill and the guides use the same words. The
+  `Route:` line, JSON output, exit codes, route rules, critic prompt, packets
+  and receipts are unchanged.
+- A [glossary](docs/glossary.md) explains TORTURE's terms and compares results
+  that look alike. The npm package includes it.
 
 ## 0.3.1
 

@@ -374,7 +374,8 @@ reruns checks, retries or resumes.
 
 `--json` prints exactly one JSON document on stdout; prompts and notices
 go to stderr only. Without `--json` the same result is printed as a short
-report. Read `status` first; it is authoritative.
+report, with a `Meaning:` line under the route. Read `status` first; it is
+authoritative.
 
 | `status` | Exit | Meaning |
 | --- | --- | --- |
@@ -386,7 +387,9 @@ report. Read `status` first; it is authoritative.
 
 A verified `BLOCKED` is a completed review, not an operational failure.
 Exit 21 here always means a verified `BLOCKED`, never a missing input or a
-failed stage. Do not infer a route from an exit code; read `route`.
+failed stage. Do not infer a route from an exit code; read `route`. The
+[glossary](glossary.md#reading-a-result) says what each route means and compares
+outcomes that look alike.
 
 Key fields:
 

@@ -368,7 +368,7 @@ You:   Use the TORTURE skill with the Codex reviewer to check that the new
        retry limit in src/fetch.ts never retries a 4xx response.
 
 Agent: TORTURE review, lifecycle verified.
-       Route: LOOP (valid-judgment)
+       Result: repairable findings. Route: LOOP (valid-judgment)
        Reviewer: codex <version>, chosen by you
        Claim tested: requests that fail with 4xx are not retried.
        Scope: src/fetch.ts, test/fetch.test.ts; accepted by the agent
@@ -386,10 +386,10 @@ Agent: TORTURE review, lifecycle verified.
        another review, a merge or a deploy.
 ```
 
-The four routes are `APPROVED`, `LOOP`, `BLOCKED` and `ESCALATE`; the
-[README](../README.md#read-the-result) gives their meanings and
-[routes](routes.md) how they are derived. "Verified" means the receipt is
-consistent with its packet; it does not prove the software correct, or
+The four routes are `APPROVED`, `LOOP`, `BLOCKED` and `ESCALATE`. They describe
+the review and are not instructions; the [glossary](glossary.md#reading-a-result)
+gives their meanings and [routes](routes.md) how they are derived.
+"Verified" means the receipt is consistent with its packet; it does not prove the software correct, or
 that the critic missed nothing. A changed candidate needs a fresh review.
 The `review-*` directory, holding the lifecycle records, packet and
 receipt, stays after cleanup. If the process is killed before cleanup, run

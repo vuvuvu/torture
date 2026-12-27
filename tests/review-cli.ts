@@ -12,14 +12,14 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { EventEmitter, getEventListeners } from "node:events";
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
 import { review, reviewInputViolations } from "../src/review.ts";
-import { parseReviewArgs, renderHuman, runReviewCommand, type ReviewCliDependencies } from "../src/review-cli.ts";
+import { parseReviewArgs, renderHuman, REVIEW_USAGE, ROUTE_LABELS, runReviewCommand, type ReviewCliDependencies } from "../src/review-cli.ts";
 import type { ReviewDependencies, ReviewOutcome, ReviewRequest, ReviewScope } from "../src/review-types.ts";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -660,6 +660,25 @@ const asyncCases: Record<string, () => Promise<void> | void> = {
     // The same raw stage data without a verified lifecycle is not shown.
     const unverified = { ...noJudgment, lifecycle: { state: "incomplete" } };
     assert.doesNotMatch(renderHuman(unverified), /Findings: none \(the verified/);
+  },
+
+  // One wording for the four codes. Presence only: it keeps the pages that
+  // explain a route in step with the CLI, not their readers.
+  "every page that explains the routes uses the CLI's words beside each code"() {
+    assert.deepEqual(Object.keys(ROUTE_LABELS).sort(), Object.keys(ROUTE_EXITS).sort());
+    for (const page of ["README.md", "docs/glossary.md", "docs/routes.md", "skills/torture/references/results-and-follow-up.md"]) {
+      const rows = readFileSync(path.join(root, page), "utf8").split("\n").filter((line) => line.startsWith("|"));
+      for (const [route, label] of Object.entries(ROUTE_LABELS)) {
+        assert.ok(rows.some((row) => row.includes(`\`${route}\``) && row.toLowerCase().includes(label)), `${page} must explain ${route} as "${label}"`);
+      }
+    }
+    const usage = REVIEW_USAGE.replace(/\s+/g, " ");
+    for (const [route, label] of Object.entries(ROUTE_LABELS)) assert.ok(usage.includes(`${route}: ${label}`), `--help must explain ${route}`);
+  },
+
+  "renderHuman explains only a route it knows"() {
+    assert.doesNotMatch(renderHuman({ ...verifiedResult("LOOP"), route: "FUTURE" }), /Meaning:/);
+    assert.doesNotMatch(renderHuman({ ...verifiedResult("LOOP"), route: "constructor" }), /Meaning:/);
   },
 
   "renderHuman reads no route from the exit code"() {

@@ -613,10 +613,11 @@ judgment to one packet by hash. The contradiction rules encode the
 review contract: **APPROVED with even one minor finding is invalid** —
 findings are for material problems, so a proportionate approval records
 none; APPROVED requires all-PASS checked evidence and no failed packet
-checks; `APPROVED` must route to Landing, non-approval must not, `LOOP`
-requires at least one finding, and `ESCALATE` must
-route to a human. A `minor` finding is still a material problem that must
-be resolved before approval, only narrower in consequence.
+checks; `LOOP` requires at least one finding. The judgment's `returnTo` is a
+consistency label, not an instruction: `APPROVED` must carry `Landing`,
+non-approval must not, and `ESCALATE` must carry `Human`. A `minor` finding is
+still a material problem that must be resolved before approval, only narrower
+in consequence.
 
 These rules judge what the critic recorded, plus the packet's own check
 results, which the kernel reads directly: a failed or timed-out declared

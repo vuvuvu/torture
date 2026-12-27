@@ -196,14 +196,16 @@ try {
   // always included by npm; README.md and LICENSE are asserted so a future
   // files-array regression cannot silently drop them.
   const environmentReference = "skills/torture/references/environment-and-diagnostics.md";
-  for (const required of ["dist/cli.js", "prompts/critic.md", "schemas/judgment.schema.json", "cloud/setup.sh", "skills/torture/SKILL.md", "skills/torture/scripts/prepare-review.mjs", "skills/torture/scripts/inspect-review.mjs", "skills/torture/references/intent-preparation.md", "skills/torture/references/results-and-follow-up.md", "skills/torture/references/evidence-guide.md", environmentReference, "package.json", "README.md", "LICENSE"]) {
+  for (const required of ["dist/cli.js", "prompts/critic.md", "schemas/judgment.schema.json", "cloud/setup.sh", "docs/glossary.md", "skills/torture/SKILL.md", "skills/torture/scripts/prepare-review.mjs", "skills/torture/scripts/inspect-review.mjs", "skills/torture/references/intent-preparation.md", "skills/torture/references/results-and-follow-up.md", "skills/torture/references/evidence-guide.md", environmentReference, "package.json", "README.md", "LICENSE"]) {
     assert.ok(entries.includes(required), `tarball must include ${required}`);
   }
 
   // The npm package ships the consumer skill and runtime assets. Maintainer
-  // files, source, fixtures, tests, and governance documents stay out.
+  // files, source, fixtures, tests, and governance documents stay out. The
+  // glossary is the one page under docs/ that ships.
   const forbiddenFiles = new Set(["check.ts", "AGENTS.md"]);
   const forbiddenPrefixes = ["src/", "fixtures/", "tests/", "scripts/", "docs/adr/", "docs/proposals/", "docs/maintainer/"];
+  assert.deepEqual(entries.filter((entry) => entry.startsWith("docs/")), ["docs/glossary.md"], "only the glossary ships from docs/");
   for (const entry of entries) {
     assert.ok(!forbiddenFiles.has(entry), `tarball must not include ${entry}`);
     for (const prefix of forbiddenPrefixes) {
@@ -326,6 +328,21 @@ try {
   assert.ok(assertPackagedLinks(installedPackage, "README.md", readmeSetup, installedPackage) > 0, "the README setup links the shipped skill");
   assert.ok(readmeSetup.includes(`npm install --prefix "$TOOLING_DIR"`) && readmeSetup.includes(`cp -R "$TOOLING_DIR/node_modules/torture/skills/torture/." "$AGENT_SKILLS_DIR/torture/"`),
     "the shipped README carries the install and skill-copy commands");
+
+  // The glossary ships for the README and for an agent reading the skill. Its
+  // text links only to shipped files; its last section names the guides in the
+  // source repository, and there every link must resolve too. A copied-out
+  // skill cannot link out of its directory, so it gives the package path.
+  const glossary = readFileSync(path.join(installedPackage, "docs", "glossary.md"), "utf8");
+  assert.equal(glossary, readFileSync(path.join(root, "docs", "glossary.md"), "utf8"), "the installed glossary is the repository's");
+  const glossaryParts = glossary.split(/^## Where the rules are written[ \t]*$/m);
+  assert.equal(glossaryParts.length, 2, "the glossary keeps its source-repository links in one last section");
+  // Anchors resolve against the whole page, so only the links are cut here.
+  assert.ok(assertPackagedLinks(installedPackage, "docs/glossary.md", glossaryParts[0] ?? "", installedPackage) > 0, "the glossary links its own sections");
+  assert.ok(assertPackagedLinks(root, "docs/glossary.md", glossary, root) > 0, "every glossary link resolves in the repository");
+  assert.match(readmeSetup, /\]\(docs\/glossary\.md#reading-a-result\)/, "the README links the glossary where it explains results");
+  assert.ok(readFileSync(path.join(installedSkillDir, "references", "results-and-follow-up.md"), "utf8").includes("`docs/glossary.md` in the installed `torture` package"),
+    "the skill names the glossary by its package path");
 
   // The same link assertion on temporary files rejects each failure kind.
   const linkFixture = path.join(work, "link-fixture");
