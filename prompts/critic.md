@@ -74,8 +74,14 @@ Contract terms:
 
 Record one `obligationVerdicts` entry for every declared obligation: one for
 each acceptance criterion (`obligation: "criterion"`, `index` = its 0-based
-position in `acceptanceCriteria`) and one for each worker claim
-(`obligation: "claim"`, `index` = its 0-based position in `workerClaims`).
+position in `acceptanceCriteria`) and one for each claim
+(`obligation: "claim"`, `index` = its 0-based position in `workerClaims`, or in
+`snapshot.claims` when the packet has a `snapshot`). A criterion and a claim
+that say the same thing still need a verdict each.
+
+`required-verdicts.json` in your working directory lists every entry this
+packet needs. Read it before you judge, and before you answer check that
+`obligationVerdicts` has exactly those entries.
 
 In every text you write, name an obligation by its address and a few words of
 it, such as `criterion:0 (retries stop at two)` or `claim:2 (...)`. The number

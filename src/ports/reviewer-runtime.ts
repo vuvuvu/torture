@@ -20,6 +20,9 @@ export interface CriticRequest {
   // The judgment output schema's JSON text, supplied by the controller so
   // adapters never read files and can fail closed on a missing contract.
   schemaContent: string;
+  // How many verdicts the packet's obligations need. An adapter whose runtime
+  // enforces array lengths should bound obligationVerdicts to it.
+  verdictCount?: number;
   outputPath: string;
   promptText: string;
   timeoutMs: number;

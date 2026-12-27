@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- The critic is told which verdicts a packet needs. In pinned snapshot reviews
+  it sometimes answered the criteria and left out the claims, and the whole
+  judgment was then refused as `invalid-judgment`
+  (`judgment.coverage.missingObligation`). A `required-verdicts.json` beside
+  the packet now lists every entry, the prompt names `snapshot.claims` where it
+  asks for claim verdicts, and Claude's output schema asks for the exact
+  number. The admission rules, packets and receipt format are unchanged. The
+  recorded prompt and schema identities differ from 0.3.0.
+
 ## 0.3.0
 
 This changelog describes TORTURE **0.3.0**. The version in source does not
