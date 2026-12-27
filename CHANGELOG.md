@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+- `torture run` and `torture review` keep what the checks and the critic return
+  raw, up to a size limit, before anything is decided about it. A packet over
+  budget after the checks, output that is not UTF-8, a refused or failed critic
+  return and a receipt that could not be written used to lose it.
+  Each cycle that runs a check now has an owner-only `capture-*` directory in
+  the artifact directory, written before anything is decoded or refused.
+  `evidenceCapture` in the `run` and `review` results, and `artifacts.capture`,
+  name it and say what is cut, missing or not stored. At most 64 MiB of each
+  check stream is kept, also when only temporary storage is left, unless
+  cutting a file fails: it then stays whole length, and the entry says so. An
+  entry for a check that could not be stored still gives its command and exit
+  status.
+  Packets, receipts, limits and routes are unchanged. See the
+  [review guide](docs/high-level-review.md#what-is-captured).
+- An artifact directory that cannot hold a capture stops the run before the
+  first check, with `capture-storage-unavailable`. The checks used to run
+  first and their results were then lost.
+- The skill and the cloud guide say how to make a checksummed archive of the
+  records before a session ends.
+- `torture review` prints a `Meaning:` line under the route, such as
+  "repairable findings" for `LOOP`. The route codes read like instructions, and
+  they are not. README, the skill and the guides use the same words. The
+  `Route:` line, JSON output, exit codes, route rules, critic prompt, packets
+  and receipts are unchanged.
+- A [glossary](docs/glossary.md) explains TORTURE's terms and compares results
+  that look alike. The npm package includes it.
+
 ## 0.3.1
 
 This changelog describes TORTURE **0.3.1**. The version in source does not

@@ -36,7 +36,10 @@ const RUN_OPTIONS = `run options:
 
 const RUN_NOTES = `run --prepare-only still runs declared checks, which may have their own costs
 and effects; prepare-subject reads no intent and runs no declared checks.
-Each run writes packet.json and its receipt to one new run directory. The
+Each run writes packet.json and its receipt to one new run directory. What
+the checks and the critic returned is kept raw in a capture-* directory
+beside it, also when no packet or receipt is written; evidenceCapture in the
+result names it and says what is missing or cut. The
 default root does not depend on the working directory. Packets contain
 source, diffs and check output; run directories are retained, owner-only,
 and never pruned by TORTURE. Keep --out outside the source and the prepared

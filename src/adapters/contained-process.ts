@@ -31,6 +31,11 @@ export interface ContainedResult {
   cancelled: boolean;
   stdout: string;
   stderr: string;
+  // The same output before decoding. Empty for a stream sent to a file.
+  stdoutBytes: Uint8Array;
+  stderrBytes: Uint8Array;
+  // maxBuffer was passed, so the command was stopped and its output cut.
+  outputTruncated: boolean;
 }
 
 export function runContained({ command, args, cwd, env, stdio, timeoutMs, maxBuffer }: {
@@ -46,27 +51,30 @@ export function runContained({ command, args, cwd, env, stdio, timeoutMs, maxBuf
   // The extra pipe, fd 3, carries the helper's report of how the command ended.
   const options: StdioOptions = [...stdio, "pipe"];
   const result = spawnSync(process.execPath, ["--no-warnings", HELPER, "relay", String(process.pid), String(limitMs), command, ...args], {
-    cwd, env, stdio: options, encoding: "utf8", maxBuffer, timeout: limitMs + HELPER_MARGIN_MS
+    cwd, env, stdio: options, encoding: "buffer", maxBuffer, timeout: limitMs + HELPER_MARGIN_MS
   });
   const errorCode = (result.error as NodeJS.ErrnoException | undefined)?.code ?? null;
+  const bytesOf = (value: unknown): Buffer => Buffer.isBuffer(value) ? value : Buffer.alloc(0);
+  const [stdoutBytes, stderrBytes] = [bytesOf(result.stdout), bytesOf(result.stderr)];
   const ended = (fields: Partial<ContainedResult>): ContainedResult => ({
     status: null, signal: null, errorCode: null, cancelled: false,
-    stdout: typeof result.stdout === "string" ? result.stdout : "",
-    stderr: typeof result.stderr === "string" ? result.stderr : "",
+    stdout: stdoutBytes.toString("utf8"),
+    stderr: stderrBytes.toString("utf8"),
+    stdoutBytes, stderrBytes, outputTruncated: errorCode === "ENOBUFS",
     ...fields
   });
   // The helper itself did not start, so nothing did.
   if (!result.pid && errorCode !== null) return ended({ errorCode });
   if (result.status !== GROUP_GONE && result.status !== GROUP_GONE_AFTER_CANCEL) return ended({ errorCode: NOT_CONTAINED });
   if (errorCode !== null) return ended({ errorCode });
-  const report = parseReport(result.output[3]);
+  const report = parseReport(bytesOf(result.output[3]).toString("utf8"));
   if (report === null) return ended({ errorCode: NOT_CONTAINED });
   return ended({ ...report, cancelled: result.status === GROUP_GONE_AFTER_CANCEL });
 }
 
-function parseReport(text: string | null | undefined): Pick<ContainedResult, "status" | "signal" | "errorCode"> | null {
+function parseReport(text: string): Pick<ContainedResult, "status" | "signal" | "errorCode"> | null {
   try {
-    const value: unknown = JSON.parse(text ?? "");
+    const value: unknown = JSON.parse(text);
     if (!isPlainObject(value)) return null;
     const { status, signal, errorCode } = value;
     return {

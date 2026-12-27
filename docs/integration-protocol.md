@@ -187,7 +187,7 @@ a readiness result.
 
 TORTURE has exactly four review routes: `APPROVED`, `LOOP`, `BLOCKED`,
 `ESCALATE`. They describe admitted review outcomes and are never a generic
-error enum.
+error enum. The [glossary](glossary.md#the-four-routes) puts each in plain words.
 
 - `APPROVED`: the bounded approval contract held for this intent, these
   claims, this evidence and this critic invocation. No authority to merge or

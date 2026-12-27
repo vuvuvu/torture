@@ -1086,7 +1086,8 @@ const cases: Record<string, () => void> = {
       assert.equal(path.dirname(path.dirname(packetPath)), runs, `D1 ${label}: the run directory sits directly under TORTURE_HOME/runs`);
       assert.deepEqual(readdirSync(cwd), [], `D1 ${label}: nothing is written to the working directory`);
     }
-    assert.equal(readdirSync(runs).length, 2, "D1: each run gets its own run directory");
+    assert.equal(readdirSync(runs).filter((name) => !name.startsWith("capture-")).length, 2, "D1: each run gets its own run directory");
+    assert.equal(readdirSync(runs).filter((name) => name.startsWith("capture-")).length, 2, "D1: and its own capture");
   },
 
   // D2: without TORTURE_HOME the root is ~/.torture/runs.

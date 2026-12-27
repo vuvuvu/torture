@@ -374,7 +374,8 @@ reruns checks, retries or resumes.
 
 `--json` prints exactly one JSON document on stdout; prompts and notices
 go to stderr only. Without `--json` the same result is printed as a short
-report. Read `status` first; it is authoritative.
+report, with a `Meaning:` line under the route. Read `status` first; it is
+authoritative.
 
 | `status` | Exit | Meaning |
 | --- | --- | --- |
@@ -386,7 +387,9 @@ report. Read `status` first; it is authoritative.
 
 A verified `BLOCKED` is a completed review, not an operational failure.
 Exit 21 here always means a verified `BLOCKED`, never a missing input or a
-failed stage. Do not infer a route from an exit code; read `route`.
+failed stage. Do not infer a route from an exit code; read `route`. The
+[glossary](glossary.md#reading-a-result) says what each route means and compares
+outcomes that look alike.
 
 Key fields:
 
@@ -427,6 +430,9 @@ Key fields:
   removed, and `cleanup-failed` when cleanup hit an unexpected error and
   the subject may be partly removed.
 - `artifacts`: where each lifecycle record was written.
+- `evidenceCapture`: what was kept of the checks and the critic call, whatever
+  the outcome; `null` when nothing ran. See
+  [what is captured](#what-is-captured).
 - `authority`: what the result does not authorize.
 - `failedStage`: the stage that did not complete. `run` is the review cycle
   itself; see [when the run stops](#when-the-run-stops).
@@ -457,7 +463,10 @@ A stop after the packet was written keeps it, for example
 not a review, nothing resumes it, and a new attempt runs the checks again.
 `artifacts.packet` and `checks` stay empty, because they are filled only for a
 verified review. A stop before that, such as `packet-over-budget` or
-`evidence-not-utf8`, keeps no packet and no check results.
+`evidence-not-utf8`, keeps no packet. If a check had run, what it returned is
+kept in `artifacts.capture`, and `nextAction` names it; see
+[what is captured](#what-is-captured). Read it there rather than run the
+checks again only to see their output.
 
 `packet-over-budget` comes before the checks when the diff, supporting files
 and your input are too large on their own; `detail` then says no check was
@@ -501,7 +510,7 @@ directory is created owner-only (0700) and its files 0600 where the file
 system supports it. It holds your input as received, the readiness and
 preparation results, the scope, the bound intent, the run result, the
 handoff, the cleanup result and the final result; the kernel writes the
-packet and receipt there too. These records hold your semantic input,
+packet, the receipt and [the capture](#what-is-captured) there too. These records hold your semantic input,
 source, diffs and check output. TORTURE never prunes them; remove them
 yourself when you no longer need them. A call refused before artifact-directory
 creation writes no records: missing or invalid semantics, a missing reviewer or
@@ -517,6 +526,108 @@ can fail, so cleanup always has it. If a record cannot be written, the
 printed result still carries the stage output, the failed write is
 reported, and the result does not claim durability that was not
 established.
+
+### What is captured
+
+Capture, admission and decision are separate. What a check or the critic
+returned is captured first. The packet rules then decide what is admitted, and
+the critic judges only that. Capturing changes no packet, limit or route, and
+the critic is not told about it.
+
+Each `torture run` or `torture review` that runs a check creates one `capture-<random>` directory. For
+`torture review` it is in the lifecycle directory, at `artifacts.capture`. For
+`torture run` it is beside the run directory, at `evidenceCapture.directory`.
+
+| File | Written | Holds |
+| --- | --- | --- |
+| `capture.json` | before the first check | the candidate and the declared checks |
+| `check-NNN/stdout`, `check-NNN/stderr` | as each check ends, before decoding | the raw bytes |
+| `check-NNN.json` | with them | command, candidate, times, how it ended, and the size and SHA-256 of each stream |
+| `admission.json` | after the packet decision | `packet-persisted` with its hash and path, or `refused` with the `problem` |
+| `critic-started.json` | before the critic call | reviewer, version and packet hash |
+| `critic/stdout`, `critic/stderr`, `critic/output` | when it returns, before parsing | the raw bytes; `output` is the answer file, which only Codex writes |
+| `critic.json` | with them | execution status, and the size and SHA-256 of each stream |
+| `unpersisted-receipt.json` | only if the receipt could not be written | the receipt value, not verified |
+
+Checks are numbered from `000` in declared order. A declared check without a
+record did not finish or did not run. `critic-started.json` without
+`critic.json` means the call was entered and its return was not kept: treat it
+as `indeterminate`.
+
+`evidenceCapture.state` is `persisted` when everything obtained was stored, and
+`incomplete` otherwise. `evidenceCapture.entries` gives each record's `state`:
+
+- `persisted`: stored whole.
+- `truncated`: a limit left bytes out. A check stream over 64 MiB keeps its
+  first 16 MiB and last 48 MiB as `.head` and `.tail`, with the size and
+  SHA-256 of the whole. The critic's stdout and stderr stop at 64 MiB together,
+  and what came after was never read.
+- `missing`: the output was never obtained.
+- `failed`: some or all of it could not be stored in the capture directory.
+  `temporaryPath`, when present, names a directory with a copy, in the system's
+  temporary directory. That copy is not durable: collect it first.
+  `partialFiles` names files that the failed write left behind; each may be
+  incomplete. A failed critic entry with a `path` has its record and the other
+  streams stored: only the answer file is not, because it was a link, was not a
+  regular file, or could not be read or stored. A runtime that wrote no answer
+  file is not a failure.
+
+When a check's output cannot be stored, TORTURE removes its own partial copy,
+cuts each raw file over 64 MiB in place to the same first 16 MiB and last 48
+MiB, and writes the record once more. The check does not run again. If that
+write works, the entry is `persisted` or `truncated` and `detail` gives the
+first error. If not, the cut files stay at `temporaryPath`, and the entry says
+what no record does:
+
+- `check`: what `check-NNN.json` would have held about the run: the command,
+  candidate, times, `outcome` and `exitStatus`. `torture review` saves it with
+  the result; `torture run` only prints it.
+- `temporaryStreams`: for each stream, the size and SHA-256 of the whole, the
+  bytes left out, which range the file holds at which `fileOffset`, and a
+  `state`. `whole` and `truncated` describe what is left. `missing` means the
+  check had replaced its file. `unmeasured` means the file could not be read:
+  nothing is claimed about it, and it may be over the limit. An `error` on
+  another state means that cutting the file failed. It then keeps its full
+  length, over the limit, because shortening it would drop the end of the
+  output. `parts` lists the ranges that are still the original output, and
+  leaves out what the failed cut overwrote.
+
+After `check-processes-not-contained`, a process that is still running can write more.
+Up to 128 MiB can stay per check, and more when a cut failed, so on a nearly
+full disk a later check or the packet can still fail for lack of space.
+
+An `incomplete` capture does not change a verified route. If the artifact
+directory cannot hold a capture at all, the run stops before the first check
+with `capture-storage-unavailable`.
+
+Code that calls the kernel with its own artifact store and no `outDir` gets no
+capture, and its result has no `evidenceCapture`. The commands never do this.
+
+Not covered: output still in memory when TORTURE itself is killed, a critic's
+output during the call, files a check wrote elsewhere, and output a runtime
+never sent. TORTURE records no environment variables, but raw output can hold
+whatever a check or the critic printed, including a secret.
+
+### Collecting the records
+
+The records are on this machine only. Before the machine or session goes away,
+make a checksummed archive and move it somewhere you are allowed to keep it.
+For `torture review` one directory holds everything:
+
+```sh
+umask 077
+run=<artifacts.directory>
+name=$(basename "$run")
+(cd "$run" && find . -type f -exec sha256sum {} +) > "$name.SHA256SUMS"   # macOS: shasum -a 256
+tar -czf "$name.tar.gz" -C "$(dirname "$run")" "$name"
+sha256sum "$name.tar.gz" "$name.SHA256SUMS"
+```
+
+Run it outside the source repository. For `torture run`, archive both the run
+directory and `evidenceCapture.directory`. Add any `temporaryPath`. An archive
+on the same machine is still a local copy; it is durable only once it is
+stored elsewhere. The archive holds source, diffs and raw output, so TORTURE
+never uploads it, and an agent needs your permission to.
 
 ## Interruption and recovery
 

@@ -123,7 +123,14 @@ passed on.
 
 ### Records
 
-Packets and receipts are written to `~/.torture/runs` and are lost when the
-container is reclaimed. Ask Claude to attach the packet and receipt if you
-want to keep them. Think before committing them: the packet holds source,
-diffs and check output.
+Run records are written to `~/.torture/runs`, inside the container, and are lost
+when it is reclaimed. They include what the checks and the critic returned, also
+when a run stopped without a packet or receipt; see
+[what is captured](high-level-review.md#what-is-captured). The skill tells
+Claude to make a checksummed archive of them before it reports, following
+[collecting the records](high-level-review.md#collecting-the-records).
+
+That archive is still in the container. It is kept only once you have it
+elsewhere, for example attached to the conversation and downloaded. Claude asks
+before it exports anything, because the records hold source, diffs and raw
+output. Do not commit them.

@@ -14,12 +14,25 @@ Skill version 0.3.1. This reference must match the `skillVersion` in `SKILL.md` 
 
 Exit 21 from `torture review` is always a verified `BLOCKED`. Never infer a route from an exit code, and never take one from `stages`.
 
-| Route | Meaning |
-| --- | --- |
-| `APPROVED` | No material issue was found for this mission against this packet. |
-| `LOOP` | Report the critic's findings as its claims; see [findings are the critic's claims](#findings-are-the-critics-claims). An `EVIDENCE_GAP` finding asks for evidence; it does not say the work is wrong. |
-| `BLOCKED` | The review could not reach an admissible decision. Report the cause named by `routeReason`. |
-| `ESCALATE` | Return the identified decision to its owner. |
+## Route meanings
+
+A route describes how the review came out. The codes are kept for compatibility and are not instructions to you: none of them tells you to repair, repeat, contact someone or merge.
+
+| Route | Meaning | Report |
+| --- | --- | --- |
+| `APPROVED` | No material issue found in this review, for this mission against this packet. Not proof of correctness or permission to merge. | The bounded result, with its scope and omissions. |
+| `LOOP` | Repairable findings. | The critic's findings as its claims; see [findings are the critic's claims](#findings-are-the-critics-claims). An `EVIDENCE_GAP` finding asks for evidence; it does not say the work is wrong. |
+| `BLOCKED` | No admissible review decision. The code alone does not show that the work is wrong. | The cause named by `routeReason`, and any judgment or findings the receipt holds. |
+| `ESCALATE` | Human decision required. | The decision, and who owns it if you know. The code does not tell you to contact anyone. |
+
+Keep these apart:
+
+- **Verdict and route.** `PASS`, `FAIL` and `UNSUPPORTED` are the critic's verdicts on single criteria and claims. The route is the kernel's outcome for the whole review. `UNSUPPORTED` means not shown, and `FAIL` means contradicted.
+- **`BLOCKED` and a stop.** With `route: null` there is no route: name the `problem`, and do not call it `BLOCKED`.
+- **Route and status.** A failure after verification, such as refused cleanup, leaves the route set while `status` is `operational-failure`. Report both.
+- **`criticRouting.returnTo`** in a receipt (`Worker`, `Planner`, `Human`, `Landing`) is a label checked for consistency. `Landing` is not permission to merge, and `Human` does not tell you to hand work over.
+
+Every other term is in the glossary, `docs/glossary.md` in the installed `torture` package (the directory that holds `dist/cli.js`).
 
 ## Fields
 
@@ -33,7 +46,8 @@ Exit 21 from `torture review` is always a verified `BLOCKED`. Never infer a rout
 - `scope`: source, base, original candidate, exact candidate, `candidateTree`, `temporaryCommit`, `changedFiles`, `includedUntracked`, `omittedEvidence`, `inputSha256` (the hash of your review input the token was issued for), `ignoredFiles` and the `token`. The token covers all of these except the exact candidate id and the fixed `ignoredFiles` text.
 - `cleanup`: the guarded cleanup result. `cleanup: "removed"` means the disposable repository was removed. A refusal (top-level `problem: "cleanup-refused"`; the cleanup result's own `problem` names the guard) leaves it in place. An unexpected failure (`cleanup-failed`) may leave it partly removed. Report either, and never delete the subject by name or path.
 - `persistence.terminal` and `persistence.errors`: whether the final record was persisted and which record writes failed. Do not claim a persisted final report when `terminal` is `unpersisted`, even if packet/receipt verification succeeded. An unexpected cleanup exception may leave a default cleanup field despite a prepared subject; inspect `failedStage`, `stages.preparation` and retained records before claiming removal or that nothing was prepared.
-- `artifacts`: paths of the retained records (`directory`, `input`, `doctor`, `preparation`, `scope`, `intent`, `run`, `handoff`, `cleanup`, `final`, `packet`, `receipt`), present only for records actually written. `packet` and `receipt` appear only for a verified review; a packet kept by a stop is at `stages.run.packetPath`.
+- `artifacts`: paths of the retained records (`directory`, `input`, `doctor`, `preparation`, `scope`, `intent`, `run`, `handoff`, `cleanup`, `final`, `capture`, `packet`, `receipt`), present only for records actually written. `packet` and `receipt` appear only for a verified review; a packet kept by a stop is at `stages.run.packetPath`.
+- `evidenceCapture`: what was stored of the checks and the critic call, whatever the outcome; `null` when nothing ran. See [captured evidence](#captured-evidence).
 - `authority`, `nextAction`: what the result does not authorize, and the next step it supports. After a stop in the run (`failedStage: "run"`), `nextAction` follows `invocation.state`, and names a kept packet when one validated. That packet is a record for diagnosis, not a review.
 - `packetInspection`: present only with `--inspect-packet`; see [packet inspection](#packet-inspection).
 - `stages`: the raw output of each stage, for diagnosis and for the details below. An `exitCode` inside a stage (`stages.doctor`, `stages.preparation`, `stages.run`, `stages.handoff`, `stages.cleanup`) is that low-level command's own code, not a review exit code: for example, `stages.handoff.exitCode` `21` means lifecycle incomplete, not `BLOCKED`. Read the review's outcome from the top level.
@@ -92,7 +106,35 @@ A criterion whose text begins `Inferred from the request:` is the caller's infer
 
 ## Retention and diagnostic failures
 
-Report `artifacts.directory`, the actual packet/receipt paths when present, verification state and cleanup outcome together. Run records are retained outside the prepared subject under `$TORTURE_HOME/runs`, otherwise `~/.torture/runs`, or the explicit `--out` destination. TORTURE never auto-prunes them. Ownership-guarded cleanup removes only the disposable prepared subject; its removal does not mean the packet or receipt was deleted. Do not change that cleanup policy or preserve a checkout merely because a receipt is missing.
+Report `artifacts.directory`, the actual packet/receipt paths when present, verification state and cleanup outcome together. Run records are retained outside the prepared subject under `$TORTURE_HOME/runs`, otherwise `~/.torture/runs`, or the explicit `--out` destination. TORTURE never auto-prunes them, and neither should you. Ownership-guarded cleanup removes only the disposable prepared subject; its removal does not mean the packet or receipt was deleted. Do not change that cleanup policy or preserve a checkout merely because a receipt is missing.
+
+### Captured evidence
+
+`artifacts.capture` is a directory with the raw output of every check that ran and of the critic call. It is written before the packet is built or the judgment is read, so it is there after `packet-over-budget`, `evidence-not-utf8`, a refused judgment, a failed reviewer or a receipt that could not be written. Start with these files:
+
+- `check-NNN.json`, from `000` in declared order: how each check ended, with the size and SHA-256 of `check-NNN/stdout` and `check-NNN/stderr`. A check named in `capture.json` without a record did not finish or did not run.
+- `admission.json`: whether a packet was persisted or refused, and why. Captured output was shown to the critic only as far as the packet holds it. Never report the rest as reviewed evidence.
+- `critic.json`, `critic/stdout`, `critic/stderr` and `critic/output`: what the reviewer returned. It is not a verified judgment. `critic-started.json` alone means the call was entered and its return was not kept: treat the invocation as `indeterminate`.
+- `unpersisted-receipt.json`: a receipt value that could not be stored in its place. It is not verified and gives no authority to call a critic again.
+
+`evidenceCapture.state` `persisted` means all of it is stored on this machine. For `incomplete`, report each entry that is `truncated`, `missing` or `failed`, with its `detail`. A `temporaryPath` names a directory with the only copy left of some output, in temporary storage: collect it first. A failed check entry has `check`, with the command, `outcome` and `exitStatus`: report them, because there may be no other record of how that check ended. Its copy is cut to the same limit; `temporaryStreams` gives the size and SHA-256 of the whole and what each file still holds, so report `omittedBytes` over 0 as lost output and `unmeasured` as unknown. A failed `critic` entry with a `path` means only the reviewer's answer file was not stored; the other streams are in the capture. `partialFiles` are what a failed write left and may be incomplete.
+
+### Collecting the records
+
+Do this before you report when the machine or session may go away, and always in a Claude cloud session. Run it outside the source repository, and add any `temporaryPath`:
+
+```sh
+umask 077
+run=<artifacts.directory>
+name=$(basename "$run")
+(cd "$run" && find . -type f -exec sha256sum {} +) > "$name.SHA256SUMS"   # macOS: shasum -a 256
+tar -czf "$name.tar.gz" -C "$(dirname "$run")" "$name"
+sha256sum "$name.tar.gz" "$name.SHA256SUMS"
+```
+
+Report the archive's path and SHA-256, and which of these is true: the records are only on this machine, or a copy was exported, and where. An archive in a container is lost with the container. The records hold source, diffs and raw output, which can include a secret a check printed. Export them only with the human's permission, and never commit them.
+
+### Early and diagnostic failures
 
 Early input/readiness failures can happen before an artifact directory exists. Later failures may leave only some records. Inspect the structured output and actual paths; do not invent an artifact path or receipt. Before citing a packet or receipt path as a retained record, confirm the file exists; if it does not, report the path as listed but missing. Say "no receipt was produced" when that is what the observed stage establishes, or "receipt persistence was not established" when output is incomplete. A locally retained path is not proof of archival or accessibility from another session or host. Identify known transient locations and state when host lifetime is unknown; never copy source or artifacts to another destination without authority.
 
@@ -102,7 +144,7 @@ For a diagnostic failure, record the stage/command, observed problem, relevant n
 
 Write the summary from the review result. If you discuss individual criterion or claim verdicts, read the persisted receipt's `judgment.obligationVerdicts` at `artifacts.receipt`; their indices count from 0 in the packet's criteria and claims, so `criterion:0` is the first. For the human, quote or summarize the criterion or claim beside its address and never give a bare number. Older critics wrote "criterion 1" for `criterion:1`; check which entry they meant. Never re-derive a route, a lifecycle state or a verification state. If the lifecycle is `incomplete` or `unverified`, say so first.
 
-- **Route or stop:** always report `status`; include `problem`, `detail` and `failedStage` for a failure or stop, plus `route` and `routeReason` when set. Never replace a terminal failure with a route alone.
+- **Route or stop:** give the outcome in words before the code, for example "repairable findings (`LOOP`)". Always report `status`; include `problem`, `detail` and `failedStage` for a failure or stop, plus `route` and `routeReason` when set. Never replace a terminal failure with a route alone.
 - **Claim tested:** the mission and criteria from your input, and the worker claims.
 - **Findings, cause or refusal:** `findings`, as the critic's claims, with each example labelled as above; for a `BLOCKED` route, the cause from `routeReason`; for `invalid-judgment`, the refused rules from `review.judgmentValidation`, marked as verified or as recorded only.
 - **Unestablished claims:** every `unsupportedClaims` and `unmetObligations` entry, apart from the findings.

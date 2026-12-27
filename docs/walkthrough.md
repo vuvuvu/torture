@@ -265,7 +265,7 @@ its first 2000 and last 6000 bytes, joined by a marker
 giving the bytes omitted from the middle and the output's real size. The
 marker is added beyond the 8000 bytes, as the earlier marker was. The
 tail gets most of the budget because test runners print failures and totals
-last; a failure printed only in the omitted middle is not recorded. Each cut
+last; a failure printed only in the omitted middle is not in the packet. Each cut
 falls between UTF-8 characters, so up to three bytes fewer may be kept on
 each side, and the marker gives the counts actually kept. Receipts written
 by earlier kernels, whose packets kept only the first 8000 bytes, still
@@ -277,8 +277,13 @@ The recorded bytes must be valid UTF-8, under the same rule as Stage 2. If
 those of either stream are not, the run stops with `evidence-not-utf8`, whose
 detail names the stream, the command and how the check ended. No later check
 runs, and no packet or receipt is written. A check stopped in the middle of
-writing a character can cause this too. Bytes in the omitted middle are not
-recorded, so they are not examined.
+writing a character can cause this too. Bytes in the omitted middle do not
+enter the packet, so they are not examined.
+
+Before any of this, the raw files are copied to the cycle's capture directory,
+so a refusal here or a packet over budget later does not lose them. The packet
+and the critic do not use that copy. See
+[what is captured](high-level-review.md#what-is-captured).
 
 Writing output to files has two consequences. Output is not capped while
 the check runs, so a runaway check can fill the disk until its timeout
@@ -527,7 +532,8 @@ reviewed. The adapters request non-editing execution: `claude` uses plan
 mode with restricted tool access, no session persistence and an
 inline output schema; `codex` runs ephemeral, config-ignoring, in a
 read-only sandbox, writing its structured answer to a file. After the
-call, the scratch directory is deleted. The extraction step
+call, what the runtime returned is copied raw to the cycle's capture
+directory and the scratch directory is deleted. The extraction step
 (`extractJudgment`) pulls the judgment out of the runtime's output format
 and accepts it only if it is judgment-shaped; token usage is summarized
 when the runtime reports it.
@@ -607,10 +613,11 @@ judgment to one packet by hash. The contradiction rules encode the
 review contract: **APPROVED with even one minor finding is invalid** —
 findings are for material problems, so a proportionate approval records
 none; APPROVED requires all-PASS checked evidence and no failed packet
-checks; `APPROVED` must route to Landing, non-approval must not, `LOOP`
-requires at least one finding, and `ESCALATE` must
-route to a human. A `minor` finding is still a material problem that must
-be resolved before approval, only narrower in consequence.
+checks; `LOOP` requires at least one finding. The judgment's `returnTo` is a
+consistency label, not an instruction: `APPROVED` must carry `Landing`,
+non-approval must not, and `ESCALATE` must carry `Human`. A `minor` finding is
+still a material problem that must be resolved before approval, only narrower
+in consequence.
 
 These rules judge what the critic recorded, plus the packet's own check
 results, which the kernel reads directly: a failed or timed-out declared
@@ -809,7 +816,8 @@ Under normal TORTURE operation, the artifact store grows by adding run
 directories under the durable default root (`$TORTURE_HOME/runs`, else
 `~/.torture/runs`) or the caller's `--out`: one owner-only directory per
 cycle, named by creation time and packet-hash prefix, holding `packet.json`
-and, for reviewed cycles, one `receipt-<id>.json`. Packet and receipt stay
+and, for reviewed cycles, one `receipt-<id>.json`. A `capture-<random>`
+directory beside it holds the raw check and critic output. Packet and receipt stay
 together because verifying the receipt needs the packet. Run directories
 are retained after the disposable review repository, check extractions and
 critic scratch are gone; TORTURE never prunes them. TORTURE refuses to

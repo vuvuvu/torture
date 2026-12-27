@@ -33,7 +33,9 @@ import type {
 } from "./core/types.ts";
 import type { SnapshotReaderPort } from "./ports/snapshot-reader.ts";
 import type { ArtifactStorePort, WriteOutcome } from "./ports/artifact-store.ts";
+import type { CriticCallIdentity, EvidenceCapturePort, EvidenceCaptureSummary } from "./ports/evidence-capture.ts";
 import type { CriticRequest, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "./ports/reviewer-runtime.ts";
+import { createFsEvidenceCapture } from "./adapters/fs-evidence-capture.ts";
 import { createGitSnapshotReader, readSnapshotEvidence } from "./adapters/git-snapshot-reader.ts";
 import { createFsArtifactStore, resolveDefaultArtifactRoot } from "./adapters/fs-artifact-store.ts";
 import { configurationSupport, resolveReviewer, type RuntimeResolution } from "./adapters/reviewer/resolve.ts";
@@ -116,6 +118,11 @@ interface CycleOutcomeFields {
   packetSha256?: string;
   packetPath?: string;
   receiptPath?: string;
+  // What was kept of the checks and the critic call, whatever the outcome.
+  // Absent when nothing was executed, or when an injected store without
+  // outDir gives the kernel no directory to keep it in. It says nothing about
+  // what the packet holds or the critic was shown.
+  evidenceCapture?: EvidenceCaptureSummary;
 }
 
 // Persist-or-return: the durable status of an already constructed
@@ -184,7 +191,8 @@ function persistReceipt(store: ArtifactStorePort, runDir: string, receipt: Revie
 // failures, and a review workspace found changed after evidence capture. It is not a review route, builds and writes no receipt, reports
 // `route: null` with its `problem`, and keeps the existing exit code. A route
 // is derived only by deriveRoute, after the critic boundary and the exit
-// observation, and a receipt is built from it.
+// observation, and a receipt is built from it. What the checks printed is
+// kept apart from the route and the packet; see evidenceCapture.
 // Reference: docs/integration-protocol.md "Routes and operational failure";
 // pinned by tests/review.ts INV-2 and tests/protocol-conformance.ts R9, P1.
 export const OPERATIONAL_FAILURE_EXIT_CODE = ROUTE_EXIT_CODES.BLOCKED;
@@ -216,6 +224,7 @@ interface CycleProgress {
   packetPath?: string;
   route?: Route;
   routeReason?: string;
+  capture?: EvidenceCapturePort;
 }
 
 export function readKernelVersion(): string {
@@ -259,7 +268,7 @@ export function policyIdentityFor(invocation: RuntimeInvocation, packetSha256: s
   };
 }
 
-function executeReviewer(runtime: ReviewerRuntimePort, request: CriticRequest, packetSha256: string, progress: CycleProgress): {
+function executeReviewer(runtime: ReviewerRuntimePort, request: CriticRequest, packetSha256: string, progress: CycleProgress, call: { version: string | null; packetPath: string }): {
   invocationFlags: string[];
   policyIdentity: PolicyIdentity | null;
   invocationResult: RuntimeInvocationResult;
@@ -291,12 +300,28 @@ function executeReviewer(runtime: ReviewerRuntimePort, request: CriticRequest, p
   // The invocation boundary: entering invoke makes the state indeterminate
   // until it returns a classified result.
   progress.reviewerInvocation = "indeterminate";
+  const identity: CriticCallIdentity = { runtime: runtime.name, ...call, packetSha256, startedAt: new Date().toISOString() };
+  const startedAt = performance.now();
+  // Kept as it returned, before it is parsed or judged and before the scratch
+  // directory goes, so a refused or failed return can still be read.
+  const keepReturn = (execution: Record<string, unknown>, result?: RuntimeInvocationResult) => progress.capture?.saveCriticReturn(identity, {
+    durationMs: Math.round(performance.now() - startedAt),
+    execution,
+    stdout: result === undefined ? null : result.raw?.stdout ?? Buffer.from(result.stdout, "utf8"),
+    stderr: result === undefined ? null : result.raw?.stderr ?? Buffer.from(result.stderr, "utf8"),
+    decodedOnly: result !== undefined && result.raw === undefined,
+    outputTruncated: result?.raw?.truncated === true,
+    outputPath: request.outputPath
+  });
+  progress.capture?.saveCriticStarted(identity);
   try {
     invocationResult = runtime.invoke(request, invocation);
   } catch (error) {
+    keepReturn({ status: "threw", detail: firstLine(error) });
     return { invocationFlags, policyIdentity, invocationResult: adapterFailure(error), isolation, judgment: null, outputBounded: "", usage: null };
   }
   progress.reviewerInvocation = "invoked";
+  keepReturn({ ...executionFrom(invocationResult) }, invocationResult);
   try {
     const extracted = runtime.extractJudgment(invocationResult, request);
     return {
@@ -375,8 +400,8 @@ export function runCycle(options: CycleOptions): CycleOutcome {
   const progress: CycleProgress = { reviewerInvocation: "not-invoked", prepared: false };
   const prepareOnly = options.prepareOnly === true;
   try {
-    const staged = prepareCycleSteps(options, progress);
-    return withMode("readyForCritic" in staged ? criticCycleSteps(staged, progress, false) : staged, prepareOnly);
+    const staged = prepareAndRecordAdmission(options, progress);
+    return finished("readyForCritic" in staged ? criticCycleSteps(staged, progress, false) : staged, progress, prepareOnly);
   } catch (error) {
     return internalErrorOutcome(error, progress, prepareOnly);
   }
@@ -408,12 +433,12 @@ export async function runCycleWithPacketInspection(options: CycleOptions, inspec
   const progress: CycleProgress = { reviewerInvocation: "not-invoked", prepared: false };
   const prepareOnly = options.prepareOnly === true;
   try {
-    const staged = prepareCycleSteps(options, progress, true);
-    if (!("readyForCritic" in staged)) return withMode(staged, prepareOnly);
+    const staged = prepareAndRecordAdmission(options, progress, true);
+    if (!("readyForCritic" in staged)) return finished(staged, progress, prepareOnly);
     const { packet, packetPath } = staged;
-    const stop = (problem: string, detail: string) => withMode(operationalFailure({
+    const stop = (problem: string, detail: string) => finished(operationalFailure({
       prepared: true, problem, detail, packetSha256: packet.packetSha256, packetPath
-    }), prepareOnly);
+    }), progress, prepareOnly);
     let verdict: PacketInspectionVerdict;
     try {
       verdict = await inspect({ packetPath, packetSha256: packet.packetSha256 });
@@ -434,7 +459,7 @@ export async function runCycleWithPacketInspection(options: CycleOptions, inspec
     }
     const changed = persistedPacketChange(staged);
     if (changed !== null) return stop("packet-changed-during-inspection", changed);
-    return withMode(criticCycleSteps(staged, progress, true), prepareOnly);
+    return finished(criticCycleSteps(staged, progress, true), progress, prepareOnly);
   } catch (error) {
     return internalErrorOutcome(error, progress, prepareOnly);
   }
@@ -445,15 +470,38 @@ function firstLine(error: unknown): string {
   return (message.split("\n")[0] ?? "").slice(0, INTERNAL_ERROR_DETAIL_LIMIT);
 }
 
-function withMode(outcome: CycleOutcome, prepareOnly: boolean): CycleOutcome {
-  return prepareOnly ? { ...outcome, prepareOnly, route: null, routeReason: undefined } : { ...outcome, prepareOnly };
+function finished(outcome: CycleOutcome, progress: CycleProgress, prepareOnly: boolean): CycleOutcome {
+  return withCapture(prepareOnly ? { ...outcome, prepareOnly, route: null, routeReason: undefined } : { ...outcome, prepareOnly }, progress);
+}
+
+function withCapture(outcome: CycleOutcome, progress: CycleProgress): CycleOutcome {
+  const evidenceCapture = progress.capture?.summary();
+  return evidenceCapture === undefined ? outcome : { ...outcome, evidenceCapture };
+}
+
+// Capture and admission are separate facts: the checks' output is already
+// kept, and this adds what was decided about the packet, refusals included.
+function prepareAndRecordAdmission(options: CycleOptions, progress: CycleProgress, inspected = false): CycleOutcome | ReadyCycle {
+  try {
+    const staged = prepareCycleSteps(options, progress, inspected);
+    if (progress.prepared) {
+      progress.capture?.saveAdmission({ state: "packet-persisted", packetSha256: progress.packetSha256, packetPath: progress.packetPath });
+    } else if (!("readyForCritic" in staged)) {
+      const { problem, detail, violations, packetSha256 } = staged;
+      progress.capture?.saveAdmission({ state: "refused", problem, detail, violations, packetSha256 });
+    }
+    return staged;
+  } catch (error) {
+    progress.capture?.saveAdmission({ state: "refused", problem: "internal-error", detail: firstLine(error) });
+    throw error;
+  }
 }
 
 function internalErrorOutcome(error: unknown, progress: CycleProgress, prepareOnly: boolean): CycleOutcome {
   // Recoverable unexpected exceptions only: a host or process failure that
   // prevents this code from running produces no structured result.
   const detail = firstLine(error);
-  return {
+  return withCapture({
     prepared: progress.prepared,
     prepareOnly,
     route: progress.route ?? null,
@@ -464,7 +512,7 @@ function internalErrorOutcome(error: unknown, progress: CycleProgress, prepareOn
     detail: detail.length > 0 ? detail : undefined,
     packetSha256: progress.packetSha256,
     packetPath: progress.packetPath
-  };
+  }, progress);
 }
 
 // Re-read after the pause through the store that wrote it: the persisted
@@ -637,18 +685,27 @@ function prepareCycleSteps(options: CycleOptions, progress: CycleProgress, inspe
     knownRisks: intent.knownRisks ?? [],
     omittedEvidence: intent.omittedEvidence ?? []
   };
+  // The base is known here to be outside the review repository. Nothing is
+  // created until the first check is about to run.
+  if (artifactBase !== undefined) {
+    progress.capture = createFsEvidenceCapture({
+      baseDir: artifactBase,
+      declared: { kernelVersion, repo: intent.repo, ...(intent.snapshot ? {} : { base: intent.base }), candidate: intent.candidate, prepareOnly: options.prepareOnly === true, checks: intent.checks }
+    });
+  }
   const packetLimit = intent.snapshot ? Math.min(maxPacketBytes, 180000) : maxPacketBytes;
   // The same subject and limit go to this refusal and to the exact decision
   // on the assembled packet, so the first can never refuse what the second
   // would admit.
   const beforeChecks = (evidence: CapturedEvidence) => refuseBeforeChecks({ subject, evidence, maxPacketBytes: packetLimit });
-  const evidenceOutcome = intent.snapshot ? readSnapshotEvidence(entry.repoRoot, intent.snapshot, intent.checks, beforeChecks) : reader.readEvidence({
+  const evidenceOutcome = intent.snapshot ? readSnapshotEvidence(entry.repoRoot, intent.snapshot, intent.checks, beforeChecks, progress.capture) : reader.readEvidence({
     repo: intent.repo,
     base: intent.base!,
     candidate: intent.candidate,
     checks: intent.checks,
     supportingFiles: intent.supportingFiles ?? [],
-    beforeChecks
+    beforeChecks,
+    capture: progress.capture
   });
   if (!evidenceOutcome.ok) {
     return operationalFailure({ problem: evidenceOutcome.problem, detail: evidenceOutcome.detail });
@@ -796,7 +853,7 @@ function criticCycleSteps(ready: ReadyCycle, progress: CycleProgress, afterInspe
       timeoutMs: liveReview.reviewerTimeoutMs,
       ...(configuration === undefined ? {} : { configuration })
     };
-    attempt = executeReviewer(runtime, request, packet.packetSha256, progress);
+    attempt = executeReviewer(runtime, request, packet.packetSha256, progress, { version: probe.version, packetPath });
   } finally {
     rmSync(scratchDir, { recursive: true, force: true });
   }
@@ -867,6 +924,7 @@ function criticCycleSteps(ready: ReadyCycle, progress: CycleProgress, afterInspe
   });
   const receiptPersistence = persistReceipt(store, runDir, receipt);
   if (receiptPersistence.state === "unpersisted") {
+    progress.capture?.saveUnpersistedReceipt(receipt);
     return {
       prepared: true,
       prepareOnly: false,

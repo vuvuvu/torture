@@ -141,7 +141,8 @@ needs a runtime name, not a missing, empty or option value.
 ### The packet is over budget
 
 `packet-over-budget` means the evidence does not fit the limit (180,000
-canonical bytes by default). No critic was invoked and no packet was kept.
+canonical bytes by default). No critic was invoked and no packet was kept. If
+checks ran, their full output is in the capture directory the result names.
 TORTURE never trims evidence to fit. When `detail` says the packet "would be at
 least" some size, no check ran: the diff, supporting files and input are too
 large on their own. When it gives the packet's exact size, the finished packet
@@ -151,6 +152,18 @@ files or line ranges the review does not need, or split the change and review
 each part. For a change review you can also raise `--max-packet-bytes`, which
 keeps the scope token valid; a pinned snapshot is held to 180,000. Do not
 narrow the mission or criteria to fit without the authority to change them.
+
+### The artifact directory cannot hold a capture
+
+`capture-storage-unavailable` means TORTURE could not create a directory for
+the check results under the artifact root or `--out`; `detail` gives the system
+error. No check ran and no critic was invoked. Fix the path, its permissions or
+the free space, then start again.
+
+An `evidenceCapture` entry with `state: "failed"` is different: a check or the
+critic ran and its output could not be stored. Copy the files at its
+`temporaryPath` and `partialFiles` first, then fix the storage. See
+[what is captured](high-level-review.md#what-is-captured).
 
 ### A declared check changed the review repository
 

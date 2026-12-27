@@ -133,32 +133,33 @@ export function spawnDetached({
   cwd: string;
   timeoutMs: number;
 }): RuntimeInvocationResult {
-  const { status, signal, errorCode, stdout, stderr } = runContained({
+  const { status, signal, errorCode, stdout, stderr, stdoutBytes, stderrBytes, outputTruncated } = runContained({
     command, args, cwd,
     stdio: ["ignore", "pipe", "pipe"],
     timeoutMs: Number.isSafeInteger(timeoutMs) && timeoutMs > 0 ? timeoutMs : 600000,
     maxBuffer: 64 * 1024 * 1024
   });
+  const output = { stdout, stderr, raw: { stdout: stdoutBytes, stderr: stderrBytes, truncated: outputTruncated } };
 
   if (errorCode === "ETIMEDOUT") {
-    return { status: "failed", failureReason: "timed-out", exitStatus: status, signal, errorCode, stdout, stderr };
+    return { status: "failed", failureReason: "timed-out", exitStatus: status, signal, errorCode, ...output };
   }
   if (errorCode !== null) {
     const failureReason = errorCode === "ENOENT" || errorCode === "EACCES" || errorCode === "EPERM"
       ? "spawn-failed"
       : "adapter-error";
-    return { status: "failed", failureReason, exitStatus: status, signal, errorCode, stdout, stderr };
+    return { status: "failed", failureReason, exitStatus: status, signal, errorCode, ...output };
   }
   if (signal !== null) {
-    return { status: "failed", failureReason: "signalled", exitStatus: status, signal, errorCode: null, stdout, stderr };
+    return { status: "failed", failureReason: "signalled", exitStatus: status, signal, errorCode: null, ...output };
   }
   if (status !== null && status !== 0) {
-    return { status: "failed", failureReason: "nonzero-exit", exitStatus: status, signal: null, errorCode: null, stdout, stderr };
+    return { status: "failed", failureReason: "nonzero-exit", exitStatus: status, signal: null, errorCode: null, ...output };
   }
   if (status === 0) {
-    return { status: "completed", failureReason: null, exitStatus: 0, signal: null, errorCode: null, stdout, stderr };
+    return { status: "completed", failureReason: null, exitStatus: 0, signal: null, errorCode: null, ...output };
   }
-  return { status: "failed", failureReason: "adapter-error", exitStatus: null, signal: null, errorCode: null, stdout, stderr };
+  return { status: "failed", failureReason: "adapter-error", exitStatus: null, signal: null, errorCode: null, ...output };
 }
 
 export function boundedOutput(raw: string): string {

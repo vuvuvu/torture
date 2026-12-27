@@ -68,7 +68,7 @@ function judgment(req: CriticRequest, status: JudgmentStatus): CriticJudgment {
   };
 }
 
-function runtime(status: JudgmentStatus = "APPROVED", failure?: "throw" | "failed", onInvoke: () => void = () => {}): ReviewerRuntimePort {
+function runtime(status: JudgmentStatus = "APPROVED", failure?: "throw" | "failed", onInvoke: () => void = () => {}, changes: Partial<CriticJudgment> = {}): ReviewerRuntimePort {
   return {
     name: "stub",
     probe: () => ({ runtime: "stub", binaryPath: "stub", version: "0.0.0", authenticated: true, admitted: true, warnings: [], errors: [] }),
@@ -82,7 +82,7 @@ function runtime(status: JudgmentStatus = "APPROVED", failure?: "throw" | "faile
         ? { status: "failed", failureReason: "nonzero-exit", exitStatus: 7, signal: null, errorCode: null, stdout: "", stderr: "fixture failed" }
         : { status: "completed", failureReason: null, exitStatus: 0, signal: null, errorCode: null, stdout: "", stderr: "" };
     },
-    extractJudgment: (_result, req) => ({ judgment: failure ? null : judgment(req, status), outputBounded: "", usage: null })
+    extractJudgment: (_result, req) => ({ judgment: failure ? null : { ...judgment(req, status), ...changes }, outputBounded: "", usage: null })
   };
 }
 
@@ -538,6 +538,85 @@ try {
         }
       }
       removed(outcome);
+    }
+  });
+  // The codes read like orders, so the human output says what each one means.
+  // Each row is a real pipeline result with a stub critic. The pairs that are
+  // easy to confuse must read differently, and the JSON result must carry the
+  // code alone. This pins the words; it does not show that a reader, human or
+  // agent, understands them.
+  // Reference: docs/glossary.md "Outcomes that look alike"; docs/routes.md.
+  await test("human output tells look-alike outcomes apart and leaves the JSON result alone", async () => {
+    const answering = (status: JudgmentStatus, changes: Partial<CriticJudgment>, extra: Partial<Parameters<typeof runCycle>[0]> = {}): NonNullable<ReviewDependencies["cycle"]> => (options) => {
+      cycles += 1;
+      const stub = runtime(status, undefined, undefined, changes);
+      return runCycle({ ...options, resolveRuntime: () => ({ ok: true, runtime: stub, probes: [stub.probe()] }), ...extra });
+    };
+    const verdicts = (claim: "FAIL" | "UNSUPPORTED", evidence: string): Partial<CriticJudgment> => ({ obligationVerdicts: [
+      { obligation: "criterion", index: 0, result: "PASS", evidence: "Fixture diff and check." },
+      { obligation: "claim", index: 0, result: claim, evidence }
+    ] });
+    const gap = { unsupportedOrAmbiguousClaims: [{ claim: "claim:0 (I changed a.txt)", status: "UNSUPPORTED" as const, requiredResolution: "The author record." }] };
+    const finding = (faultDomain: "EVIDENCE_GAP" | "IMPLEMENTATION_DEFECT", issue: string) => ({ findings: [{
+      severity: "major" as const, faultDomain, confidence: "HIGH" as const, issue, evidence: "Fixture diff.",
+      requiredAction: "Fixture action.", requiredEvidence: "Fixture evidence.", suggestedResolution: "Fixture resolution."
+    }] });
+    const APPROVED = "Meaning: no material issue found in this review. This is not proof that the work is correct, and not permission to merge.";
+    const LOOP = "Meaning: repairable findings. A finding can ask for missing evidence rather than report a defect. TORTURE repairs and retries nothing.";
+    const BLOCKED = "Meaning: no admissible review decision. ";
+    const CAUSE = `${BLOCKED}The route reason names the cause. The code alone does not show that the work is wrong; any findings can still be useful.`;
+    const ESCALATE = "Meaning: human decision required. Identify the decision and who owns it. TORTURE contacts nobody.";
+    const refusedCleanup: NonNullable<ReviewDependencies["cleanup"]> = (options) => {
+      const real = cleanupSubject(options);
+      return { exitCode: 21, result: { ...real.result, cleanup: "refused", problem: "fixture-refusal" } } as typeof real;
+    };
+    const rows: { label: string; cycle: NonNullable<ReviewDependencies["cycle"]>; overrides?: Partial<ReviewRequest>; deps?: ReviewDependencies; status?: string; exit: number; route: string | null; lines: string[]; absent?: RegExp }[] = [
+      { label: "approval", cycle: cycle(), exit: 0, route: "APPROVED", lines: ["Route: APPROVED (valid-judgment)", APPROVED] },
+      { label: "contradicted claim", exit: 20, route: "LOOP",
+        cycle: answering("LOOP", { ...verdicts("FAIL", "a.txt says otherwise."), ...finding("IMPLEMENTATION_DEFECT", "a.txt contradicts the claim.") }),
+        lines: ["Route: LOOP (valid-judgment)", LOOP, "  1. [major, IMPLEMENTATION_DEFECT, HIGH] a.txt contradicts the claim.", "  - claim:0 [FAIL] I changed a.txt to candidate"], absent: /EVIDENCE_GAP|UNSUPPORTED/ },
+      { label: "repairable evidence gap", exit: 20, route: "LOOP",
+        cycle: answering("LOOP", { ...verdicts("UNSUPPORTED", "The packet does not show who changed it."), ...gap, ...finding("EVIDENCE_GAP", "The author record is not in the packet.") }),
+        lines: ["Route: LOOP (valid-judgment)", LOOP, "  1. [major, EVIDENCE_GAP, HIGH] The author record is not in the packet.", "  - claim:0 [UNSUPPORTED] I changed a.txt to candidate"], absent: /IMPLEMENTATION_DEFECT|\[FAIL\]/ },
+      { label: "critic's own BLOCKED, without findings", exit: 21, route: "BLOCKED",
+        cycle: answering("BLOCKED", { ...verdicts("UNSUPPORTED", "No record exists."), ...gap, findings: [] }),
+        lines: ["Route: BLOCKED (valid-judgment)", `${BLOCKED}The critic chose this itself, in a valid judgment. Read what it says is missing. The code alone does not show that the work is wrong.`, "Findings: none recorded", "  - claim:0 [UNSUPPORTED] I changed a.txt to candidate"], absent: /route reason names/ },
+      { label: "refused judgment", exit: 21, route: "BLOCKED", cycle: cycle(), overrides: { input: { ...input, checks: [{ command: "exit 7" }] } },
+        lines: ["Route: BLOCKED (invalid-judgment)", CAUSE, "Refused judgment (rules as the receipt records them):"], absent: /critic chose this itself/ },
+      { label: "failed reviewer", exit: 21, route: "BLOCKED", cycle: cycle("APPROVED", "failed"),
+        lines: ["Route: BLOCKED (reviewer-nonzero-exit)", CAUSE], absent: /critic chose this itself/ },
+      { label: "human decision", exit: 22, route: "ESCALATE", cycle: cycle("ESCALATE"), lines: ["Route: ESCALATE (valid-judgment)", ESCALATE] },
+      { label: "operational stop", status: "operational-failure", exit: 24, route: null, cycle: cycle(), overrides: { maxPacketBytes: 10 },
+        lines: ["Route: none (no verified review route)"], absent: /Meaning:|APPROVED|LOOP|BLOCKED|ESCALATE/ },
+      { label: "approval, then cleanup refused", status: "operational-failure", exit: 24, route: "APPROVED", cycle: cycle(), deps: { cleanup: refusedCleanup },
+        lines: ["TORTURE review: operational-failure (exit 24)", "Route: APPROVED (valid-judgment)", APPROVED, "Cleanup: refused (fixture-refusal)"] },
+      { label: "receipt not saved", status: "operational-failure", exit: 24, route: null,
+        cycle: answering("APPROVED", {}, { artifactStore: { ...createFsArtifactStore(), writeReceipt: () => ({ ok: false, problem: "fixture-storage-refusal" }) } }),
+        lines: ["Route: none (no verified review route)"], absent: /Meaning:|Route: APPROVED/ }
+    ];
+    for (const row of rows) {
+      const outcome = await accepted(row.overrides ?? {}, { cycle: row.cycle, ...row.deps });
+      const before = JSON.stringify(outcome.result);
+      const human = renderHuman(outcome.result);
+      const lines = human.split("\n");
+      const tag = `${row.label}:\n${human}`;
+      const status = row.status ?? "review-completed";
+      assert.deepEqual([outcome.result.status, outcome.exitCode, outcome.result.route], [status, row.exit, row.route], tag);
+      assert.equal(lines[0], `TORTURE review: ${status} (exit ${row.exit})`, tag);
+      for (const line of row.lines) assert.ok(lines.includes(line), `missing ${JSON.stringify(line)} in ${tag}`);
+      if (row.absent !== undefined) assert.doesNotMatch(human, row.absent, tag);
+      // The meaning sits under the code; a failure stays on its own line.
+      const at = lines.findIndex((line) => line.startsWith("Route: "));
+      assert.equal(lines[at + 1]?.startsWith("Meaning: "), row.route !== null, tag);
+      if (status !== "review-completed") assert.ok(lines.some((line) => line.startsWith(`Problem: ${String(outcome.result.problem)}`)), tag);
+      assert.equal(JSON.stringify(outcome.result), before, `${row.label}: rendering changes no result`);
+      assert.doesNotMatch(before, /Meaning:|no admissible review decision|repairable findings/, `${row.label}: the JSON result carries the code alone`);
+      // A saved receipt still verifies, with the same code.
+      if (row.route !== null) {
+        const receipt = json(artifacts(outcome).receipt) as ReviewReceipt;
+        assert.equal(verifyReceipt({ packet: json(artifacts(outcome).packet) as ReviewPacket, receipt }).verified, true, tag);
+        assert.equal(receipt.route, row.route, tag);
+      }
     }
   });
   await test("failed declared check cannot be summarized as approval", async () => {
