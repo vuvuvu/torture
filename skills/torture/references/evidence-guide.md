@@ -1,6 +1,6 @@
 # Evidence guide
 
-Skill version 0.3.1. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
+Skill version 0.3.2. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
 
 A short checklist for steps 1, 2, 4 and 6 of the skill. It adds no field, command or authority; [intent preparation](intent-preparation.md) and [results and follow-up](results-and-follow-up.md) stay the rules. Steps 2 and 3 below select a change; for an explicitly requested pinned snapshot, use [its checklist](#inspecting-a-snapshot-packet) and [input rules](intent-preparation.md#pinned-snapshot-input) instead.
 
