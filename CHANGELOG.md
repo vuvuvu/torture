@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.3.2
+
+This changelog describes TORTURE **0.3.2**. The version in source does not
+establish registry publication: `npm view torture@0.3.2 version` shows whether
+npm has it. Upgrade the CLI and the copied skill together: the skill stops when
+the two versions differ.
 
 - `torture run` and `torture review` keep what the checks and the critic return
   raw, up to a size limit, before anything is decided about it. A packet over
@@ -30,11 +35,6 @@
   that look alike. The npm package includes it.
 
 ## 0.3.1
-
-This changelog describes TORTURE **0.3.1**. The version in source does not
-establish registry publication: `npm view torture@0.3.1 version` shows whether
-npm has it. Upgrade the CLI and the copied skill together: the skill stops when
-the two versions differ.
 
 - The critic is told which verdicts a packet needs. In pinned snapshot reviews
   it sometimes answered the criteria and left out the claims, and the whole
