@@ -1,3 +1,4 @@
+import { phaseProvenanceProblem } from "./adapters/reviewer/claude.ts";
 import { BUNDLED_REVIEWER_RUNTIMES, recordedSelection } from "./adapters/reviewer/resolve.ts";
 import { CRITIC_SETTINGS } from "./core/critic-configuration.ts";
 import { isPlainObject, violation } from "./core/helpers.ts";
@@ -184,6 +185,11 @@ export function verifyReceipt(input: VerifyReceiptInput): VerifyOutcome {
   // Only over a well-formed receipt; a malformed one is already refused above.
   if (receiptAtLeast(receiptShape.version, "1.6") && receiptShape.violations.length === 0) {
     compareRequestedConfiguration(reviewerBoundary, violations);
+  }
+  if (receiptShape.version === "1.7") {
+    const runtime = reviewerBoundary.runtime as Record<string, unknown> | null;
+    const problem = phaseProvenanceProblem(reviewerBoundary.phases, packet as unknown as ReviewPacket, receipt.judgment, runtime?.invocationFlags, receipt.policyIdentity);
+    if (runtime?.runtime !== "claude" || problem !== null) violations.push(violation("verify.binding.phases", problem ?? "two-phase provenance requires Claude"));
   }
   const validation = recordedValidation(receipt);
   const mutationCheck = receipt.mutationCheck as Record<string, unknown>;

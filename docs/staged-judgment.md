@@ -1,0 +1,81 @@
+# Opt-in assessment then judgment
+
+This page describes TORTURE 0.3.2.
+
+The default critic path remains one fresh call. `run` and `review` accept
+`--staged-judgment` for Claude only, with explicit `--reviewer-model`,
+`--reviewer-effort`, `--reviewer-timeout-ms`, and `--reviewer-max-budget-usd`.
+Codex refuses this opt-in. Prepare-only runs no critic and refuses critic
+options at the CLI. The high-level review scope token binds the mode and total
+timeout and estimated spend budget as well as the existing model/effort/input.
+
+This mode executes two CLI processes in one fresh logical critic session.
+Assessment starts with a new UUID through `--session-id`; judgment explicitly
+continues it with `--resume`. Each process receives the same restricted tools,
+permission mode, MCP restriction, model and effort. No worker conversation is
+resumed. Inherited controls that alter session retention or continuation are
+refused. Authentication is unchanged; no credentials or native session
+transcripts are copied or parsed by TORTURE.
+
+The first process returns a complete assessment for every exact obligation:
+scope/qualification, concrete supporting and adverse evidence/counterexamples
+with applicability, missing proof, concise evidence-linked inference, and
+explicit self-check/correction/affirmation. It has no final verdict/status or
+route field. The kernel checks shape, coverage and identities, not the truth
+of that assessment. Its self-check is internal to this first process; this
+variant does not externally observe assessment and self-affirmation separately.
+
+Raw returns are captured by phase before parsing. Before judgment can start,
+the validated assessment is exclusively written, fsynced and read back at
+`assessment.json`, and its hash, packet/session identity and first policy/raw
+identity are sealed in `assessment-seal.json`. The judgment prompt names
+`assessment.json` and its exact SHA-256; the original packet and readable view
+remain available. Admitted input bytes and source state are checked between
+processes, and input/assessment bytes are checked again afterward.
+
+The second process returns the complete existing judgment inside a plain
+object envelope that binds the assessment hash, session and packet. It authors
+the route; the existing final semantic validator and deterministic route
+precedence still apply. If it reports material assessment inconsistency, the
+diagnostic is preserved, the judgment is not admitted, and no retry, third
+phase or automatic correction runs. Malformed, substituted, failed, unknown,
+unpersisted, over-budget or timed-out phase results cannot approve.
+
+One deadline covers both model processes. The second process gets only the
+remaining time and estimated budget after the first reported cost. Missing or
+invalid cost accounting prevents continuation. Native `--max-budget-usd` is a
+client-estimate stop threshold, not a hard billing ceiling: the CLI can overshoot
+it, and actual charges can differ. A reported overspend blocks the result.
+Effective effort remains unknown when the CLI does not report it.
+
+Only this opt-in emits receipt 1.7 with versioned phase provenance. Receipt
+verification checks phase/artifact/continuation consistency, not authenticity
+of execution or semantic truth. Existing receipts 1.0–1.6 remain supported and
+cannot claim phase provenance. Default calls still emit 1.6.
+
+After either outcome, the pinned native CLI is asked to `purge` the unique
+scratch project; failure blocks any actionable judgment and records the
+workspace needing cleanup. The scratch working directory is then removed.
+Native purge covers project transcripts, memory, task/debug/file-history
+entries and matching prompt history; it does not cover CLI temporary scratchpads
+or global backups. The offered tools cannot create scratchpads. These remain
+configured permission-policy boundaries, not an OS sandbox.
+
+Native CLI 2.1.358 help and public CLI/session/headless references were inspected.
+Offline stubs verify controller behavior; they do not establish that native
+resume with changing phase schemas works in a real provider session. No live
+continuation, isolation probe or repeatability improvement is claimed here.
+The retained curl C baseline is historical stream-harness N=3, criterion:2
+PASS → FAIL → PASS; B is UNSUPPORTED → UNSUPPORTED → PASS, all LOOP. It shows
+semantic divergence after equal recorded evidence reads and before validation,
+not a true oracle or complete provider-context equality. Sequencing is the
+owner's design premise. The goal is consistency and repeatability, not approval
+rate or usefulness. Use the exact frozen baseline for a separately authorized
+live smoke/repetition; do not rebuild it.
+
+Public native interfaces:
+- https://code.claude.com/docs/en/cli-reference
+- https://code.claude.com/docs/en/sessions
+- https://code.claude.com/docs/en/headless
+- https://code.claude.com/docs/en/env-vars
+- https://code.claude.com/docs/en/claude-directory

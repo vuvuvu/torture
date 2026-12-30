@@ -50,7 +50,7 @@ export function buildReceipt(input: BuildReceiptInput): ReviewReceipt {
   };
   return {
     packageType: "torture-receipt",
-    version: "1.6",
+    version: reviewerBoundary.phases === undefined ? "1.6" : "1.7",
     kernelVersion: input.kernelVersion,
     receiptId: input.receiptId,
     createdAt: input.createdAt,

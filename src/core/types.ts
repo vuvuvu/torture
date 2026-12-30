@@ -321,6 +321,7 @@ export interface ReviewerBoundary {
   // Present from receipt 1.6; null when no reviewer runtime is recorded.
   configuration: CriticConfigurationRecord | null;
   skipReason?: string;
+  phases?: Record<string, unknown>;
 }
 
 export interface MutationCheck {
@@ -342,7 +343,7 @@ export interface PolicyIdentity {
 
 export interface ReviewReceipt {
   packageType: "torture-receipt";
-  version: "1.6";
+  version: "1.6" | "1.7";
   kernelVersion: string;
   receiptId: string;
   createdAt: string;

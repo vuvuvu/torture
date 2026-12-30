@@ -23,6 +23,10 @@ const RUN_OPTIONS = `run options:
   --out <dir>             base directory for run artifacts
                           (default: $TORTURE_HOME/runs, else ~/.torture/runs)
   --max-packet-bytes <n>  packet byte budget (default: 180000, env TORTURE_MAX_PACKET_BYTES)
+  --staged-judgment       opt in to assessment then judgment, two processes in one
+                          fresh Claude session. Requires explicit model, effort,
+                          timeout and --reviewer-max-budget-usd. No retry.
+  --reviewer-max-budget-usd <n>  total estimated spend budget across both processes
   --reviewer-timeout-ms <n>  critic call timeout (default: 1800000, env TORTURE_REVIEWER_TIMEOUT_MS)
   --reviewer-model <m>    critic model, passed to the reviewer unchanged
   --reviewer-effort <e>   critic reasoning effort: low, medium, high, xhigh, max.
@@ -129,6 +133,8 @@ interface RunFlags {
   reviewerTimeoutMs?: number;
   reviewerModel?: string;
   reviewerEffort?: string;
+  stagedJudgment?: boolean;
+  reviewerMaxBudgetUsd?: number;
 }
 
 // Reviewer-selection usage errors are named on their own line; the full
@@ -155,6 +161,17 @@ function parseFlags(args: string[]): RunFlags | string | null {
         if (value === undefined || value.length === 0 || value.startsWith("-")) return INVALID_REVIEWER;
         flags.reviewer = value;
         index += 1;
+        break;
+      }
+      case "--staged-judgment":
+        if (flags.stagedJudgment) return "torture run: --staged-judgment may be given once.";
+        flags.stagedJudgment = true;
+        break;
+      case "--reviewer-max-budget-usd": {
+        const raw = args[++index] ?? "";
+        const n = Number(raw);
+        if (flags.reviewerMaxBudgetUsd !== undefined || !/^\d+(?:\.\d+)?$/.test(raw) || !Number.isFinite(n) || n <= 0) return "torture run: --reviewer-max-budget-usd needs one positive number.";
+        flags.reviewerMaxBudgetUsd = n;
         break;
       }
       case "--prepare-only":
@@ -200,6 +217,7 @@ function parseFlags(args: string[]): RunFlags | string | null {
         return null;
     }
   }
+  if (flags.prepareOnly && (flags.stagedJudgment || flags.reviewerMaxBudgetUsd !== undefined)) return "torture run: staged critic options cannot be combined with --prepare-only.";
   if (flags.intent === undefined) return null;
   if (flags.prepareOnly && flags.reviewer !== undefined) return REVIEWER_WITH_PREPARE_ONLY;
   if (flags.prepareOnly && (flags.reviewerModel !== undefined || flags.reviewerEffort !== undefined)) return CONFIGURATION_WITH_PREPARE_ONLY;
@@ -295,7 +313,8 @@ if (command === "review") {
         maxPacketBytes: flags.maxPacketBytes,
         reviewerTimeoutMs: flags.reviewerTimeoutMs,
         reviewerModel: flags.reviewerModel,
-        reviewerEffort: flags.reviewerEffort
+        reviewerEffort: flags.reviewerEffort,
+        stagedJudgment: flags.stagedJudgment, reviewerMaxBudgetUsd: flags.reviewerMaxBudgetUsd
       });
       printJson(buildRunCommandOutput(outcome));
       process.exitCode = outcome.exitCode;

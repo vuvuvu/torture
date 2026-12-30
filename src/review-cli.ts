@@ -70,6 +70,10 @@ options:
                           ~/.torture/runs); outside source and subject
   --expect-version <v>    forwarded to the readiness check
   --max-packet-bytes <n>  packet byte budget
+  --staged-judgment       opt in to assessment then judgment, two processes in one
+                          fresh Claude session. Requires explicit model, effort,
+                          timeout and --reviewer-max-budget-usd. No retry.
+  --reviewer-max-budget-usd <n>  total estimated spend budget across both processes
   --reviewer-timeout-ms <n>  critic call timeout
   --reviewer-model <m>    critic model, passed to the reviewer unchanged
   --reviewer-effort <e>   critic reasoning effort: low, medium, high, xhigh, max.
@@ -138,6 +142,8 @@ interface ReviewFlags {
   reviewerTimeoutMs?: number;
   reviewerModel?: string;
   reviewerEffort?: string;
+  stagedJudgment?: boolean;
+  reviewerMaxBudgetUsd?: number;
   inspectPacketTimeoutMs?: number;
   json: boolean;
   interactive: boolean;
@@ -161,9 +167,11 @@ const VALUE_FLAGS: Record<string, keyof ReviewFlags> = {
   "--reviewer-timeout-ms": "reviewerTimeoutMs",
   "--reviewer-model": "reviewerModel",
   "--reviewer-effort": "reviewerEffort",
+  "--reviewer-max-budget-usd": "reviewerMaxBudgetUsd",
   "--inspect-packet-timeout-ms": "inspectPacketTimeoutMs"
 };
-const BOOLEAN_FLAGS: Record<string, "current" | "json" | "interactive" | "inspectPacket"> = {
+const BOOLEAN_FLAGS: Record<string, "current" | "json" | "interactive" | "inspectPacket" | "stagedJudgment"> = {
+  "--staged-judgment": "stagedJudgment",
   "--current": "current",
   "--json": "json",
   "--interactive": "interactive",
@@ -195,7 +203,11 @@ export function parseReviewArgs(argv: string[]): ParseResult {
     if (value === undefined || value.length === 0 || (value.startsWith("-") && !stdinInput)) {
       return fail(`${arg} needs a value, not a missing, empty or option value.`);
     }
-    if (key === "maxPacketBytes" || key === "reviewerTimeoutMs" || key === "inspectPacketTimeoutMs") {
+    if (key === "reviewerMaxBudgetUsd") {
+      const n = Number(value);
+      if (!/^\d+(?:\.\d+)?$/.test(value) || !Number.isFinite(n) || n <= 0) return fail(`${arg} needs a positive number.`);
+      flags.reviewerMaxBudgetUsd = n;
+    } else if (key === "maxPacketBytes" || key === "reviewerTimeoutMs" || key === "inspectPacketTimeoutMs") {
       if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) <= 0) {
         return fail(`${arg} needs a positive integer.`);
       }
@@ -447,6 +459,7 @@ function scopeLines(scope: ReviewScope): string[] {
     ...list(scope.snapshot ? "selected paths" : "changed paths", scope.snapshot?.files.map(file => file.path) ?? scope.changedFiles ?? []),
     ...list("included untracked files", scope.includedUntracked),
     ...list("omissions (caller-declared and preparation-reported)", scope.omittedEvidence),
+    ...(scope.stagedJudgment === undefined ? [] : [`  critic mode: assessment then judgment; one session, two processes; total ${scope.stagedJudgment.timeoutMs} ms / estimated USD ${scope.stagedJudgment.maxBudgetUsd}`]),
     `  ignored files: ${scope.ignoredFiles}`,
     `  scope token: ${scope.token}`
   ];
@@ -866,6 +879,7 @@ async function execute(
     reviewerTimeoutMs: flags.reviewerTimeoutMs,
     reviewerModel: flags.reviewerModel,
     reviewerEffort: flags.reviewerEffort,
+    stagedJudgment: flags.stagedJudgment, reviewerMaxBudgetUsd: flags.reviewerMaxBudgetUsd,
     inspectPacketTimeoutMs: flags.inspectPacketTimeoutMs
   };
   const coreDependencies: ReviewDependencies = { ...io.core, signal };
@@ -895,7 +909,7 @@ async function execute(
       if (signal.aborted) return false;
       print(io.stderr, scopeLines(scope).join("\n"));
       print(io.stderr, "Accepting covers this exact scope and every listed omission. Decide first whether omissions or unrelated files matter to the requested review; narrowing means revising your own input, not this prompt.");
-      const answer = await prompter().ask("Accept this scope and run checks and one critic call? Type yes to accept: ");
+      const answer = await prompter().ask(scope.stagedJudgment === undefined ? "Accept this scope and run checks and one critic call? Type yes to accept: " : "Accept this scope and run checks and two critic processes in one session? Type yes to accept: ");
       return answer !== null && answer.trim().toLowerCase() === "yes" && !signal.aborted;
     };
   }

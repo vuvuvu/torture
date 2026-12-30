@@ -1,6 +1,8 @@
+import { canonicalize, sha256Hex } from "../../core/canonical.ts";
+import { assessmentHash, assessmentProblem, judgmentPhaseProblem, phaseResult } from "../../core/assessment.ts";
 import { observedSetting, unknownSetting } from "../../core/critic-configuration.ts";
 import { isPlainObject } from "../../core/helpers.ts";
-import type { CriticConfiguration, CriticJudgment, CriticSetting, IsolationEvidence, ReportedConfiguration, RuntimeProbe, RuntimeUsageSummary } from "../../core/types.ts";
+import type { CriticConfiguration, CriticJudgment, CriticSetting, IsolationEvidence, ReviewPacket, ReportedConfiguration, RuntimeProbe, RuntimeUsageSummary } from "../../core/types.ts";
 import type { ConfigurationSupport, CriticRequest, ExtractedJudgment, ReviewerRuntimePort, RuntimeInvocation, RuntimeInvocationResult } from "../../ports/reviewer-runtime.ts";
 import { type ExecutablePin, boundedOutput, CHANGED_DURING_PROBE, findBinary, firstLine, invokePinned, isJudgmentShaped, pinExecutable, pinHolds, runProbeCommand, tryParseJson, optionValues, unsupportedEffort } from "./shared.ts";
 
@@ -207,7 +209,27 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
         : { supported: false, detail: `the installed claude does not list effort ${effort} in its help` };
     },
 
-    isolationEvidence(): IsolationEvidence {
+    checkStagedSupport(): ConfigurationSupport {
+      const conflicting = ["CLAUDE_CODE_SKIP_PROMPT_HISTORY", "CLAUDE_CODE_DISABLE_NESTED_SESSION_ID", "CLAUDE_CODE_RESUME_INTERRUPTED_TURN", "CLAUDE_CODE_PROJECT_DIR_NAME", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDECODE"].filter(k => process.env[k] !== undefined && process.env[k] !== "");
+      if (conflicting.length) return { supported: false, detail: `staged review refuses inherited session controls: ${conflicting.join(", ")}` };
+      const binary = findBinary(pathEnv, "claude");
+      const help = binary === null ? null : runProbeCommand(binary, ["--help"]);
+      const required = ["--resume", "--session-id", "--restricted", "--json-schema", "--max-budget-usd"];
+      if (help?.status !== 0 || required.some(flag => !help.stdout.includes(flag))) return { supported: false, detail: "installed claude lacks supported staged continuation flags" };
+      const purge = binary === null ? null : runProbeCommand(binary, ["purge", "--help"]);
+      return purge?.status === 0 && purge.stdout.includes("--yes") ? { supported: true } : { supported: false, detail: "installed claude lacks supported project-session cleanup" };
+    },
+
+    cleanupSession(scratchDir: string): string | null {
+      const result = invokePinned(admitted, { command: "claude", args: ["purge", scratchDir, "--yes"], cwd: scratchDir, promptArgIndex: -1, effectiveSchema: "" }, 15000);
+      return result.status === "completed" ? null : "Claude project-session cleanup failed; no actionable judgment";
+    },
+
+    isolationEvidence(request?: CriticRequest): IsolationEvidence {
+      if (request?.phase !== undefined) return { ...CLAUDE_ISOLATION,
+        freshContext: { mode: "explicit-fresh-session-then-resume", flag: "--session-id / --resume", expectation: "one fresh UUID for assessment, explicitly resumed only for judgment; native project session data is purged after this cycle" },
+        gaps: [...CLAUDE_ISOLATION.gaps, "staged session retention and project purge are configured through the documented native CLI interface; native continuation and cleanup have not been live-probed for this mode", "native purge removes project session data but does not remove the CLI temporary scratchpad or global backups; tools offered here cannot write a scratchpad"]
+      };
       return CLAUDE_ISOLATION;
     },
 
@@ -231,7 +253,10 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
         "json",
         "--permission-mode",
         "plan",
-        "--no-session-persistence",
+        ...(request.phase === undefined ? ["--no-session-persistence"] : [
+          request.phase.name === "assessment" ? "--session-id" : "--resume", request.phase.sessionId,
+          "--max-budget-usd", String(request.phase.maxBudgetUsd)
+        ]),
         "--restricted",
         "--tools",
         CLAUDE_CRITIC_TOOLS,
@@ -243,7 +268,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
         ...(request.configuration?.effort === undefined ? [] : ["--effort", request.configuration.effort]),
         "--json-schema",
         effectiveSchema,
-        promptWithPacket(request)
+        request.phase === undefined ? promptWithPacket(request) : request.promptText
       ];
       return { command: "claude", args, cwd: request.scratchDir, promptArgIndex: args.length - 1, effectiveSchema };
     },
@@ -252,7 +277,12 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
       return invokePinned(admitted, invocation, request.timeoutMs);
     },
 
-    extractJudgment(result: RuntimeInvocationResult, _request: CriticRequest): ExtractedJudgment {
+    extractJudgment(result: RuntimeInvocationResult, request: CriticRequest): ExtractedJudgment {
+      if (request.phase !== undefined) {
+        const { value } = phaseResult(result.stdout);
+        const judgment = request.phase.name === "judgment" && isPlainObject(value) && isJudgmentShaped(value.judgment) ? value.judgment : null;
+        return { judgment, outputBounded: boundedOutput(judgment === null ? JSON.stringify(value) : JSON.stringify(judgment)), usage: summarizeClaudeUsage(result.stdout), reported: claudeReportedConfiguration(result.stdout, effortOverride) };
+      }
       const parsed = tryParseJson(result.stdout);
       let judgment = null as CriticJudgment | null;
       let rawOutput = result.stdout;
@@ -300,4 +330,46 @@ function claudeSchema(schemaContent: string, verdictCount: number | undefined): 
 
 function promptWithPacket(request: CriticRequest): string {
   return `${request.promptText}\n\nYour response is validated against judgment.schema.json in your working directory (enforced by --json-schema). The reviewed packet is packet.json in your working directory; echo its packetSha256 exactly. Output the judgment JSON and nothing else.`;
+}
+
+const nonempty = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
+function keys(value: unknown, expected: string[]): value is Record<string, unknown> {
+  return isPlainObject(value) && Object.keys(value).length === expected.length && expected.every(k => Object.hasOwn(value, k));
+}
+
+/** Receipt consistency only: phase provenance does not authenticate execution. */
+export function phaseProvenanceProblem(phases: unknown, packet: ReviewPacket, judgment: unknown, finalFlags: unknown, finalPolicy: unknown): string | null {
+  if (!keys(phases, ["version", "mode", "sessionId", "sessionWorkspace", "assessmentReference", "packetSha256", "timeoutMs", "maxBudgetUsd", "records", "assessment", "assessmentSha256", "continuation", "cleanup"]) || phases.version !== "1" || !nonempty(phases.sessionWorkspace) || phases.assessmentReference !== "assessment.json" || phases.mode !== "assessment-then-judgment" || !nonempty(phases.sessionId) || !/^[0-9a-f-]{36}$/.test(phases.sessionId) || phases.packetSha256 !== packet.packetSha256 || !Number.isSafeInteger(phases.timeoutMs) || Number(phases.timeoutMs) <= 0 || typeof phases.maxBudgetUsd !== "number" || !Number.isFinite(phases.maxBudgetUsd) || phases.maxBudgetUsd <= 0 || !Array.isArray(phases.records) || phases.records.length > 2 || !nonempty(phases.cleanup)) return "phase provenance shape or identity is invalid";
+  const flags = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === "string");
+  let earlierCost = 0;
+  for (const [index, entry] of phases.records.entries()) {
+    const name = index === 0 ? "assessment" : "judgment";
+    if (!isPlainObject(entry) || !isPlainObject(entry.execution) || !["completed", "failed"].includes(String(entry.execution.status)) || entry.phase !== name || entry.cwd !== phases.sessionWorkspace || entry.sessionId !== phases.sessionId || entry.packetSha256 !== packet.packetSha256 || !flags(entry.invocationFlags) || !isPlainObject(entry.policyIdentity) || !/^[a-f0-9]{64}$/.test(String(entry.rawOutputSha256)) || !Number.isSafeInteger(entry.timeoutMs) || Number(entry.timeoutMs) <= 0 || Number(entry.timeoutMs) > Number(phases.timeoutMs) || typeof entry.maxBudgetUsd !== "number" || entry.maxBudgetUsd <= 0 || entry.maxBudgetUsd > phases.maxBudgetUsd - earlierCost) return "phase record identity or total budget differs";
+    if (judgment !== null && (entry.execution.status !== "completed" || typeof entry.reportedTotalCostUsd !== "number")) return "judgment requires completed cost-accounted phases";
+    const args = entry.invocationFlags;
+    const selected = claudeRecordedSelection(args);
+    if (selected.model.length !== 1 || selected.effort.length !== 1 || args.filter(f => f === "--json-schema").length !== 1 || args.filter(f => f === "--max-budget-usd").length !== 1) return "phase configuration or schema options are missing or duplicated";
+    const option = index === 0 ? "--session-id" : "--resume";
+    if (args.filter(v => v === option).length !== 1 || args[args.indexOf(option) + 1] !== phases.sessionId || args.includes(index === 0 ? "--resume" : "--session-id") || args.includes("--no-session-persistence") || args[args.indexOf("--max-budget-usd") + 1] !== String(entry.maxBudgetUsd)) return "phase continuation flags differ";
+    if (!["--restricted", "--disable-slash-commands", "--strict-mcp-config"].every(f => args.includes(f)) || args[args.indexOf("--tools") + 1] !== "Read,Glob,Grep" || args[args.indexOf("--permission-mode") + 1] !== "plan" || args[args.indexOf("--disallowedTools") + 1] !== "WebSearch") return "phase isolation flags differ";
+    for (const key of ["effectiveCriticPromptSha256", "effectiveJudgmentSchemaSha256"]) if (!/^[a-f0-9]{64}$/.test(String(entry.policyIdentity[key]))) return "phase policy identity invalid";
+    if (sha256Hex(args[args.indexOf("--json-schema") + 1] ?? "") !== entry.policyIdentity.effectiveJudgmentSchemaSha256) return "phase schema policy differs";
+    if (index === 1) {
+      const first = phases.records[0] as Record<string, unknown>;
+      const firstFlags = first.invocationFlags as string[];
+      if (canonicalize(selected) !== canonicalize(claudeRecordedSelection(firstFlags))) return "phase model or effort differs";
+    }
+    if (entry.reportedTotalCostUsd !== null) {
+      if (typeof entry.reportedTotalCostUsd !== "number" || !Number.isFinite(entry.reportedTotalCostUsd) || entry.reportedTotalCostUsd < earlierCost) return "phase reported cost invalid";
+      earlierCost = entry.reportedTotalCostUsd;
+    }
+  }
+  if (phases.assessment !== null && (assessmentProblem(phases.assessment, packet, phases.sessionId) !== null || assessmentHash(phases.assessment) !== phases.assessmentSha256)) return "accepted assessment or hash differs";
+  if (phases.assessment === null && phases.assessmentSha256 !== null) return "assessment hash without artifact";
+  if (judgment !== null) {
+    if (phases.records.length !== 2 || phases.assessment === null || phases.cleanup !== "completed" || judgmentPhaseProblem(phases.continuation, phases.sessionId, packet.packetSha256, String(phases.assessmentSha256)) !== null || !isPlainObject(phases.continuation) || canonicalize(phases.continuation.judgment) !== canonicalize(judgment) || earlierCost > phases.maxBudgetUsd) return "judgment lacks complete consistent two-phase provenance";
+    const last = phases.records[1] as Record<string, unknown>;
+    if (canonicalize(last.invocationFlags) !== canonicalize(finalFlags) || canonicalize(last.policyIdentity) !== canonicalize(finalPolicy)) return "final provenance differs from judgment phase";
+  }
+  return null;
 }
