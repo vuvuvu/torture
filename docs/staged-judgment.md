@@ -76,8 +76,13 @@ the same counterexample: the difference arose in the judgment. The assessment
 must therefore say whether each adverse case is within the obligation's wording
 and whether the obligation depends on each missing proof, and the judgment must
 answer each of those items in its verdict. These are instructions to the critic;
-the kernel does not check them and derives no label from them. Their effect has
-not been measured in a live review.
+the kernel does not check them and derives no label from them. In one live run
+each on that packet and on a PQueue packet, the verdicts answered every recorded
+item. The curl assessment, however, never recorded the counterexample. When an
+argument from order or invariance supports an obligation worded for every case,
+the assessment is therefore also told to cite the line that guarantees each
+premise it needs, and to record an unguaranteed one as missing proof. That can
+make a gap visible; it cannot ensure that every gap is found.
 
 The retained curl C baseline is historical stream-harness N=3, criterion:2
 PASS → FAIL → PASS; B is UNSUPPORTED → UNSUPPORTED → PASS, all LOOP. It shows

@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runGit } from "../src/prepare-subject.ts";
 import { createClaudeRuntime } from "../src/adapters/reviewer/claude.ts";
-import { ASSESSMENT_SCOPE_PROMPT, JUDGMENT_HANDOFF_PROMPT, runCycle } from "../src/run.ts";
+import { ASSESSMENT_PREMISE_PROMPT, ASSESSMENT_SCOPE_PROMPT, JUDGMENT_HANDOFF_PROMPT, runCycle } from "../src/run.ts";
 import { createGitSnapshotReader } from "../src/adapters/git-snapshot-reader.ts";
 import { verifyReceipt } from "../src/verify.ts";
 
@@ -51,6 +51,7 @@ if(staged && !second) {
  if(mode==='duplicate-obligation') value.obligations[1]=value.obligations[0];
  if(mode==='missing-self-check') delete value.obligations[0].selfCheck;
  for(const [modeName,field] of [['missing-scope','scopeQualification'],['missing-support','supportingEvidence'],['missing-adverse','adverseEvidence'],['missing-proof','missingProof'],['missing-inference','inference']]) if(mode===modeName) delete value.obligations[0][field];
+ if(mode==='open-premise') value.obligations[0].missingProof=['Premise not shown to hold for every input'];
  if(mode==='missing-applicability') delete value.obligations[0].supportingEvidence[0].applicability;
  if(mode==='empty-inference-links') value.obligations[0].inference.evidence=[];
  if(mode==='missing-phase') delete value.phase;
@@ -102,8 +103,12 @@ try {
  test("default remains one call, receipt 1.6, no phase provenance",()=>{const r=run("ok",[]);assert.equal(r.code,0,JSON.stringify(r.value));assert.equal(dispatches().length,1);assert.equal(r.value.receipt.version,"1.6");assert.equal(r.value.receipt.reviewerBoundary.phases,undefined);});
  test("each phase carries its own handoff instruction and the default prompt carries neither",()=>{
   run("ok",[]);const single=dispatches()[0].args.at(-1);reset();run();const [first,second]=dispatches().map(c=>c.args.at(-1));
-  assert.deepEqual([single,first,second].map(p=>[p.includes(ASSESSMENT_SCOPE_PROMPT),p.includes(JUDGMENT_HANDOFF_PROMPT)]),[[false,false],[true,false],[false,true]]);
+  assert.deepEqual([single,first,second].map(p=>[p.includes(ASSESSMENT_SCOPE_PROMPT),p.includes(ASSESSMENT_PREMISE_PROMPT),p.includes(JUDGMENT_HANDOFF_PROMPT)]),[[false,false,false],[true,true,false],[false,false,true]]);
   assert(second.indexOf(JUDGMENT_HANDOFF_PROMPT)<second.indexOf("- `PASS`:"),"the full judgment contract still follows");
+ });
+ test("an open premise is kept verbatim and the kernel does not choose the label for it",()=>{
+  const r=run("open-premise");assert.equal(r.code,0,JSON.stringify(r.value));const saved=JSON.parse(readFileSync(path.join(path.dirname(r.value.receiptPath),"assessment.json"),"utf8"));
+  assert.deepEqual(saved.obligations[0].missingProof,["Premise not shown to hold for every input"]);assert.deepEqual(r.value.receipt.reviewerBoundary.phases.assessment.obligations[0].missingProof,saved.obligations[0].missingProof);assert.equal(r.value.receipt.judgment.obligationVerdicts[0].result,"PASS");
  });
  test("two processes, persisted assessment before explicit same-session continuation, final receipt verifies",()=>{
   const r=run();assert.equal(r.code,0,JSON.stringify(r.value));const d=dispatches();assert.equal(d.length,2);assert(d[0].args.includes("--session-id"));assert(d[1].args.includes("--resume"));assert.equal(d[0].cwd,d[1].cwd);assert(!existsSync(d[0].cwd));
