@@ -1,6 +1,6 @@
 # Architecture
 
-This page describes TORTURE 0.3.2.
+This page describes TORTURE 0.4.0-rc.1.
 
 TORTURE implements one bounded review cycle for one Git change, one mission, and one evidence set.
 

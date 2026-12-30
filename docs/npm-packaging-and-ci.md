@@ -1,6 +1,6 @@
 # npm packaging and CI protocol
 
-This page describes TORTURE 0.3.2.
+This page describes TORTURE 0.4.0-rc.1.
 
 Status: active release-engineering protocol.
 
@@ -90,9 +90,8 @@ npm also includes required package metadata and standard public files such as
 `package.json` and `README.md`. The installed-consumer check asserts the
 effective tarball contains the executable, runtime prompt, judgment schema,
 the complete consumer skill, package metadata, README, and license. It also
-rejects development-only paths and checks that `skillVersion` and the
-skill's Step 0 `torture doctor --expect-version` literal match the package
-version.
+rejects development-only paths, checks that `skillVersion` matches the package
+version, and checks that Step 0 uses `torture doctor --expect-version <skillVersion>`.
 
 The consumer check also executes the documented skill-copy commands on a fresh
 installation and on an older copy twice. It checks that bundled skill files
@@ -216,11 +215,10 @@ release workflow and release authority.
 ### Automated publishing workflow
 
 `.github/workflows/publish.yml` is the approved release path. A pushed tag is
-the publication instruction, but the workflow accepts only stable SemVer tags
-of the form `vX.Y.Z`. The tag must match both `package.json` and the root
-package versions recorded in `package-lock.json`. Prerelease publication is not
-part of this workflow. Successful releases explicitly update npm's `latest`
-dist-tag.
+the publication instruction. Stable `vX.Y.Z` selects npm `latest`; only
+`vX.Y.Z-rc.N` selects `next`. Components are decimal without leading zeros,
+and N must be positive. No other suffix or build metadata is accepted.
+The tag must match `package.json` and both root versions in `package-lock.json`.
 
 The workflow runs the permanent verification gates from the tagged revision,
 checks the dry-run package report, and then creates one retained tarball. It
@@ -251,10 +249,9 @@ Package versions describe npm releases. Changing a package version does not by
 itself change kernel governance. Versions should reflect the actual release
 contents and the project's chosen versioning policy.
 
-Development builds before a release carry a prerelease version (for
-0.2.0, `0.2.0-rc.N`). They are committed but never published: the publish
-workflow accepts only stable tags. Receipts produced by such a build record
-its prerelease version.
+Committing a candidate does not publish it. After review and explicit approval,
+tag the exact tested commit. For an RC, verify `next` names the candidate and
+`latest` is unchanged. Receipts record the prerelease version.
 
 Do not infer new compatibility promises from the existence of an older npm
 version. Receipt and schema compatibility remain governed separately.

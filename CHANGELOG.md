@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.4.0-rc.1 (candidate)
+
+This changelog describes TORTURE **0.4.0-rc.1**. This is a test candidate,
+not a stable release. Once published, install `torture@0.4.0-rc.1` and refresh
+the copied skill together. Cloud setup tests do not enable staged judgment.
 
 - `torture run` and `torture review` accept `--staged-judgment`, for Claude
   only. The critic assesses the evidence in one process and judges it in a
@@ -15,7 +19,7 @@
 
 ## 0.3.2
 
-This changelog describes TORTURE **0.3.2**. The version in source does not
+The version in source does not
 establish registry publication: `npm view torture@0.3.2 version` shows whether
 npm has it. Upgrade the CLI and the copied skill together: the skill stops when
 the two versions differ.

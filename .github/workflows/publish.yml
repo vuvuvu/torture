@@ -29,20 +29,10 @@ jobs:
         run: npm install --global npm@12.0.2
 
       - name: Validate release tag and package versions
+        id: release
         env:
           RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          node --input-type=module -e '
-            import assert from "node:assert/strict";
-            import fs from "node:fs";
-            const packageJson = JSON.parse(fs.readFileSync("package.json", "utf8"));
-            const packageLock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
-            assert.match(process.env.RELEASE_TAG, /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/, "release tag must be stable SemVer (no leading zeros, no prerelease or build suffix): vX.Y.Z");
-            assert.equal(packageJson.name, "torture", "package name must be torture");
-            assert.equal(process.env.RELEASE_TAG, `v${packageJson.version}`, "release tag must match package.json version");
-            assert.equal(packageLock.version, packageJson.version, "package-lock.json version must match package.json");
-            assert.equal(packageLock.packages[""].version, packageJson.version, "lockfile root version must match package.json");
-          '
+        run: node scripts/release-tag.ts
 
       - name: Refuse an existing npm version
         env:
@@ -84,4 +74,8 @@ jobs:
         run: node scripts/installed-package-check.ts --tarball "${{ steps.pack.outputs.tarball }}"
 
       - name: Publish the verified artifact
-        run: npm publish "${{ steps.pack.outputs.tarball }}" --access public --tag latest
+        env:
+          DIST_TAG: ${{ steps.release.outputs.dist_tag }}
+        run: |
+          case "$DIST_TAG" in latest|next) ;; *) exit 1 ;; esac
+          npm publish "${{ steps.pack.outputs.tarball }}" --access public --tag "$DIST_TAG"

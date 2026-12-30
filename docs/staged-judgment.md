@@ -1,7 +1,7 @@
 # Opt-in assessment then judgment
 
-This page describes TORTURE 0.3.2. The option on this page was added after that
-release: npm's 0.3.2 does not have it, only this repository's source does.
+This page describes TORTURE 0.4.0-rc.1. This experimental option is absent
+from 0.3.2 and unsupported inside Claude Code sessions, including cloud sessions.
 
 By default the critic is called once, and nothing on this page applies.
 `--staged-judgment` asks Claude to assess the evidence first and to judge it in

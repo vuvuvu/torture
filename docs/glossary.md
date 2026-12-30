@@ -1,6 +1,6 @@
 # Glossary
 
-This page describes TORTURE 0.3.2.
+This page describes TORTURE 0.4.0-rc.1.
 
 What TORTURE's words mean, for people and for agents. It explains the contracts and adds none. If it disagrees with the source, a schema or a document listed under [where the rules are written](#where-the-rules-are-written), those win and this page needs fixing.
 
