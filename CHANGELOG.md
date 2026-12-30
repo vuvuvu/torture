@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- `torture run` and `torture review` accept `--staged-judgment`, for Claude
+  only. The critic assesses the evidence in one process and judges it in a
+  second process of the same fresh session, and the assessment is saved and
+  hashed before the judgment starts. It needs an explicit model, effort and
+  timeout, and the new `--reviewer-max-budget-usd`. It is refused inside a
+  Claude Code session. Live testing is limited, and it has not been shown to be
+  more accurate than the default. See
+  [assessment then judgment](docs/staged-judgment.md).
+- Reviews with that option write receipt 1.7, which 0.3.2 and earlier cannot
+  verify. Without it, the critic call, prompt and receipt 1.6 are unchanged.
+
 ## 0.3.2
 
 This changelog describes TORTURE **0.3.2**. The version in source does not

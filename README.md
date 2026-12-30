@@ -131,6 +131,7 @@ Review evidence normally goes to the reviewer's provider. Agreed checks run with
 - [Glossary](docs/glossary.md)
 - [Review guide](docs/high-level-review.md)
 - [Reviewer setup](docs/reviewer-setup.md)
+- [Assessment then judgment](docs/staged-judgment.md), an opt-in Claude mode added after 0.3.2
 - [Trust model](docs/trust-model.md)
 - [Integration protocol](docs/integration-protocol.md)
 - [Architecture](docs/architecture.md)

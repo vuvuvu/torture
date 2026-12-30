@@ -1,13 +1,30 @@
 # Opt-in assessment then judgment
 
-This page describes TORTURE 0.3.2.
+This page describes TORTURE 0.3.2. The option on this page was added after that
+release: npm's 0.3.2 does not have it, only this repository's source does.
 
-The default critic path remains one fresh call. `run` and `review` accept
-`--staged-judgment` for Claude only, with explicit `--reviewer-model`,
-`--reviewer-effort`, `--reviewer-timeout-ms`, and `--reviewer-max-budget-usd`.
-Codex refuses this opt-in. Prepare-only runs no critic and refuses critic
-options at the CLI. The high-level review scope token binds the mode and total
-timeout and estimated spend budget as well as the existing model/effort/input.
+By default the critic is called once, and nothing on this page applies.
+`--staged-judgment` asks Claude to assess the evidence first and to judge it in
+a second process. It is for Claude only. `run` and `review` accept it:
+
+```sh
+torture review --base main --input review.json --reviewer claude \
+  --staged-judgment --reviewer-model <model> --reviewer-effort high \
+  --reviewer-timeout-ms 1800000 --reviewer-max-budget-usd 5
+```
+
+The model, effort, timeout and budget options are all required. The
+`TORTURE_REVIEWER_TIMEOUT_MS` variable does not stand in for the timeout
+option. `--reviewer codex` is refused, and so is `--prepare-only`, which runs no
+critic. The scope token of `torture review` binds the mode, the total timeout
+and the total budget, so repeat them on the accepting call.
+
+Run it from a plain terminal. A process started inside a Claude Code session
+inherits variables such as `CLAUDECODE` that tie it to that session, and the
+option is then refused with `reviewer-configuration-unsupported` before any
+check or critic runs. The bundled skill does not offer the option.
+
+## How it runs
 
 This mode executes two CLI processes in one fresh logical critic session.
 Assessment starts with a new UUID through `--session-id`; judgment explicitly
@@ -61,45 +78,50 @@ entries and matching prompt history; it does not cover CLI temporary scratchpads
 or global backups. The offered tools cannot create scratchpads. These remain
 configured permission-policy boundaries, not an OS sandbox.
 
-Native CLI 2.1.358 help and public CLI/session/headless references were inspected.
-On 30 December 2026 two live reviews of one frozen packet (Claude Code 2.1.358,
-Opus 5.6, high) completed both processes: `--resume` kept the session identity
-under the changed schema, the resumed cost total included the first process,
-both receipts verified, and the project purge completed. The packet was replayed
-through `runCycle`, so the `run` and `review` commands themselves, declared
-checks and the source mutation gate have only been exercised offline in this
-mode. No isolation probe was repeated.
+## What the critic is told
 
-Those two reviews agreed on 10 of 11 obligation labels and on the route. They
-differed on criterion:2 (FAIL, then PASS), although both assessments recorded
-the same counterexample: the difference arose in the judgment. The assessment
-must therefore say whether each adverse case is within the obligation's wording
-and whether the obligation depends on each missing proof, and the judgment must
-answer each of those items in its verdict. These are instructions to the critic;
-the kernel does not check them and derives no label from them. In one live run
-each on that packet and on a PQueue packet, the verdicts answered every recorded
-item. The curl assessment, however, never recorded the counterexample. When an
-argument from order or invariance supports an obligation worded for every case,
-the assessment is therefore also told to cite the line that guarantees each
-premise it needs, and to record an unguaranteed one as missing proof. That can
-make a gap visible; it cannot ensure that every gap is found.
+The shared contract in `prompts/critic.md` is unchanged, and so is the default
+review. Only this mode adds these instructions:
 
-Two identical PQueue reviews then judged the same indirect evidence against one
-claim as UNSUPPORTED and as FAIL, while the code that would settle it was not in
-the packet. In this mode only, the judgment is told that FAIL needs a
-contradiction the shown evidence establishes; a suggested one is UNSUPPORTED,
-with the contrary evidence cited and what would settle it named. It is also told
-that an untrue claim is not by itself an IMPLEMENTATION_DEFECT. The critic still
-chooses every result. The shared contract in `prompts/critic.md`, and so the
-default review, is unchanged.
+- The assessment says whether each adverse case is within the obligation's
+  wording, and whether the obligation depends on each missing proof.
+- When an argument from order or invariance supports an obligation worded for
+  every case, the assessment cites the line that guarantees each premise, and
+  records an unguaranteed one as missing proof.
+- The judgment answers each adverse case and missing proof in its verdict.
+- FAIL needs a contradiction that the shown evidence establishes. A suggested
+  one is UNSUPPORTED, with the contrary evidence cited and what would settle it
+  named. Missing proof alone is never FAIL.
+- An untrue claim is not by itself an `IMPLEMENTATION_DEFECT`.
 
-The retained curl C baseline is historical stream-harness N=3, criterion:2
-PASS → FAIL → PASS; B is UNSUPPORTED → UNSUPPORTED → PASS, all LOOP. It shows
-semantic divergence after equal recorded evidence reads and before validation,
-not a true oracle or complete provider-context equality. Sequencing is the
-owner's design premise. The goal is consistency and repeatability, not approval
-rate or usefulness. Use the exact frozen baseline for a separately authorized
-live smoke/repetition; do not rebuild it.
+The critic still chooses every result. The kernel does not check that it
+followed these instructions and derives no label from them.
+
+## What has been tested
+
+On 30 December 2026, with Claude Code 2.1.358 and Opus 5.6 at requested effort
+`high`, the final instructions were run three times on two small packets with
+known answers: one packet twice and another once. All 20 obligation results
+matched the known answers, and the repeated packet got the same results both
+times. The receipts verified, `--resume` kept the session identity and the
+project purge completed.
+
+That is little evidence, and it has these limits:
+
+- Earlier single-call reviews also got both packets right. These runs do not
+  show that this mode is more accurate than the default.
+- The FAIL and UNSUPPORTED instruction was written after a disagreement on one
+  of those packets. The other packet was easy and had no unproven obligation.
+- A larger packet stays unresolved. Under earlier instructions its reviews
+  differed on some obligations and one missed a known counterexample. It was
+  not run with the final instructions.
+- The live runs replayed saved packets through `runCycle`. The `torture run` and
+  `torture review` commands, declared checks and the source mutation gate have
+  been exercised in this mode only offline, with a stub in place of Claude.
+- Claude Code did not report the effort it used, and no isolation probe was
+  repeated.
+
+Nothing here guarantees a correct judgment. Read the critic's evidence.
 
 Public native interfaces:
 - https://code.claude.com/docs/en/cli-reference

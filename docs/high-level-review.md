@@ -413,7 +413,7 @@ Key fields:
 - `reviewerConfiguration`: the critic model and effort that were `requested`,
   what the runtime `reported`, and a `comparison`; see
   [reviewer setup](reviewer-setup.md#what-the-receipt-records). `null` without
-  a verified receipt 1.6.
+  a verified receipt 1.6 or 1.7.
 - `checks`: each declared check's outcome, read from the verified packet.
 - `lifecycle.state` and `verification.state`: `verified` only when both
   were established. `verification.receiptPath` is the durable receipt.
@@ -483,7 +483,9 @@ run's own stop stays in `stages.run`.
   to the readiness check.
 - **Retry.** The critic is called at most once per command. A later command
   is another review; whether another critic call is authorized is your
-  decision, not TORTURE's.
+  decision, not TORTURE's. The opt-in, Claude-only
+  [`--staged-judgment`](staged-judgment.md) makes that call as two processes in
+  one session, also without a retry.
 - **Confine checks.** Declared checks run on your machine with your normal
   access, each in a fresh extraction of the candidate. The disposable
   candidate is not an operating-system sandbox, and a declared check can
