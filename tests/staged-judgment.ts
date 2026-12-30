@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { runGit } from "../src/prepare-subject.ts";
 import { createClaudeRuntime } from "../src/adapters/reviewer/claude.ts";
 import { runCycle } from "../src/run.ts";
+import { createGitSnapshotReader } from "../src/adapters/git-snapshot-reader.ts";
 import { verifyReceipt } from "../src/verify.ts";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -138,6 +139,14 @@ try {
   runtime.cleanupSession=()=>{cleanups++;return null;};
   const result=runCycle({intent:JSON.parse(readFileSync(intent,"utf8")),reviewerName:"claude",reviewerModel:"fixture-model",reviewerEffort:"high",reviewerTimeoutMs:20000,reviewerMaxBudgetUsd:1,stagedJudgment:true,outDir:out,resolveRuntime:()=>({ok:true,runtime,probes:[probe]})});
   assert.equal(result.reviewerInvocation,"indeterminate");assert.equal(result.route,"BLOCKED");assert.equal(invocations,1);assert.equal(cleanups,1);assert.equal(result.receipt?.judgment,null);
+ });
+ test("incomplete capture stops before the assessment is dispatched",()=>{
+  const runtime=createClaudeRuntime({pathEnv:env.PATH,effortOverride:""});const probe=runtime.probe();const git=createGitSnapshotReader();
+  const result=runCycle({intent:JSON.parse(readFileSync(intent,"utf8")),reviewerName:"claude",reviewerModel:"fixture-model",reviewerEffort:"high",reviewerTimeoutMs:20000,reviewerMaxBudgetUsd:1,stagedJudgment:true,outDir:out,resolveRuntime:()=>({ok:true,runtime,probes:[probe]}),
+   snapshotReader:{...git,readEvidence:(request)=>git.readEvidence({...request,capture:undefined})}});
+  assert.equal(calls().length,0);assert.equal(result.reviewerInvocation,"not-invoked");assert.equal(result.route,"BLOCKED");assert.equal(result.receipt?.judgment,null);
+  assert.match(result.receipt!.reviewerBoundary.runtime!.stderrBounded,/capture is incomplete before assessment; no dispatch/);
+  assert.deepEqual(verifyReceipt({receipt:result.receipt,packet:JSON.parse(readFileSync(result.packetPath!,"utf8"))}),{verified:true,violations:[]});
  });
  console.log(`${count} staged judgment controls passed`);
 } finally { rmSync(work,{recursive:true,force:true}); }

@@ -386,6 +386,12 @@ function executeStagedReviewer(ready: ReadyCycle, original: CriticRequest, progr
     if (parsed.envelope.session_id !== sessionId) throw new Error("runtime returned a substituted or missing session identity");
     return parsed;
   };
+  // An incomplete capture rules out continuation after the assessment, so it
+  // stops here, before one is paid for. No session exists yet to clean up.
+  if (progress.capture?.summary()?.state !== "persisted") {
+    phases.cleanup = "not needed; no session was started";
+    return fail("evidence capture is incomplete before assessment; no dispatch");
+  }
   let result: ReturnType<typeof executeReviewer>;
   let stopped: string | null = null;
   try {
