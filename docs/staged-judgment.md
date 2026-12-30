@@ -84,6 +84,15 @@ the assessment is therefore also told to cite the line that guarantees each
 premise it needs, and to record an unguaranteed one as missing proof. That can
 make a gap visible; it cannot ensure that every gap is found.
 
+Two identical PQueue reviews then judged the same indirect evidence against one
+claim as UNSUPPORTED and as FAIL, while the code that would settle it was not in
+the packet. In this mode only, the judgment is told that FAIL needs a
+contradiction the shown evidence establishes; a suggested one is UNSUPPORTED,
+with the contrary evidence cited and what would settle it named. It is also told
+that an untrue claim is not by itself an IMPLEMENTATION_DEFECT. The critic still
+chooses every result. The shared contract in `prompts/critic.md`, and so the
+default review, is unchanged.
+
 The retained curl C baseline is historical stream-harness N=3, criterion:2
 PASS → FAIL → PASS; B is UNSUPPORTED → UNSUPPORTED → PASS, all LOOP. It shows
 semantic divergence after equal recorded evidence reads and before validation,

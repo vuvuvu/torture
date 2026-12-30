@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runGit } from "../src/prepare-subject.ts";
 import { createClaudeRuntime } from "../src/adapters/reviewer/claude.ts";
-import { ASSESSMENT_PREMISE_PROMPT, ASSESSMENT_SCOPE_PROMPT, JUDGMENT_HANDOFF_PROMPT, runCycle } from "../src/run.ts";
+import { ASSESSMENT_PREMISE_PROMPT, ASSESSMENT_SCOPE_PROMPT, JUDGMENT_HANDOFF_PROMPT, JUDGMENT_RESULT_PROMPT, runCycle } from "../src/run.ts";
 import { createGitSnapshotReader } from "../src/adapters/git-snapshot-reader.ts";
 import { verifyReceipt } from "../src/verify.ts";
 
@@ -52,6 +52,7 @@ if(staged && !second) {
  if(mode==='missing-self-check') delete value.obligations[0].selfCheck;
  for(const [modeName,field] of [['missing-scope','scopeQualification'],['missing-support','supportingEvidence'],['missing-adverse','adverseEvidence'],['missing-proof','missingProof'],['missing-inference','inference']]) if(mode===modeName) delete value.obligations[0][field];
  if(mode==='open-premise') value.obligations[0].missingProof=['Premise not shown to hold for every input'];
+ if(mode==='contradiction-shown' || mode==='contradiction-suggested') { value.obligations[0].adverseEvidence=[{citation:'diff',observation:'Evidence against it',applicability:'Within the wording'}]; value.obligations[0].missingProof=['Something not shown']; }
  if(mode==='missing-applicability') delete value.obligations[0].supportingEvidence[0].applicability;
  if(mode==='empty-inference-links') value.obligations[0].inference.evidence=[];
  if(mode==='missing-phase') delete value.phase;
@@ -78,6 +79,12 @@ if(staged && second) {
  if(mode==='inconsistent') {value.assessmentConsistent=false;value.diagnostic='material counterexample was missed';}
  if(mode==='assessment-mutation') fs.appendFileSync('assessment.json',' ');
  if(mode==='final-source-mutation') fs.appendFileSync(${JSON.stringify(path.join(source,'a'))},'mutated');
+ if(mode==='contradiction-shown' || mode==='contradiction-suggested') {
+  const shown=mode==='contradiction-shown', first=value.judgment.obligationVerdicts[0], action=shown?'Correct it':'Show the missing code';
+  first.result=shown?'FAIL':'UNSUPPORTED'; value.judgment.status='LOOP'; value.judgment.criticRouting={returnTo:'Worker',reason:'offline fixture'};
+  value.judgment.findings=[{severity:'major',faultDomain:shown?'UNCLASSIFIED':'EVIDENCE_GAP',confidence:'HIGH',issue:first.obligation+':'+first.index+' offline fixture',evidence:'diff',requiredAction:action,requiredEvidence:'diff',suggestedResolution:action}];
+  if(!shown) value.judgment.unsupportedOrAmbiguousClaims=[{claim:first.obligation+':'+first.index,status:'UNSUPPORTED',requiredResolution:action}];
+ }
  if(mode==='invalid-final') value.judgment.obligationVerdicts=[];
 }
 if(mode==='malformed') { console.log('{bad');process.exit(0); }
@@ -103,12 +110,17 @@ try {
  test("default remains one call, receipt 1.6, no phase provenance",()=>{const r=run("ok",[]);assert.equal(r.code,0,JSON.stringify(r.value));assert.equal(dispatches().length,1);assert.equal(r.value.receipt.version,"1.6");assert.equal(r.value.receipt.reviewerBoundary.phases,undefined);});
  test("each phase carries its own handoff instruction and the default prompt carries neither",()=>{
   run("ok",[]);const single=dispatches()[0].args.at(-1);reset();run();const [first,second]=dispatches().map(c=>c.args.at(-1));
-  assert.deepEqual([single,first,second].map(p=>[p.includes(ASSESSMENT_SCOPE_PROMPT),p.includes(ASSESSMENT_PREMISE_PROMPT),p.includes(JUDGMENT_HANDOFF_PROMPT)]),[[false,false,false],[true,true,false],[false,false,true]]);
+  assert.deepEqual([single,first,second].map(p=>[p.includes(ASSESSMENT_SCOPE_PROMPT),p.includes(ASSESSMENT_PREMISE_PROMPT),p.includes(JUDGMENT_HANDOFF_PROMPT),p.includes(JUDGMENT_RESULT_PROMPT)]),[[false,false,false,false],[true,true,false,false],[false,false,true,true]]);
   assert(second.indexOf(JUDGMENT_HANDOFF_PROMPT)<second.indexOf("- `PASS`:"),"the full judgment contract still follows");
  });
  test("an open premise is kept verbatim and the kernel does not choose the label for it",()=>{
   const r=run("open-premise");assert.equal(r.code,0,JSON.stringify(r.value));const saved=JSON.parse(readFileSync(path.join(path.dirname(r.value.receiptPath),"assessment.json"),"utf8"));
   assert.deepEqual(saved.obligations[0].missingProof,["Premise not shown to hold for every input"]);assert.deepEqual(r.value.receipt.reviewerBoundary.phases.assessment.obligations[0].missingProof,saved.obligations[0].missingProof);assert.equal(r.value.receipt.judgment.obligationVerdicts[0].result,"PASS");
+ });
+ test("the same adverse evidence and missing proof admit FAIL or UNSUPPORTED exactly as the critic returns it",()=>{
+  const seen=["contradiction-shown","contradiction-suggested"].map(mode=>{reset();const r=run(mode);const receipt=r.value.receipt;assert.equal(r.value.route,"LOOP",JSON.stringify(r.value));assert.deepEqual(verifyReceipt({receipt,packet:JSON.parse(readFileSync(r.value.packetPath,"utf8"))}),{verified:true,violations:[]});return receipt;});
+  const [shown,suggested]=seen.map(r=>r.reviewerBoundary.phases.assessment.obligations[0]);assert.deepEqual([shown.adverseEvidence,shown.missingProof],[suggested.adverseEvidence,suggested.missingProof]);
+  assert.deepEqual(seen.map(r=>[r.judgment.obligationVerdicts[0].result,r.judgment.findings[0].faultDomain]),[["FAIL","UNCLASSIFIED"],["UNSUPPORTED","EVIDENCE_GAP"]]);
  });
  test("two processes, persisted assessment before explicit same-session continuation, final receipt verifies",()=>{
   const r=run();assert.equal(r.code,0,JSON.stringify(r.value));const d=dispatches();assert.equal(d.length,2);assert(d[0].args.includes("--session-id"));assert(d[1].args.includes("--resume"));assert.equal(d[0].cwd,d[1].cwd);assert(!existsSync(d[0].cwd));
