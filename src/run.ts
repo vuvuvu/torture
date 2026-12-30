@@ -387,6 +387,7 @@ function executeStagedReviewer(ready: ReadyCycle, original: CriticRequest, progr
     return parsed;
   };
   let result: ReturnType<typeof executeReviewer>;
+  let stopped: string | null = null;
   try {
     const assessmentRequest: CriticRequest = { ...original,
       schemaContent: JSON.stringify(ASSESSMENT_SCHEMA), verdictCount: undefined,
@@ -431,12 +432,14 @@ function executeStagedReviewer(ready: ReadyCycle, original: CriticRequest, progr
     if (inventory.some(i => sha256Hex(readFileSync(i.file, "utf8")) !== i.hash) || readFileSync(reference, "utf8") !== artifact || readFileSync(persisted, "utf8") !== artifact || readFileSync(sealPath, "utf8") !== seal || persistedPacketChange(ready) !== null) throw new Error("packet or accepted assessment changed during judgment");
     result = { ...attempt!, phases };
   } catch (error) {
-    result = fail(error instanceof Error ? error.message : String(error));
+    stopped = error instanceof Error ? error.message : String(error);
+    result = fail(stopped);
   } finally {
     try { phases.cleanup = runtime.cleanupSession!(original.scratchDir) ?? "completed"; }
     catch { phases.cleanup = "session cleanup threw; manual cleanup required"; }
   }
-  return phases.cleanup === "completed" ? result : fail(String(phases.cleanup));
+  // A failed cleanup never replaces the reason a phase had already stopped for.
+  return phases.cleanup === "completed" ? result : fail([stopped, String(phases.cleanup)].filter((entry) => entry !== null).join("; "));
 }
 
 function executionFrom(result: RuntimeInvocationResult): RuntimeExecution {

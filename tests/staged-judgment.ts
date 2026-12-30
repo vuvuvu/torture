@@ -33,7 +33,7 @@ if(args[0] === 'auth') { console.log('{"loggedIn":true}'); process.exit(0); }
 if(args[0] === '--help') { console.log('--resume <id> --session-id <id> --restricted --json-schema <schema> --max-budget-usd <amount> --model <model> --effort <level> (low, medium, high, xhigh, max)'); process.exit(0); }
 if(args[0] === 'purge' && args[1] === '--help') { console.log('--yes'); process.exit(0); }
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({args,cwd:process.cwd()})+'\\n');
-if(args[0] === 'purge') { process.exit(mode === 'cleanup-failure' ? 1 : 0); }
+if(args[0] === 'purge') { process.exit(mode.endsWith('cleanup-failure') ? 1 : 0); }
 const staged = args.includes('--session-id') || args.includes('--resume');
 const second = args.includes('--resume'), phase = second ? 'judgment' : 'assessment';
 const id = args[args.indexOf(second ? '--resume' : '--session-id')+1];
@@ -45,7 +45,7 @@ const judgment = { packageType:'torture-judgment', version:'1.0',packetSha256:pa
 let value = judgment;
 if(staged && !second) {
  value = {phase:'assessment',version:'1',sessionId:id,packetSha256:packet.packetSha256,obligations:required.map(({obligation,index})=>({obligation,index,scopeQualification:'Declared candidate content only',supportingEvidence:[{citation:'diff',observation:'a changed to candidate',applicability:'Exact candidate'}],adverseEvidence:[],missingProof:[],inference:{summary:'Evidence covers this content change',evidence:['diff']},selfCheck:{action:'affirm',summary:'Checked the declared scope against diff'}}))};
- if(mode==='missing-obligation') value.obligations.pop();
+ if(mode.startsWith('missing-obligation')) value.obligations.pop();
  if(mode==='bad-obligation') value.obligations[0].index=900;
  if(mode==='duplicate-obligation') value.obligations[1]=value.obligations[0];
  if(mode==='missing-self-check') delete value.obligations[0].selfCheck;
@@ -85,7 +85,7 @@ console.log(JSON.stringify({type:'result',is_error:false,session_id:mode==='sess
 `;
 for (const name of ["claude", "codex"]) { writeFileSync(path.join(bin, name), fake); chmodSync(path.join(bin, name), 0o755); }
 const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
-for (const k of ["CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_SKIP_PROMPT_HISTORY", "CLAUDE_CODE_DISABLE_NESTED_SESSION_ID", "CLAUDE_CODE_RESUME_INTERRUPTED_TURN", "CLAUDE_CODE_PROJECT_DIR_NAME", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDECODE"]) delete env[k];
+for (const k of ["CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_SKIP_PROMPT_HISTORY", "CLAUDE_CODE_DISABLE_NESTED_SESSION_ID", "CLAUDE_CODE_RESUME_INTERRUPTED_TURN", "CLAUDE_CODE_PROJECT_DIR_NAME", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDECODE"]) { delete env[k]; delete process.env[k]; }
 const flags = ["--staged-judgment", "--reviewer-model", "fixture-model", "--reviewer-effort", "high", "--reviewer-timeout-ms", "20000", "--reviewer-max-budget-usd", "1"];
 const call = (args: string[], mode="ok", extra: Record<string,string>={}) => {
  const result=spawnSync(process.execPath,[path.join(root,"src/cli.ts"),...args],{env:{...env,STAGED_CASE:mode,...extra},encoding:"utf8"});
@@ -114,6 +114,7 @@ try {
   if(mode==="persistence-failure"){const dir=path.dirname(r.value.packetPath);assert.equal(readFileSync(path.join(dir,"assessment.json"),"utf8"),"existing accepted bytes");}
  });
  for(const mode of ["final-overspend","missing-final-phase","final-substitution","inconsistent","assessment-mutation","final-source-mutation","invalid-final","cleanup-failure"]) test(`${mode} cannot approve and makes no extra dispatch`,()=>{const r=run(mode);assert.notEqual(r.code,0);assert.equal(r.value.route,"BLOCKED");assert.equal(dispatches().length,2);if(mode==="inconsistent")assert.equal(r.value.receipt.reviewerBoundary.phases.continuation.diagnostic,"material counterexample was missed");});
+ test("cleanup failure keeps the phase failure it follows",()=>{const r=run("missing-obligation-cleanup-failure");assert.equal(r.value.route,"BLOCKED");assert.equal(dispatches().length,1);assert.equal(r.value.receipt.judgment,null);const text=r.value.receipt.reviewerBoundary.runtime.stderrBounded;assert.match(text,/assessment obligation coverage differs/);assert.match(text,/project-session cleanup failed/);});
  test("one total timeout stops after first process",()=>{const r=run("timeout",flags.map(v=>v==="20000"?"300":v));assert.notEqual(r.code,0);assert.equal(dispatches().length,1);assert.equal(r.value.receipt.judgment,null);});
  test("judgment timeout receives only the remaining total deadline",()=>{const r=run("judgment-timeout",flags.map(v=>v==="20000"?"2000":v));assert.notEqual(r.code,0);assert.equal(dispatches().length,2);assert.equal(r.value.receipt.judgment,null);const p=r.value.receipt.reviewerBoundary.phases;assert(p.records[1].timeoutMs<p.timeoutMs);});
  test("unsupported Codex opt-in refuses without dispatch",()=>{const r=call(["run","--intent",intent,"--out",out,"--reviewer","codex",...flags]);assert.notEqual(r.code,0);assert.equal(dispatches().length,0);});
