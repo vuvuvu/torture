@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runGit } from "../src/prepare-subject.ts";
 import { createClaudeRuntime } from "../src/adapters/reviewer/claude.ts";
-import { runCycle } from "../src/run.ts";
+import { ASSESSMENT_SCOPE_PROMPT, JUDGMENT_HANDOFF_PROMPT, runCycle } from "../src/run.ts";
 import { createGitSnapshotReader } from "../src/adapters/git-snapshot-reader.ts";
 import { verifyReceipt } from "../src/verify.ts";
 
@@ -100,6 +100,11 @@ let count=0;
 const test=(name:string,body:()=>void)=>{reset();body();console.log(`ok ${++count} - ${name}`);};
 try {
  test("default remains one call, receipt 1.6, no phase provenance",()=>{const r=run("ok",[]);assert.equal(r.code,0,JSON.stringify(r.value));assert.equal(dispatches().length,1);assert.equal(r.value.receipt.version,"1.6");assert.equal(r.value.receipt.reviewerBoundary.phases,undefined);});
+ test("each phase carries its own handoff instruction and the default prompt carries neither",()=>{
+  run("ok",[]);const single=dispatches()[0].args.at(-1);reset();run();const [first,second]=dispatches().map(c=>c.args.at(-1));
+  assert.deepEqual([single,first,second].map(p=>[p.includes(ASSESSMENT_SCOPE_PROMPT),p.includes(JUDGMENT_HANDOFF_PROMPT)]),[[false,false],[true,false],[false,true]]);
+  assert(second.indexOf(JUDGMENT_HANDOFF_PROMPT)<second.indexOf("- `PASS`:"),"the full judgment contract still follows");
+ });
  test("two processes, persisted assessment before explicit same-session continuation, final receipt verifies",()=>{
   const r=run();assert.equal(r.code,0,JSON.stringify(r.value));const d=dispatches();assert.equal(d.length,2);assert(d[0].args.includes("--session-id"));assert(d[1].args.includes("--resume"));assert.equal(d[0].cwd,d[1].cwd);assert(!existsSync(d[0].cwd));
   assert.equal(r.value.receipt.version,"1.7");const verified=call(["verify","--receipt",r.value.receiptPath,"--packet",r.value.packetPath]);assert.equal(verified.code,0,JSON.stringify(verified.value));assert.equal(verified.value.verified,true);const packet=JSON.parse(readFileSync(r.value.packetPath,"utf8"));assert.deepEqual(verifyReceipt({receipt:r.value.receipt,packet}),{verified:true,violations:[]});

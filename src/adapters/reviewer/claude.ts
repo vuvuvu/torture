@@ -228,7 +228,7 @@ export function createClaudeRuntime(options: ClaudeRuntimeOptions = {}): Reviewe
     isolationEvidence(request?: CriticRequest): IsolationEvidence {
       if (request?.phase !== undefined) return { ...CLAUDE_ISOLATION,
         freshContext: { mode: "explicit-fresh-session-then-resume", flag: "--session-id / --resume", expectation: "one fresh UUID for assessment, explicitly resumed only for judgment; native project session data is purged after this cycle" },
-        gaps: [...CLAUDE_ISOLATION.gaps, "staged session retention and project purge are configured through the documented native CLI interface; native continuation and cleanup have not been live-probed for this mode", "native purge removes project session data but does not remove the CLI temporary scratchpad or global backups; tools offered here cannot write a scratchpad"]
+        gaps: [...CLAUDE_ISOLATION.gaps, "staged session retention and project purge are configured through the documented native CLI interface; same-session continuation and cleanup were observed in two live reviews (Claude Code 2.1.358) and are not re-measured on each run", "native purge removes project session data but does not remove the CLI temporary scratchpad or global backups; tools offered here cannot write a scratchpad"]
       };
       return CLAUDE_ISOLATION;
     },

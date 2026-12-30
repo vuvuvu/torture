@@ -62,9 +62,23 @@ or global backups. The offered tools cannot create scratchpads. These remain
 configured permission-policy boundaries, not an OS sandbox.
 
 Native CLI 2.1.358 help and public CLI/session/headless references were inspected.
-Offline stubs verify controller behavior; they do not establish that native
-resume with changing phase schemas works in a real provider session. No live
-continuation, isolation probe or repeatability improvement is claimed here.
+On 30 December 2026 two live reviews of one frozen packet (Claude Code 2.1.358,
+Opus 5.6, high) completed both processes: `--resume` kept the session identity
+under the changed schema, the resumed cost total included the first process,
+both receipts verified, and the project purge completed. The packet was replayed
+through `runCycle`, so the `run` and `review` commands themselves, declared
+checks and the source mutation gate have only been exercised offline in this
+mode. No isolation probe was repeated.
+
+Those two reviews agreed on 10 of 11 obligation labels and on the route. They
+differed on criterion:2 (FAIL, then PASS), although both assessments recorded
+the same counterexample: the difference arose in the judgment. The assessment
+must therefore say whether each adverse case is within the obligation's wording
+and whether the obligation depends on each missing proof, and the judgment must
+answer each of those items in its verdict. These are instructions to the critic;
+the kernel does not check them and derives no label from them. Their effect has
+not been measured in a live review.
+
 The retained curl C baseline is historical stream-harness N=3, criterion:2
 PASS → FAIL → PASS; B is UNSUPPORTED → UNSUPPORTED → PASS, all LOOP. It shows
 semantic divergence after equal recorded evidence reads and before validation,
