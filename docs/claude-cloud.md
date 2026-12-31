@@ -4,8 +4,7 @@ This page describes TORTURE 0.4.0-rc.1. It covers running it inside a Claude Cod
 (Claude Code on the web). The review itself is the ordinary one in the
 [review guide](high-level-review.md); this page covers what differs in a
 cloud container. The npm instructions require the candidate to be published
-first. Test setup and readiness here, not experimental `--staged-judgment`:
-that option is refused inside Claude Code sessions, including cloud sessions.
+first.
 
 ## Set up
 

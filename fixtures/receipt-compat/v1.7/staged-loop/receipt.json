@@ -1,0 +1,452 @@
+{
+  "packageType": "torture-receipt",
+  "version": "1.7",
+  "kernelVersion": "0.4.0-rc.1",
+  "receiptId": "d391d0cb58529604abaf5f181a8716a7",
+  "createdAt": "2026-12-31T04:15:47.154Z",
+  "subject": {
+    "repo": "/tmp/torture-staged-tests-4xB1I0/source",
+    "base": "bd21de12e5376d0ef126d1d8afce68dc40c249e9",
+    "candidate": "94d68199b2337bf86747c7a99df893cf4f2b8982",
+    "mission": "Change a to candidate",
+    "acceptanceCriteria": [
+      "a holds candidate"
+    ],
+    "candidateTree": "9a106b53cf62e1e864876ebe1e1e26ed34a2fcf7",
+    "intentSource": "harness",
+    "callerRequest": null,
+    "workerClaims": [
+      "a changed"
+    ]
+  },
+  "evidenceIdentity": {
+    "packetSha256": "99ebd2ac3d27f32826cc12731182161a5016a3861adaed1ef527f96e9931d465",
+    "packetBytes": 1310
+  },
+  "reviewerBoundary": {
+    "runtime": {
+      "runtime": "claude",
+      "version": "2.1.358 (offline stub)",
+      "admitted": true,
+      "invocationFlags": [
+        "--print",
+        "--output-format",
+        "json",
+        "--permission-mode",
+        "plan",
+        "--resume",
+        "3d855bb5-fbd8-4e2c-8edf-e4b964714498",
+        "--max-budget-usd",
+        "0.9",
+        "--restricted",
+        "--tools",
+        "Read,Glob,Grep",
+        "--disable-slash-commands",
+        "--disallowedTools",
+        "WebSearch",
+        "--strict-mcp-config",
+        "--model",
+        "fixture-model",
+        "--effort",
+        "high",
+        "--json-schema",
+        "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"phase\",\"sessionId\",\"packetSha256\",\"assessmentSha256\",\"assessmentConsistent\",\"diagnostic\",\"judgment\"],\"properties\":{\"phase\":{\"type\":\"string\",\"const\":\"judgment\"},\"sessionId\":{\"type\":\"string\",\"minLength\":1},\"packetSha256\":{\"type\":\"string\",\"minLength\":1},\"assessmentSha256\":{\"type\":\"string\",\"minLength\":1},\"assessmentConsistent\":{\"type\":\"boolean\"},\"diagnostic\":{\"type\":\"string\"},\"judgment\":{\"title\":\"torture Critic Judgment\",\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"packageType\",\"version\",\"packetSha256\",\"status\",\"findings\",\"evidenceChecked\",\"unsupportedOrAmbiguousClaims\",\"obligationVerdicts\",\"criticRouting\"],\"properties\":{\"packageType\":{\"type\":\"string\",\"const\":\"torture-judgment\"},\"version\":{\"type\":\"string\",\"const\":\"1.0\"},\"packetSha256\":{\"type\":\"string\",\"pattern\":\"^[0-9a-f]{64}$\"},\"status\":{\"type\":\"string\",\"enum\":[\"APPROVED\",\"LOOP\",\"BLOCKED\",\"ESCALATE\"]},\"findings\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"severity\",\"faultDomain\",\"confidence\",\"issue\",\"evidence\",\"requiredAction\",\"requiredEvidence\",\"suggestedResolution\"],\"properties\":{\"severity\":{\"type\":\"string\",\"enum\":[\"critical\",\"major\",\"minor\"]},\"faultDomain\":{\"type\":\"string\",\"enum\":[\"IMPLEMENTATION_DEFECT\",\"EVIDENCE_GAP\",\"SPEC_AMBIGUITY\",\"SCHEMA_OR_HARNESS_DEFECT\",\"CRITIC_ERROR\",\"ENVIRONMENT_FAILURE\",\"UNCLASSIFIED\"]},\"confidence\":{\"type\":\"string\",\"enum\":[\"LOW\",\"MEDIUM\",\"HIGH\",\"UNKNOWN\"]},\"issue\":{\"type\":\"string\",\"minLength\":1},\"evidence\":{\"type\":\"string\",\"minLength\":1},\"requiredAction\":{\"type\":\"string\",\"minLength\":1},\"requiredEvidence\":{\"type\":\"string\",\"minLength\":1},\"suggestedResolution\":{\"type\":\"string\",\"minLength\":1}}}},\"evidenceChecked\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"label\",\"result\",\"notes\"],\"properties\":{\"label\":{\"type\":\"string\",\"minLength\":1},\"result\":{\"type\":\"string\",\"enum\":[\"PASS\",\"FAIL\",\"NOT_RUN\"]},\"notes\":{\"type\":\"string\"}}}},\"unsupportedOrAmbiguousClaims\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"claim\",\"status\",\"requiredResolution\"],\"properties\":{\"claim\":{\"type\":\"string\",\"minLength\":1},\"status\":{\"type\":\"string\",\"enum\":[\"AMBIGUOUS\",\"UNSUPPORTED\"]},\"requiredResolution\":{\"type\":\"string\",\"minLength\":1}}}},\"obligationVerdicts\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"obligation\",\"index\",\"result\",\"evidence\"],\"properties\":{\"obligation\":{\"type\":\"string\",\"enum\":[\"criterion\",\"claim\"]},\"index\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":9007199254740991},\"result\":{\"type\":\"string\",\"enum\":[\"PASS\",\"FAIL\",\"UNSUPPORTED\"]},\"evidence\":{\"type\":\"string\",\"minLength\":1}}},\"minItems\":2,\"maxItems\":2},\"criticRouting\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"returnTo\",\"reason\"],\"properties\":{\"returnTo\":{\"type\":\"string\",\"enum\":[\"Worker\",\"Planner\",\"Human\",\"Landing\"]},\"reason\":{\"type\":\"string\",\"minLength\":1}}}}}}}"
+      ],
+      "execution": {
+        "status": "completed",
+        "failureReason": null,
+        "exitStatus": 0,
+        "signal": null,
+        "errorCode": null
+      },
+      "stderrBounded": "",
+      "outputBounded": "{\"packageType\":\"torture-judgment\",\"version\":\"1.0\",\"packetSha256\":\"99ebd2ac3d27f32826cc12731182161a5016a3861adaed1ef527f96e9931d465\",\"status\":\"LOOP\",\"findings\":[{\"severity\":\"major\",\"faultDomain\":\"UNCLASSIFIED\",\"confidence\":\"HIGH\",\"issue\":\"criterion:0 offline fixture\",\"evidence\":\"diff\",\"requiredAction\":\"Correct it\",\"requiredEvidence\":\"diff\",\"suggestedResolution\":\"Correct it\"}],\"evidenceChecked\":[{\"label\":\"true\",\"result\":\"PASS\",\"notes\":\"exit 0\"}],\"unsupportedOrAmbiguousClaims\":[],\"obligationVerdicts\":[{\"obligation\":\"criterion\",\"index\":0,\"result\":\"FAIL\",\"evidence\":\"diff\"},{\"obligation\":\"claim\",\"index\":0,\"result\":\"PASS\",\"evidence\":\"diff\"}],\"criticRouting\":{\"returnTo\":\"Worker\",\"reason\":\"offline fixture\"}}"
+    },
+    "isolation": {
+      "contractVersion": "reviewer-isolation-evidence-v2",
+      "trustLevel": "permission-policy-contract",
+      "strongIsolationEquivalent": false,
+      "backend": "direct-cli",
+      "basis": "configured-flags-measured-once-by-canary-probe",
+      "contextBoundary": {
+        "mode": "restricted-file-tools-scratch-directory",
+        "flag": "--restricted",
+        "expectation": "file tools are confined to the scratch directory holding the packet and output contract; code-running tools and WebFetch are removed; user, project and local settings files are ignored"
+      },
+      "toolset": {
+        "mode": "native-flag",
+        "flag": "--tools Read,Glob,Grep --disable-slash-commands",
+        "expectation": "the only built-in tools are read-only file tools and the CLI's structured-output tool; messaging, scheduling, notification, agent, edit and skill tools are not offered"
+      },
+      "mcp": {
+        "mode": "native-flag",
+        "flag": "--strict-mcp-config",
+        "expectation": "no MCP servers are loaded"
+      },
+      "freshContext": {
+        "mode": "explicit-fresh-session-then-resume",
+        "flag": "--session-id / --resume",
+        "expectation": "one fresh UUID for assessment, explicitly resumed only for judgment; native project session data is purged after this cycle"
+      },
+      "readOnly": {
+        "mode": "permission-mode",
+        "flag": "--permission-mode plan",
+        "expectation": "plan mode permits analysis tools but not edits"
+      },
+      "credentialIsolation": {
+        "mode": "no-code-execution",
+        "expectation": "the critic process inherits the kernel's environment, but no tool that could read it is available"
+      },
+      "networkPolicy": {
+        "mode": "not-controlled-by-harness",
+        "expectation": "WebFetch is removed by --restricted; --disallowedTools is configured to remove WebSearch, and that removal has not been measured; other network access is not constrained by the harness"
+      },
+      "gaps": [
+        "boundary properties are configured by CLI flags and were measured once by a canary probe; they are not re-measured on each run",
+        "the canary measurements used Claude Code 2.1.284; they were not repeated on the CLI version this receipt records",
+        "the removal of WebSearch by --disallowedTools is configured but has not been measured",
+        "claude plan mode and --restricted are permission policies, not an OS-level sandbox",
+        "context the Claude CLI injects from its own environment (for example user identity and harness reminders) was observed reaching the critic and is not removed by these flags",
+        "network policy is not controlled by the harness for the direct adapter",
+        "staged session retention and project purge are configured through the documented native CLI interface; same-session continuation and cleanup were observed in two live reviews (Claude Code 2.1.358) and are not re-measured on each run",
+        "native purge removes project session data but does not remove the CLI temporary scratchpad or global backups; tools offered here cannot write a scratchpad"
+      ]
+    },
+    "usage": {
+      "source": "claude-result-json",
+      "status": "captured",
+      "inputTokens": 3,
+      "outputTokens": 2,
+      "totalCostUsd": 0.2
+    },
+    "configuration": {
+      "requested": {
+        "model": {
+          "state": "requested",
+          "value": "fixture-model"
+        },
+        "effort": {
+          "state": "requested",
+          "value": "high"
+        }
+      },
+      "reported": {
+        "model": {
+          "state": "observed",
+          "values": [
+            "fixture-model"
+          ],
+          "source": "claude result modelUsage"
+        },
+        "effort": {
+          "state": "unknown",
+          "reason": "claude does not report the effort it used"
+        }
+      }
+    },
+    "phases": {
+      "version": "1",
+      "mode": "assessment-then-judgment",
+      "sessionId": "3d855bb5-fbd8-4e2c-8edf-e4b964714498",
+      "sessionWorkspace": "/tmp/torture-review-MYJFxy",
+      "assessmentReference": "assessment.json",
+      "packetSha256": "99ebd2ac3d27f32826cc12731182161a5016a3861adaed1ef527f96e9931d465",
+      "timeoutMs": 20000,
+      "maxBudgetUsd": 1,
+      "records": [
+        {
+          "phase": "assessment",
+          "cwd": "/tmp/torture-review-MYJFxy",
+          "sessionId": "3d855bb5-fbd8-4e2c-8edf-e4b964714498",
+          "packetSha256": "99ebd2ac3d27f32826cc12731182161a5016a3861adaed1ef527f96e9931d465",
+          "invocationFlags": [
+            "--print",
+            "--output-format",
+            "json",
+            "--permission-mode",
+            "plan",
+            "--session-id",
+            "3d855bb5-fbd8-4e2c-8edf-e4b964714498",
+            "--max-budget-usd",
+            "1",
+            "--restricted",
+            "--tools",
+            "Read,Glob,Grep",
+            "--disable-slash-commands",
+            "--disallowedTools",
+            "WebSearch",
+            "--strict-mcp-config",
+            "--model",
+            "fixture-model",
+            "--effort",
+            "high",
+            "--json-schema",
+            "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"phase\",\"version\",\"sessionId\",\"packetSha256\",\"obligations\"],\"properties\":{\"phase\":{\"type\":\"string\",\"const\":\"assessment\"},\"version\":{\"type\":\"string\",\"const\":\"1\"},\"sessionId\":{\"type\":\"string\",\"minLength\":1},\"packetSha256\":{\"type\":\"string\",\"minLength\":1},\"obligations\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"obligation\",\"index\",\"scopeQualification\",\"supportingEvidence\",\"adverseEvidence\",\"missingProof\",\"inference\",\"selfCheck\"],\"properties\":{\"obligation\":{\"type\":\"string\",\"enum\":[\"criterion\",\"claim\"]},\"index\":{\"type\":\"integer\",\"minimum\":0},\"scopeQualification\":{\"type\":\"string\",\"minLength\":1},\"supportingEvidence\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"citation\",\"observation\",\"applicability\"],\"properties\":{\"citation\":{\"type\":\"string\",\"minLength\":1},\"observation\":{\"type\":\"string\",\"minLength\":1},\"applicability\":{\"type\":\"string\",\"minLength\":1}}}},\"adverseEvidence\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"citation\",\"observation\",\"applicability\"],\"properties\":{\"citation\":{\"type\":\"string\",\"minLength\":1},\"observation\":{\"type\":\"string\",\"minLength\":1},\"applicability\":{\"type\":\"string\",\"minLength\":1}}}},\"missingProof\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"minLength\":1}},\"inference\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"summary\",\"evidence\"],\"properties\":{\"summary\":{\"type\":\"string\",\"minLength\":1},\"evidence\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"minLength\":1},\"minItems\":1}}},\"selfCheck\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"action\",\"summary\"],\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"affirm\",\"correct\"]},\"summary\":{\"type\":\"string\",\"minLength\":1}}}}}}}}"
+          ],
+          "policyIdentity": {
+            "effectiveCriticPromptSha256": "2e03c99d21330afd8e0fa4fe73c4cb46e1f3dd6acf8125ea4cce7c8a7b7ec0d9",
+            "effectiveJudgmentSchemaSha256": "30388577f8d59cc9fbcba7fe2e5635fb1fabfe1e4aea57c5f3a4790745b53f8d"
+          },
+          "execution": {
+            "status": "completed",
+            "failureReason": null,
+            "exitStatus": 0,
+            "signal": null,
+            "errorCode": null
+          },
+          "reported": {
+            "model": {
+              "state": "observed",
+              "values": [
+                "fixture-model"
+              ],
+              "source": "claude result modelUsage"
+            },
+            "effort": {
+              "state": "unknown",
+              "reason": "claude does not report the effort it used"
+            }
+          },
+          "rawOutputSha256": "057fbce4daed27f74b25dbd4590ca34b105bbb572ebdf6f8465a8f189a64cd16",
+          "reportedTotalCostUsd": 0.1,
+          "timeoutMs": 19999,
+          "maxBudgetUsd": 1
+        },
+        {
+          "phase": "judgment",
+          "cwd": "/tmp/torture-review-MYJFxy",
+          "sessionId": "3d855bb5-fbd8-4e2c-8edf-e4b964714498",
+          "packetSha256": "99ebd2ac3d27f32826cc12731182161a5016a3861adaed1ef527f96e9931d465",
+          "invocationFlags": [
+            "--print",
+            "--output-format",
+            "json",
+            "--permission-mode",
+            "plan",
+            "--resume",
+            "3d855bb5-fbd8-4e2c-8edf-e4b964714498",
+            "--max-budget-usd",
+            "0.9",
+            "--restricted",
+            "--tools",
+            "Read,Glob,Grep",
+            "--disable-slash-commands",
+            "--disallowedTools",
+            "WebSearch",
+            "--strict-mcp-config",
+            "--model",
+            "fixture-model",
+            "--effort",
+            "high",
+            "--json-schema",
+            "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"phase\",\"sessionId\",\"packetSha256\",\"assessmentSha256\",\"assessmentConsistent\",\"diagnostic\",\"judgment\"],\"properties\":{\"phase\":{\"type\":\"string\",\"const\":\"judgment\"},\"sessionId\":{\"type\":\"string\",\"minLength\":1},\"packetSha256\":{\"type\":\"string\",\"minLength\":1},\"assessmentSha256\":{\"type\":\"string\",\"minLength\":1},\"assessmentConsistent\":{\"type\":\"boolean\"},\"diagnostic\":{\"type\":\"string\"},\"judgment\":{\"title\":\"torture Critic Judgment\",\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"packageType\",\"version\",\"packetSha256\",\"status\",\"findings\",\"evidenceChecked\",\"unsupportedOrAmbiguousClaims\",\"obligationVerdicts\",\"criticRouting\"],\"properties\":{\"packageType\":{\"type\":\"string\",\"const\":\"torture-judgment\"},\"version\":{\"type\":\"string\",\"const\":\"1.0\"},\"packetSha256\":{\"type\":\"string\",\"pattern\":\"^[0-9a-f]{64}$\"},\"status\":{\"type\":\"string\",\"enum\":[\"APPROVED\",\"LOOP\",\"BLOCKED\",\"ESCALATE\"]},\"findings\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"severity\",\"faultDomain\",\"confidence\",\"issue\",\"evidence\",\"requiredAction\",\"requiredEvidence\",\"suggestedResolution\"],\"properties\":{\"severity\":{\"type\":\"string\",\"enum\":[\"critical\",\"major\",\"minor\"]},\"faultDomain\":{\"type\":\"string\",\"enum\":[\"IMPLEMENTATION_DEFECT\",\"EVIDENCE_GAP\",\"SPEC_AMBIGUITY\",\"SCHEMA_OR_HARNESS_DEFECT\",\"CRITIC_ERROR\",\"ENVIRONMENT_FAILURE\",\"UNCLASSIFIED\"]},\"confidence\":{\"type\":\"string\",\"enum\":[\"LOW\",\"MEDIUM\",\"HIGH\",\"UNKNOWN\"]},\"issue\":{\"type\":\"string\",\"minLength\":1},\"evidence\":{\"type\":\"string\",\"minLength\":1},\"requiredAction\":{\"type\":\"string\",\"minLength\":1},\"requiredEvidence\":{\"type\":\"string\",\"minLength\":1},\"suggestedResolution\":{\"type\":\"string\",\"minLength\":1}}}},\"evidenceChecked\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"label\",\"result\",\"notes\"],\"properties\":{\"label\":{\"type\":\"string\",\"minLength\":1},\"result\":{\"type\":\"string\",\"enum\":[\"PASS\",\"FAIL\",\"NOT_RUN\"]},\"notes\":{\"type\":\"string\"}}}},\"unsupportedOrAmbiguousClaims\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"claim\",\"status\",\"requiredResolution\"],\"properties\":{\"claim\":{\"type\":\"string\",\"minLength\":1},\"status\":{\"type\":\"string\",\"enum\":[\"AMBIGUOUS\",\"UNSUPPORTED\"]},\"requiredResolution\":{\"type\":\"string\",\"minLength\":1}}}},\"obligationVerdicts\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"obligation\",\"index\",\"result\",\"evidence\"],\"properties\":{\"obligation\":{\"type\":\"string\",\"enum\":[\"criterion\",\"claim\"]},\"index\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":9007199254740991},\"result\":{\"type\":\"string\",\"enum\":[\"PASS\",\"FAIL\",\"UNSUPPORTED\"]},\"evidence\":{\"type\":\"string\",\"minLength\":1}}},\"minItems\":2,\"maxItems\":2},\"criticRouting\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"returnTo\",\"reason\"],\"properties\":{\"returnTo\":{\"type\":\"string\",\"enum\":[\"Worker\",\"Planner\",\"Human\",\"Landing\"]},\"reason\":{\"type\":\"string\",\"minLength\":1}}}}}}}"
+          ],
+          "policyIdentity": {
+            "effectiveCriticPromptSha256": "d4574751c0f1accde9000b1a8924ea8b1d7ec4f24daaf53b6bba5bf50123b03c",
+            "effectiveJudgmentSchemaSha256": "08413e4e3be9062075755c88b50cca1bbc35910c19b88c60d16ba8df53486945"
+          },
+          "execution": {
+            "status": "completed",
+            "failureReason": null,
+            "exitStatus": 0,
+            "signal": null,
+            "errorCode": null
+          },
+          "reported": {
+            "model": {
+              "state": "observed",
+              "values": [
+                "fixture-model"
+              ],
+              "source": "claude result modelUsage"
+            },
+            "effort": {
+              "state": "unknown",
+              "reason": "claude does not report the effort it used"
+            }
+          },
+          "rawOutputSha256": "52d8b438057b0b0cff3ca964558c906fd7f100aa98f6b94ef3f597fdbfed4ab0",
+          "reportedTotalCostUsd": 0.2,
+          "timeoutMs": 19798,
+          "maxBudgetUsd": 0.9
+        }
+      ],
+      "assessment": {
+        "phase": "assessment",
+        "version": "1",
+        "sessionId": "3d855bb5-fbd8-4e2c-8edf-e4b964714498",
+        "packetSha256": "99ebd2ac3d27f32826cc12731182161a5016a3861adaed1ef527f96e9931d465",
+        "obligations": [
+          {
+            "obligation": "criterion",
+            "index": 0,
+            "scopeQualification": "Declared candidate content only",
+            "supportingEvidence": [
+              {
+                "citation": "diff",
+                "observation": "a changed to candidate",
+                "applicability": "Exact candidate"
+              }
+            ],
+            "adverseEvidence": [
+              {
+                "citation": "diff",
+                "observation": "Evidence against it",
+                "applicability": "Within the wording"
+              }
+            ],
+            "missingProof": [
+              "Something not shown"
+            ],
+            "inference": {
+              "summary": "Evidence covers this content change",
+              "evidence": [
+                "diff"
+              ]
+            },
+            "selfCheck": {
+              "action": "affirm",
+              "summary": "Checked the declared scope against diff"
+            }
+          },
+          {
+            "obligation": "claim",
+            "index": 0,
+            "scopeQualification": "Declared candidate content only",
+            "supportingEvidence": [
+              {
+                "citation": "diff",
+                "observation": "a changed to candidate",
+                "applicability": "Exact candidate"
+              }
+            ],
+            "adverseEvidence": [],
+            "missingProof": [],
+            "inference": {
+              "summary": "Evidence covers this content change",
+              "evidence": [
+                "diff"
+              ]
+            },
+            "selfCheck": {
+              "action": "affirm",
+              "summary": "Checked the declared scope against diff"
+            }
+          }
+        ]
+      },
+      "assessmentSha256": "157fe66c4468d9d072ed158770097d9e1c13cb9501f7bd6d234366ea33888e31",
+      "continuation": {
+        "phase": "judgment",
+        "sessionId": "3d855bb5-fbd8-4e2c-8edf-e4b964714498",
+        "packetSha256": "99ebd2ac3d27f32826cc12731182161a5016a3861adaed1ef527f96e9931d465",
+        "assessmentSha256": "157fe66c4468d9d072ed158770097d9e1c13cb9501f7bd6d234366ea33888e31",
+        "assessmentConsistent": true,
+        "diagnostic": "",
+        "judgment": {
+          "packageType": "torture-judgment",
+          "version": "1.0",
+          "packetSha256": "99ebd2ac3d27f32826cc12731182161a5016a3861adaed1ef527f96e9931d465",
+          "status": "LOOP",
+          "findings": [
+            {
+              "severity": "major",
+              "faultDomain": "UNCLASSIFIED",
+              "confidence": "HIGH",
+              "issue": "criterion:0 offline fixture",
+              "evidence": "diff",
+              "requiredAction": "Correct it",
+              "requiredEvidence": "diff",
+              "suggestedResolution": "Correct it"
+            }
+          ],
+          "evidenceChecked": [
+            {
+              "label": "true",
+              "result": "PASS",
+              "notes": "exit 0"
+            }
+          ],
+          "unsupportedOrAmbiguousClaims": [],
+          "obligationVerdicts": [
+            {
+              "obligation": "criterion",
+              "index": 0,
+              "result": "FAIL",
+              "evidence": "diff"
+            },
+            {
+              "obligation": "claim",
+              "index": 0,
+              "result": "PASS",
+              "evidence": "diff"
+            }
+          ],
+          "criticRouting": {
+            "returnTo": "Worker",
+            "reason": "offline fixture"
+          }
+        }
+      },
+      "cleanup": "completed"
+    }
+  },
+  "judgment": {
+    "packageType": "torture-judgment",
+    "version": "1.0",
+    "packetSha256": "99ebd2ac3d27f32826cc12731182161a5016a3861adaed1ef527f96e9931d465",
+    "status": "LOOP",
+    "findings": [
+      {
+        "severity": "major",
+        "faultDomain": "UNCLASSIFIED",
+        "confidence": "HIGH",
+        "issue": "criterion:0 offline fixture",
+        "evidence": "diff",
+        "requiredAction": "Correct it",
+        "requiredEvidence": "diff",
+        "suggestedResolution": "Correct it"
+      }
+    ],
+    "evidenceChecked": [
+      {
+        "label": "true",
+        "result": "PASS",
+        "notes": "exit 0"
+      }
+    ],
+    "unsupportedOrAmbiguousClaims": [],
+    "obligationVerdicts": [
+      {
+        "obligation": "criterion",
+        "index": 0,
+        "result": "FAIL",
+        "evidence": "diff"
+      },
+      {
+        "obligation": "claim",
+        "index": 0,
+        "result": "PASS",
+        "evidence": "diff"
+      }
+    ],
+    "criticRouting": {
+      "returnTo": "Worker",
+      "reason": "offline fixture"
+    }
+  },
+  "validation": {
+    "valid": true,
+    "violations": []
+  },
+  "route": "LOOP",
+  "routeReason": "valid-judgment",
+  "mutationCheck": {
+    "checked": true,
+    "changed": false
+  },
+  "policyIdentity": {
+    "effectiveCriticPromptSha256": "d4574751c0f1accde9000b1a8924ea8b1d7ec4f24daaf53b6bba5bf50123b03c",
+    "effectiveJudgmentSchemaSha256": "08413e4e3be9062075755c88b50cca1bbc35910c19b88c60d16ba8df53486945"
+  }
+}

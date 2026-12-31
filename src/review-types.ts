@@ -22,8 +22,6 @@ export interface ReviewRequest {
   /** Optional critic model and effort, forwarded unchanged; absent, the runtime's defaults apply. */
   reviewerModel?: string;
   reviewerEffort?: string;
-  stagedJudgment?: boolean;
-  reviewerMaxBudgetUsd?: number;
   /** Bound on the packet inspection wait; only read when inspectPacket is set. Default 600000. */
   inspectPacketTimeoutMs?: number;
 }
@@ -65,7 +63,6 @@ export interface ReviewScope {
   ignoredFiles: string;
   /** The requested critic model and effort, present only when either was supplied. */
   reviewerConfiguration?: CriticConfiguration;
-  stagedJudgment?: { mode: "assessment-then-judgment"; timeoutMs: number; maxBudgetUsd: number };
 }
 
 /** Named existing stages and bounded interaction/I/O seams for testing. */

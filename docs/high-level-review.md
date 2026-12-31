@@ -410,6 +410,18 @@ Key fields:
   them even when `findings` is empty. An empty list means none was recorded.
   Both are `null` when there is no verified, admitted judgment;
   `unmetObligations` is also `null` for older packets without verdicts.
+- `obligationResults`: the critic's verdict on every criterion and claim.
+  `criteria` and `claims` each hold a `total` and the number of `PASS`, `FAIL`
+  and `UNSUPPORTED`. `verdicts` lists each one as `unmetObligations` does,
+  `PASS` included. The counts are arithmetic on the critic's labels, not a score
+  or an approval rate, and nothing uses them to choose a route: two `FAIL`
+  claims can be `LOOP`, `BLOCKED` or `ESCALATE`. `null` when there is no
+  verified, admitted judgment, and for older packets without verdicts; a count
+  of `0` means that none was judged so.
+- `criticVerdict`: the critic's overall `status`, its `reason`, and the
+  `returnTo` label, from the same judgment and `null` without one. `route` is
+  the outcome. They differ when something else decided the route, such as a
+  source change during the review.
 - `reviewerConfiguration`: the critic model and effort that were `requested`,
   what the runtime `reported`, and a `comparison`; see
   [reviewer setup](reviewer-setup.md#what-the-receipt-records). `null` without
@@ -483,9 +495,7 @@ run's own stop stays in `stages.run`.
   to the readiness check.
 - **Retry.** The critic is called at most once per command. A later command
   is another review; whether another critic call is authorized is your
-  decision, not TORTURE's. The opt-in, Claude-only
-  [`--staged-judgment`](staged-judgment.md) makes that call as two processes in
-  one session, also without a retry.
+  decision, not TORTURE's.
 - **Confine checks.** Declared checks run on your machine with your normal
   access, each in a fresh extraction of the candidate. The disposable
   candidate is not an operating-system sandbox, and a declared check can

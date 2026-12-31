@@ -222,10 +222,6 @@ function outputFailure(reason: string, outputPath: string, limitBytes: number, m
 
 function saveCritic(root: string, identity: CriticCallIdentity, returned: CriticReturn, limitBytes: number, made: Made, retryOutput: boolean): Omit<CaptureEntry, "record"> {
   const { stdout, stderr, outputPath, ...facts } = returned;
-  if (identity.phase !== undefined) {
-    root = path.join(root, identity.phase);
-    createDirectory(root, made);
-  }
   createDirectory(path.join(root, "critic"), made);
   const outputMade: Made = [];
   const streams = {
@@ -380,13 +376,13 @@ export function createFsEvidenceCapture({ baseDir, declared, limitBytes = CAPTUR
     },
 
     saveCriticStarted(identity: CriticCallIdentity) {
-      attempt(identity.phase === undefined ? "critic-started" : `${identity.phase}-started`, (root, made) => ({ state: "persisted", path: saveJson(root, identity.phase === undefined ? "critic-started.json" : `${identity.phase}-started.json`, identity, made) }));
+      attempt("critic-started", (root, made) => ({ state: "persisted", path: saveJson(root, "critic-started.json", identity, made) }));
     },
 
     saveCriticReturn(identity: CriticCallIdentity, returned: CriticReturn) {
       // The scratch directory and these buffers are about to go, so a copy
       // that cannot be stored is tried once more in temporary storage.
-      attempt(identity.phase ?? "critic", (root, made) => saveCritic(root, identity, returned, limitBytes, made, true), (made, detail) => {
+      attempt("critic", (root, made) => saveCritic(root, identity, returned, limitBytes, made, true), (made, detail) => {
         const copied: Made = [];
         try {
           const temporary = mkdtempSync(path.join(tmpdir(), "torture-critic-output-"));

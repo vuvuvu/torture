@@ -1,0 +1,46 @@
+{
+  "packageType": "torture-packet",
+  "version": "1.1",
+  "canonicalization": "packetSha256 is the SHA-256 of the UTF-8 JSON serialization of this packet with object keys recursively sorted and the self-referential packetSha256 and packetBytes fields excluded; packetBytes is the byte length of that canonical form, not of the pretty-printed file",
+  "packetSha256": "ca804674f8d1a4c5a1538ba9f48082d33204c1d46616095443537d9f68219c9a",
+  "packetBytes": 1310,
+  "maxPacketBytes": 180000,
+  "createdAt": "2026-12-31T04:15:48.384Z",
+  "repo": "/tmp/torture-staged-tests-4xB1I0/source",
+  "base": "bd21de12e5376d0ef126d1d8afce68dc40c249e9",
+  "candidate": "94d68199b2337bf86747c7a99df893cf4f2b8982",
+  "mission": "Change a to candidate",
+  "acceptanceCriteria": [
+    "a holds candidate"
+  ],
+  "intentSource": "harness",
+  "callerRequest": null,
+  "workerClaims": [
+    "a changed"
+  ],
+  "candidateTree": "9a106b53cf62e1e864876ebe1e1e26ed34a2fcf7",
+  "diff": "diff --git a/a b/a\nindex df967b9..02e8acd 100644\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-base\n+candidate\n",
+  "diffStat": " a | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\n",
+  "changedFiles": [
+    "a"
+  ],
+  "checkEvidence": [
+    {
+      "command": "true",
+      "commit": "94d68199b2337bf86747c7a99df893cf4f2b8982",
+      "cwd": "/tmp/torture-checks-uri9VW/tree",
+      "exitStatus": 0,
+      "timedOut": false,
+      "durationMs": 177,
+      "stdout": "",
+      "stderr": ""
+    }
+  ],
+  "supportingContents": [],
+  "knownRisks": [],
+  "omittedEvidence": [],
+  "reviewInstructions": {
+    "doNotEditFiles": true,
+    "outputFormat": "ReviewJudgment"
+  }
+}

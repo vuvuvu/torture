@@ -1,4 +1,3 @@
-import { phaseProvenanceProblem } from "./adapters/reviewer/claude.ts";
 import { BUNDLED_REVIEWER_RUNTIMES, recordedSelection } from "./adapters/reviewer/resolve.ts";
 import { CRITIC_SETTINGS } from "./core/critic-configuration.ts";
 import { isPlainObject, violation } from "./core/helpers.ts";
@@ -10,6 +9,7 @@ import { isSnapshotReceipt, receiptAtLeast, validateReceiptShape, type Supported
 import { outputAgreesWithJudgment } from "./core/recorded-output.ts";
 import { validateJudgment } from "./core/validate-judgment.ts";
 import type { CriticConfigurationRecord, JudgmentStatus, ReviewPacket, RuntimeExecution, ValidationResult, Violation } from "./core/types.ts";
+import { phaseProvenanceProblem } from "./verify-staged-receipt.ts";
 
 export interface VerifyReceiptInput {
   receipt: unknown;

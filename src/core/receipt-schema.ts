@@ -2,6 +2,8 @@ import { validateConfigurationRecord } from "./critic-configuration.ts";
 import { isHex64, isPlainObject, violation } from "./helpers.ts";
 import type { Violation } from "./types.ts";
 
+// 1.7 is read-only history: only the removed two-process experiment wrote it, and
+// a review writes 1.6. Reference: src/verify-staged-receipt.ts.
 export const RECEIPT_VERSIONS = ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7"] as const;
 export type SupportedReceiptVersion = (typeof RECEIPT_VERSIONS)[number];
 

@@ -46,7 +46,7 @@
         "--strict-mcp-config",
         "--json-schema"
       ],
-      "forbiddenFlags": ["--model", "--fallback-model"],
+      "forbiddenFlags": ["--model", "--fallback-model", "--resume", "--continue", "--session-id", "--fork-session"],
       "expectedFlagValues": [
         ["--output-format", "json"],
         ["--permission-mode", "plan"],

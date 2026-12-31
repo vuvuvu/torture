@@ -31,9 +31,7 @@ Your agent prepares the review and presents the scope before running checks or c
 ## Getting started
 
 This README describes TORTURE **0.4.0-rc.1**, a test candidate. The pinned npm
-commands below require publication first. Cloud sessions can test installation
-and ordinary readiness. Experimental `--staged-judgment` is unsupported inside
-Claude Code sessions, including cloud sessions. The default remains one call.
+commands below require publication first.
 
 **Have Claude Code? The easiest start is to [open Claude Code on the web](https://claude.ai/code):**
 
@@ -119,7 +117,7 @@ Earlier builds were tested for local CLI reviews and Claude Cloud setup, not thi
 | No admissible review decision | `BLOCKED` | Something needed was missing, or the review failed. The route reason says which. The code alone does not mean the work is wrong. |
 | Human decision required | `ESCALATE` | Someone with authority has to decide something first. |
 
-The codes are kept for compatibility. They describe the review and do not tell you or your agent to do anything. If the review stopped before reaching a result, there is no code, and the output names the problem. The [glossary](docs/glossary.md#reading-a-result) covers results that look alike and every other term.
+The codes are kept for compatibility. They describe the review and do not tell you or your agent to do anything. The output also gives the critic's reason and its verdict on each criterion and claim, with counts. If the review stopped before reaching a result, there is no code, and the output names the problem. The [glossary](docs/glossary.md#reading-a-result) covers results that look alike and every other term.
 
 TORTURE invokes at most one critic per review cycle and preserves the record for inspection. Receipt verification establishes consistency of that record, not proof that the judgment is true.
 
@@ -134,7 +132,6 @@ Review evidence normally goes to the reviewer's provider. Agreed checks run with
 - [Glossary](docs/glossary.md)
 - [Review guide](docs/high-level-review.md)
 - [Reviewer setup](docs/reviewer-setup.md)
-- [Assessment then judgment](docs/staged-judgment.md), an experimental Claude mode unavailable inside Claude Code sessions
 - [Trust model](docs/trust-model.md)
 - [Integration protocol](docs/integration-protocol.md)
 - [Architecture](docs/architecture.md)

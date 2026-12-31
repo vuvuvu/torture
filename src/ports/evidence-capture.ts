@@ -45,8 +45,6 @@ export interface CheckCapturePort {
 }
 
 export interface CriticCallIdentity {
-  phase?: "assessment" | "judgment";
-  sessionId?: string;
   runtime: string;
   version: string | null;
   packetSha256: string;

@@ -137,3 +137,13 @@ export function validateConfigurationRecord(value: unknown, violations: Violatio
     }
   }
 }
+
+/**
+ * Options of the two-process experiment that was removed. They are named so that
+ * a stale command is refused with the reason, never run as an ordinary review.
+ */
+export function removedOption(arg: string): string | null {
+  return arg === "--staged-judgment" || arg === "--reviewer-max-budget-usd"
+    ? `${arg} was removed. The critic assesses the evidence and gives its overall verdict in one call; run the command without it.`
+    : null;
+}

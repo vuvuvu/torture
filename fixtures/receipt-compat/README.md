@@ -11,6 +11,7 @@ judgment, so every case records a known route and a known list of violations.
 
 | Cases | Receipt / packet | Written by |
 |---|---|---|
+| `v1.7/staged-*` | 1.7 / 1.1 | the unpublished two-process experiment 0.4.0-rc.1 (commit a15460d), the `claude` adapter with a fake CLI: an approval, a loop, and an assessment refused before judgment. No current kernel writes 1.7; see `docs/maintainer/staged-judgment-experiment.md` |
 | `v1.6/change-model-differs` | 1.6 / 1.1 | kernel 0.3.0-rc.2 (PR #43), the `claude` adapter with a fake CLI that reports another model than the one requested; no critic finding, one unsupported claim |
 | `v1.6/change-omitted-codex` | 1.6 / 1.1 | the same kernel, the `codex` adapter with a fake CLI, nothing requested and nothing reported |
 | `v1.6/snapshot-model-requested` | 1.6 / 1.2 | the same kernel, an inspected snapshot review through the `claude` adapter with a fake CLI |

@@ -8,7 +8,7 @@ import { checkReviewerConfiguration } from "./adapters/reviewer/resolve.ts";
 import { buildRunCommandOutput } from "./cli-output.ts";
 import { cleanupSubject } from "./cleanup-subject.ts";
 import { canonicalize, sha256Hex } from "./core/canonical.ts";
-import { claimView } from "./core/claim-view.ts";
+import { claimView, NO_CLAIM_VIEW } from "./core/claim-view.ts";
 import { configurationViolations, suppliedConfiguration, viewConfiguration } from "./core/critic-configuration.ts";
 import { ROUTE_EXIT_CODES } from "./core/derive-route.ts";
 import { isPlainObject } from "./core/helpers.ts";
@@ -245,7 +245,7 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
   const persistenceErrors: { record: string; detail: string }[] = [];
   const result: Record<string, unknown> = {
     command: "review", status: "needs-input", exitCode: 23,
-    route: null, routeReason: null, findings: null, unsupportedClaims: null, unmetObligations: null, reviewerConfiguration: null,
+    route: null, routeReason: null, findings: null, ...NO_CLAIM_VIEW, reviewerConfiguration: null,
     lifecycle: { state: "incomplete", reasons: ["not-started"] },
     verification: { state: "none" }, invocation: { state: "not-invoked" },
     checks: [], evidenceCapture: null, scope: null, cleanup: { state: "not-prepared" }, needsInput: [], ignoredFiles: IGNORED_FILES,
@@ -330,8 +330,6 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
       throw new ReviewStop(64, "usage", configurationProblems.map((entry) => `${entry.rule.replace("runtime.configuration.", "reviewer ")} ${entry.detail}`).join("; "));
     }
     const reviewerConfiguration = suppliedConfiguration(requested);
-    if (request.stagedJudgment && (request.reviewer !== "claude" || !Number.isSafeInteger(request.reviewerTimeoutMs) || request.reviewerTimeoutMs! <= 0 || request.reviewerTimeoutMs! > 2147483647 || !requested.model || !requested.effort || !Number.isFinite(request.reviewerMaxBudgetUsd) || request.reviewerMaxBudgetUsd! <= 0)) throw new ReviewStop(64, "staged-judgment-unsupported", "Two-process review requires Claude, explicit model/effort/timeout and a positive --reviewer-max-budget-usd.");
-    if (!request.stagedJudgment && request.reviewerMaxBudgetUsd !== undefined) throw new ReviewStop(64, "staged-judgment-required", "Budget option requires --staged-judgment.");
     if (needsInput.length > 0) {
       result.needsInput = needsInput;
       throw new ReviewStop(23, "missing-or-invalid-input", "Supply valid caller semantics and command choices before preparing a subject.");
@@ -415,10 +413,9 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
     // scope's fields and schema are unchanged either way. A supplied critic
     // model or effort is bound, and shown in the scope, the same way.
     const configured = reviewerConfiguration === undefined ? {} : { reviewerConfiguration };
-    const staged = request.stagedJudgment ? { stagedJudgment: { mode: "assessment-then-judgment" as const, timeoutMs: request.reviewerTimeoutMs ?? 1800000, maxBudgetUsd: request.reviewerMaxBudgetUsd! } } : {};
-    const tokenBasis = { ...identities, ...configured, ...staged, ...(inspectCallback === undefined ? {} : { inspectPacket: true }) };
+    const tokenBasis = { ...identities, ...configured, ...(inspectCallback === undefined ? {} : { inspectPacket: true }) };
     const scope: ReviewScope = {
-      ...identities, ...configured, ...staged, candidate: String(preparation.candidate),
+      ...identities, ...configured, candidate: String(preparation.candidate),
       token: sha256Hex(canonicalize(tokenBasis)), ignoredFiles: IGNORED_FILES
     };
     result.scope = scope;
@@ -455,7 +452,7 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
     stage = "run";
     // A throw can leave invocation indeterminate. Never turn that into retry authority.
     result.invocation = { state: "indeterminate" };
-    const cycleOptions: CycleOptions = { stagedJudgment: request.stagedJudgment, reviewerMaxBudgetUsd: request.reviewerMaxBudgetUsd, intent, reviewerName: request.reviewer, outDir: directory, maxPacketBytes: request.maxPacketBytes, reviewerTimeoutMs: request.reviewerTimeoutMs, ...(reviewerConfiguration === undefined ? {} : { reviewerModel: reviewerConfiguration.model, reviewerEffort: reviewerConfiguration.effort }) };
+    const cycleOptions: CycleOptions = { intent, reviewerName: request.reviewer, outDir: directory, maxPacketBytes: request.maxPacketBytes, reviewerTimeoutMs: request.reviewerTimeoutMs, ...(reviewerConfiguration === undefined ? {} : { reviewerModel: reviewerConfiguration.model, reviewerEffort: reviewerConfiguration.effort }) };
     if (inspectCallback === undefined) {
       run = (deps.cycle ?? runCycle)(cycleOptions);
     } else {
@@ -520,7 +517,7 @@ export async function review(request: ReviewRequest, deps: ReviewDependencies = 
               canonicalize(run.receipt) === canonicalize(durableReceipt) &&
               hr.route === durableReceipt.route && hr.routeReason === durableReceipt.routeReason &&
               canonicalize(hr.findings) === canonicalize(durableReceipt.judgment?.findings ?? null) &&
-              claims !== undefined && canonicalize({ unsupportedClaims: hr.unsupportedClaims, unmetObligations: hr.unmetObligations }) === canonicalize(claims)) {
+              claims !== undefined && canonicalize(Object.fromEntries(Object.keys(NO_CLAIM_VIEW).map((key) => [key, hr[key]]))) === canonicalize(claims)) {
             result.route = durableReceipt.route;
             result.routeReason = durableReceipt.routeReason;
             result.findings = durableReceipt.judgment?.findings ?? null;
