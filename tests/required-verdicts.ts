@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { createClaudeRuntime } from "../src/adapters/reviewer/claude.ts";
 import { createCodexRuntime } from "../src/adapters/reviewer/codex.ts";
 import { declaredObligations, requiredVerdictsFile } from "../src/core/obligations.ts";
+import { canonicalize, computePacketSha256 } from "../src/core/canonical.ts";
 import type { CriticJudgment, ReviewPacket } from "../src/core/types.ts";
 import { validateJudgment } from "../src/core/validate-judgment.ts";
 
@@ -22,7 +23,7 @@ const snapshot = packets.find((packet) => packet.version === "1.2")!;
 let count = 0;
 function test(name: string, body: () => void): void { body(); count += 1; console.log(`ok ${count} - ${name}`); }
 
-type Entry = { obligation: "criterion" | "claim"; index: number; statedIn: string };
+type Entry = { id: string; obligation: "criterion" | "claim"; index: number; statement: string; statedIn: string };
 const checklist = (packet: ReviewPacket): Entry[] => JSON.parse(requiredVerdictsFile(packet));
 // UNSUPPORTED needs no citation, so only coverage can refuse these.
 const answering = (packet: ReviewPacket, entries: Entry[]): CriticJudgment => ({
@@ -38,13 +39,66 @@ test("the frozen corpus holds a change packet and a snapshot packet", () => {
   assert.ok(snapshot.snapshot!.claims.length > 0);
 });
 
-test("the checklist names every criterion and claim, and where the packet states it", () => {
-  for (const [packet, claims, field] of [[change, change.workerClaims, "workerClaims"], [snapshot, snapshot.snapshot!.claims, "snapshot.claims"]] as const) {
-    assert.deepEqual(checklist(packet), [
-      ...packet.acceptanceCriteria.map((_, index) => ({ obligation: "criterion", index, statedIn: `acceptanceCriteria[${index}]` })),
-      ...claims.map((_, index) => ({ obligation: "claim", index, statedIn: `${field}[${index}]` }))
-    ]);
+// Resolve the compatibility address independently, against canonical packet
+// bytes, rather than borrowing the checklist builder's statement selection.
+function sourceAt(packet: ReviewPacket, address: string): unknown {
+  return address.replace(/\[(\d+)\]/g, ".$1").split(".").reduce<unknown>((value, key) => (value as Record<string, unknown>)[key], packet);
+}
+function assertSourceMapping(packet: ReviewPacket): void {
+  const before = canonicalize(packet);
+  const hash = computePacketSha256({ ...packet });
+  const source = JSON.parse(before) as ReviewPacket;
+  const entries = checklist(packet);
+  const expected = declaredObligations(source);
+  assert.deepEqual(entries.map(({ obligation, index }) => ({ obligation, index })), expected);
+  assert.equal(new Set(entries.map(({ id }) => id)).size, expected.length);
+  for (const entry of entries) {
+    assert.equal(entry.id, `${entry.obligation}:${entry.index}`);
+    const value = sourceAt(source, entry.statedIn);
+    assert.equal(entry.statement, typeof value === "string" ? value : (value as { quote: string }).quote);
   }
+  assert.equal(canonicalize(packet), before, "checklist generation changes no packet bytes or budget fields");
+  assert.equal(computePacketSha256({ ...packet }), hash, "checklist generation changes no packet hash");
+}
+
+test("every retained packet's checklist pairs exact source text and addresses without changing packet identity", () => {
+  for (const packet of packets) assertSourceMapping(packet);
+});
+
+test("R numbering, duplicate statements and text formatting never renumber or merge obligations", () => {
+  const text = "R9: Preserve lưới 🧪\n  and the literal \"R2\".\r\n";
+  const packet = { ...change, acceptanceCriteria: [text, "R2: Keep the other requirement.", text], workerClaims: ["R2: Keep the other requirement.", text] };
+  assert.deepEqual(checklist(packet), [
+    { id: "criterion:0", obligation: "criterion", index: 0, statement: text, statedIn: "acceptanceCriteria[0]" },
+    { id: "criterion:1", obligation: "criterion", index: 1, statement: "R2: Keep the other requirement.", statedIn: "acceptanceCriteria[1]" },
+    { id: "criterion:2", obligation: "criterion", index: 2, statement: text, statedIn: "acceptanceCriteria[2]" },
+    { id: "claim:0", obligation: "claim", index: 0, statement: "R2: Keep the other requirement.", statedIn: "workerClaims[0]" },
+    { id: "claim:1", obligation: "claim", index: 1, statement: text, statedIn: "workerClaims[1]" }
+  ]);
+  assertSourceMapping(packet);
+  const swapped = checklist({ ...packet, acceptanceCriteria: [packet.acceptanceCriteria[1]!, text, text] });
+  assert.equal(swapped[0]!.id, "criterion:0");
+  assert.equal(swapped[0]!.statement, "R2: Keep the other requirement.", "text follows its packet position");
+  assert.equal(swapped[1]!.id, "criterion:1");
+  assert.equal(swapped[1]!.statement, text);
+});
+
+test("snapshot claim rows quote their source and retain links to qualifications and the original criterion", () => {
+  const packet: ReviewPacket = {
+    ...snapshot, acceptanceCriteria: ["R8: First requirement.", "R3: Linked requirement."], workerClaims: [],
+    snapshot: { ...snapshot.snapshot!, claims: [
+      { speaker: "Author", path: "proof.txt", line: 4, quote: "R5: This holds under assumption A.", qualifications: "Only under A.", criterion: 1 },
+      { speaker: "Other author", path: "proof.txt", line: 9, quote: "R5: This holds under assumption A.", qualifications: "Only under B.", criterion: 0 }
+    ] }
+  };
+  assertSourceMapping(packet);
+  const claims = checklist(packet).filter((entry) => entry.obligation === "claim");
+  assert.deepEqual(claims, [
+    { id: "claim:0", obligation: "claim", index: 0, statement: "R5: This holds under assumption A.", statedIn: "snapshot.claims[0]" },
+    { id: "claim:1", obligation: "claim", index: 1, statement: "R5: This holds under assumption A.", statedIn: "snapshot.claims[1]" }
+  ]);
+  assert.deepEqual(claims.map((entry) => sourceAt(packet, entry.statedIn)), packet.snapshot!.claims);
+  assert.equal((sourceAt(packet, claims[0]!.statedIn) as { criterion: number }).criterion, 1, "claim index is not its linked criterion index");
 });
 
 test("a judgment that answers the checklist is complete, and leaving out any entry is refused", () => {
@@ -93,6 +147,10 @@ test("the critic prompt names the checklist and both places claims are stated", 
   const prompt = readFileSync(path.join(root, "prompts/critic.md"), "utf8").replace(/\s+/g, " ");
   assert.ok(prompt.includes("`required-verdicts.json` in your working directory lists every entry this packet needs"));
   assert.ok(prompt.includes("position in `workerClaims`, or in `snapshot.claims` when the packet has a `snapshot`"));
+  assert.ok(prompt.includes("Use this original list as the authoritative ID-and-text pairing"));
+  assert.ok(prompt.includes("do not reconstruct IDs from numbering such as `R1` inside a statement"));
+  assert.ok(prompt.includes("each verdict's evidence assesses the statement paired with that same row's ID"));
+  assert.ok(prompt.includes("read its attribution, qualifications and linked criterion at `statedIn`"));
 });
 
 console.log(`required verdicts: PASS (${count} tests)`);
