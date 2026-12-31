@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { prepareSubject, runGit } from "../src/prepare-subject.ts";
@@ -14,7 +14,9 @@ import { review } from "../src/review.ts";
 import type { ReviewDependencies, ReviewRequest } from "../src/review-types.ts";
 
 const work = realpathSync(mkdtempSync(path.join(tmpdir(), "torture-materialization-test-")));
-const env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+const env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
+  // Fixed dates give fixed commit ids, so two commits never share a storage directory by chance.
+  GIT_AUTHOR_DATE: "2027-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2027-01-01T00:00:00Z" };
 
 function git(cwd: string, ...args: string[]): string {
   const r = spawnSync("git", args, { cwd, env, encoding: "utf8" });
@@ -109,36 +111,64 @@ async function test(name: string, body: () => void | Promise<void>): Promise<voi
   }
 }
 
-// Read inside the disposable clone at the moment checkout fails, before
-// preparation removes it.
-function observing(source: string, seen: Record<string, string[]>): GitRunner {
+/** Run act in the disposable clone as soon as it exists, before preparation removes it. */
+function afterClone(act: (repo: string) => void, checkout?: () => never): GitRunner {
   return (cwd, args, input, context) => {
-    try {
-      return runGit(cwd, args, input, context);
-    } catch (error) {
-      if (args[0] === "checkout") {
-        seen.source = presence(source, [target, targetTree]);
-        seen.clone = presence(cwd, [target, targetTree]);
-      }
-      throw error;
-    }
+    if (args[0] === "checkout" && checkout) checkout();
+    const output = runGit(cwd, args, input, context);
+    if (args[0] === "clone") act(String(args.at(-1)));
+    return output;
   };
+}
+/** Unpack every object, so one commit's storage can be altered alone. */
+function loosen(repo: string): void {
+  const packs = path.join(repo, ".git/objects/pack");
+  const aside = path.join(repo, ".git/aside");
+  if (!existsSync(packs) || !readdirSync(packs).length) return;
+  renameSync(packs, aside);
+  mkdirSync(packs);
+  for (const name of readdirSync(aside).filter((entry) => entry.endsWith(".pack"))) {
+    const r = spawnSync("git", ["unpack-objects", "-q"], { cwd: repo, env, input: readFileSync(path.join(aside, name)) });
+    assert.equal(r.status, 0, String(r.stderr));
+  }
+  rmSync(aside, { recursive: true, force: true });
+}
+const fanout = (repo: string, id: string): string => path.join(repo, ".git/objects", id.slice(0, 2));
+/** A lookup failure that is not absence, for every user including root: the commit's directory is a symlink loop. */
+function blockByLoop(repo: string, id: string): void {
+  loosen(repo);
+  renameSync(fanout(repo, id), `${fanout(repo, id)}-kept`);
+  symlinkSync(id.slice(0, 2), fanout(repo, id));
+}
+/** The same by permission: the commit's directory sits behind one this user cannot enter. */
+function blockByPermission(repo: string, id: string): string {
+  loosen(repo);
+  const locked = directory("locked");
+  renameSync(fanout(repo, id), path.join(locked, "kept"));
+  symlinkSync(path.join(locked, "kept"), fanout(repo, id));
+  chmodSync(locked, 0o000);
+  return locked;
 }
 
 try {
   await test("observation: the clone of a shallow source lacks the resolvable commit and tree", () => {
     const source = fetched({ shallow: true });
     const seen: Record<string, string[]> = {};
-    prepare(source, observing(source, seen));
+    prepare(source, afterClone((repo) => {
+      seen.source = presence(source, [target, targetTree]);
+      seen.clone = presence(repo, [target, targetTree]);
+    }));
     assert.deepEqual(seen, { source: ["present", "present"], clone: ["missing", "missing"] });
   });
 
-  await test("a snapshot confirmed absent from the clone is a named, actionable refusal", () => {
-    const { exitCode, result } = prepare(fetched({ shallow: true }));
+  await test("an unreachable snapshot in a shallow source is a named, actionable refusal before checkout", () => {
+    const { exitCode, result } = prepare(fetched({ shallow: true }), afterClone(() => {}, () => { throw new Error("checkout must not be attempted"); }));
     assert.deepEqual([exitCode, result.exitCode, result.prepared, result.problem], [21, 21, false, "unrepresentable-source-state"], JSON.stringify(result));
     assert.equal(result.originalCandidate, target);
     for (const expected of [target, /shallow/, /source was not changed/i, /new disposable repository/, /without --depth/, /HEAD/]) assert.match(String(result.detail), new RegExp(expected));
     for (const key of ["repo", "temp", "candidate", "candidateTree", "ownership"]) assert.equal(key in result, false, key);
+    // State what Git answered, not that the object physically does not exist.
+    assert.match(String(result.detail), /Git could not find it/);
   });
 
   await test("the refusal's own guidance prepares the exact snapshot", () => {
@@ -197,7 +227,12 @@ try {
     assert.equal(fingerprint(source), before, "the source is unchanged");
   });
 
-  await test("shallow with HEAD at the candidate, and full with an unrelated HEAD, still prepare exactly", () => {
+  await test("a shallow source that reaches the candidate, and a full one with an unrelated HEAD, still prepare exactly", () => {
+    for (const reference of ["branch", "tag"]) {
+      const reaching = fetched({ shallow: true });
+      git(reaching, reference, "reaches", target);
+      assertExact(prepare(reaching));
+    }
     const atCandidate = fetched({ shallow: true, unborn: true });
     git(atCandidate, "update-ref", "--no-deref", "HEAD", target);
     assertExact(prepare(atCandidate));
@@ -228,37 +263,73 @@ try {
   });
 
   await test("a failed checkout with every object available stays internal-error", () => {
-    const source = fetched({ shallow: false });
-    let answer = "";
-    assertInternal(prepare(source, (cwd, args, input, context) => {
-      if (args[0] === "checkout") throw new Error("checkout exploded");
-      const output = runGit(cwd, args, input, context);
-      if (isDiagnostic(args)) answer = output.toString();
-      return output;
-    }), /^checkout exploded$/);
-    assert.equal(answer, `${git(source, "rev-parse", "HEAD")}\n${target}\n`, "both commits were found in the clone");
+    const shallow = fetched({ shallow: true });
+    git(shallow, "branch", "reaches", target);
+    for (const source of [fetched({ shallow: false }), shallow]) {
+      const seen: string[] = [];
+      assertInternal(prepare(source, afterClone((repo) => { seen.push(...presence(repo, [target, targetTree])); }, () => { throw new Error("checkout exploded"); })), /^checkout exploded$/);
+      assert.deepEqual(seen, ["present", "present"]);
+    }
   });
 
-  await test("a corrupt commit in the clone is not called absent", () => {
-    // Git's default object report prints "missing" for this one as well.
-    const source = repository();
-    commit(source, "unrelated\n");
-    git(source, "checkout", "-q", "-b", "side");
-    const candidate = commit(source, "corrupted later\n");
-    git(source, "checkout", "-q", "main");
-    let answer = "";
-    const outcome = prepare(source, (cwd, args, input, context) => {
-      if (args[0] === "checkout") {
-        const object = path.join(cwd, ".git/objects", candidate.slice(0, 2), candidate.slice(2));
+  // Sources whose clone holds the candidate, so any failure to look it up in
+  // the clone is something other than absence. HEAD stays readable.
+  function holding(): [string, string][] {
+    const full = fetched({ shallow: false });
+    const shallow = fetched({ shallow: true });
+    git(shallow, "branch", "reaches", target);
+    return [["full", full], ["shallow", shallow]].map(([name, source]) => {
+      const head = git(source, "rev-parse", "HEAD");
+      assert.notEqual(head.slice(0, 2), target.slice(0, 2), "the two commits need separate storage directories");
+      return [name, source];
+    });
+  }
+
+  await test("a corrupt commit in the clone keeps the checkout error", () => {
+    for (const [name, source] of holding()) {
+      assertInternal(prepare(source, afterClone((repo) => {
+        loosen(repo);
+        const object = path.join(fanout(repo, target), target.slice(2));
         rmSync(object);
         writeFileSync(object, "not an object");
+      })), /^git checkout --quiet --detach/);
+      assert.ok(name);
+    }
+  });
+
+  await test("inaccessible candidate storage beside a readable HEAD keeps the checkout error", () => {
+    const problems: string[] = [];
+    for (const [name, source] of holding()) {
+      const head = git(source, "rev-parse", "HEAD");
+      for (const means of ["loop", "permission"]) {
+        let locked: string | undefined;
+        let seen: string[] = [];
+        const outcome = prepare(source, afterClone((repo) => {
+          if (means === "loop") blockByLoop(repo, target);
+          else locked = blockByPermission(repo, target);
+          seen = presence(repo, [head, target]);
+        }));
+        if (locked !== undefined) chmodSync(locked, 0o700);
+        if (means === "permission" && seen[1] === "present") {
+          // Root ignores the mode. Say so rather than pass on nothing; the
+          // loop case above covers this for every user.
+          console.log(`SKIP ${name}: permissions do not restrict this user; the symlink loop case ran`);
+          continue;
+        }
+        assert.deepEqual(seen, ["present", "missing"], "Git reports inaccessible storage as missing");
+        if (outcome.result.problem !== "internal-error" || !/^git checkout --quiet --detach/.test(String(outcome.result.detail))) problems.push(`${name}, ${means}: ${outcome.result.problem}`);
       }
-      const output = runGit(cwd, args, input, context);
-      if (isDiagnostic(args)) answer = output.toString();
-      return output;
-    }, { snapshot: true, candidate });
-    assertInternal(outcome, /git checkout --quiet --detach/);
-    assert.equal(answer.split("\n")[1], candidate);
+    }
+    assert.deepEqual(problems, []);
+  });
+
+  await test("an unrelated checkout failure is never replaced because the candidate is also unavailable", () => {
+    const problems: string[] = [];
+    for (const [name, source] of holding()) {
+      const outcome = prepare(source, afterClone((repo) => blockByLoop(repo, target), () => { throw new Error("unrelated failure"); }));
+      if (outcome.exitCode !== 1 || outcome.result.detail !== "unrelated failure") problems.push(`${name}: ${outcome.result.problem}`);
+    }
+    assert.deepEqual(problems, []);
   });
 
   await test("an inconclusive diagnostic keeps the original checkout error", () => {
@@ -284,10 +355,25 @@ try {
     }
   });
 
+  await test("an inconclusive answer about the source keeps the original checkout error", () => {
+    const source = fetched({ shallow: true });
+    for (const [query, answer] of [["--is-shallow-repository", "false\n"], ["--is-shallow-repository", null], ["rev-list", ""], ["rev-list", `${"1".repeat(40)}\n`], ["rev-list", null]] as const) {
+      let asked = 0;
+      const outcome = prepare(source, (cwd, args, input, context) => {
+        if (!args.includes(query)) return runGit(cwd, args, input, context);
+        asked += 1;
+        if (answer === null) throw new Error("query exploded");
+        return Buffer.from(answer);
+      });
+      assertInternal(outcome, /^git checkout --quiet --detach/);
+      assert.equal(asked, 1, `${query} ${answer}`);
+    }
+  });
+
   await test("clone, filesystem and later runner failures stay internal-error without a diagnostic", () => {
     const source = fetched({ shallow: false });
     const exploding = (matches: (args: string[]) => boolean): GitRunner => (cwd, args, input, context) => {
-      assert.equal(isDiagnostic(args), false, "the diagnostic follows only a refused checkout");
+      assert.equal(isDiagnostic(args), false, "a full source is never asked about");
       if (matches(args)) throw new Error("runner exploded");
       return runGit(cwd, args, input, context);
     };
