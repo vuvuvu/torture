@@ -4,18 +4,25 @@
 
 This changelog describes TORTURE **0.4.0-rc.1**. This is a test candidate,
 not a stable release. Once published, install `torture@0.4.0-rc.1` and refresh
-the copied skill together. Cloud setup tests do not enable staged judgment.
+the copied skill together.
 
-- `torture run` and `torture review` accept `--staged-judgment`, for Claude
-  only. The critic assesses the evidence in one process and judges it in a
-  second process of the same fresh session, and the assessment is saved and
-  hashed before the judgment starts. It needs an explicit model, effort and
-  timeout, and the new `--reviewer-max-budget-usd`. It is refused inside a
-  Claude Code session. Live testing is limited, and it has not been shown to be
-  more accurate than the default. See
-  [assessment then judgment](docs/staged-judgment.md).
-- Reviews with that option write receipt 1.7, which 0.3.2 and earlier cannot
-  verify. Without it, the critic call, prompt and receipt 1.6 are unchanged.
+- The critic is told to finish assessing every criterion and claim before it
+  gives its overall verdict, as a separate last step of the same call, and to
+  name in its reason what stands in the way and what would settle it. There is
+  still one critic call. In four test calls on one packet the instruction made
+  the reason more explicit; it has not been shown to make verdicts more accurate.
+- `torture review` and `torture handoff` return `obligationResults`: how many
+  criteria and claims were judged `PASS`, `FAIL` and `UNSUPPORTED`, and every
+  verdict with its statement and evidence. They also return `criticVerdict`, the
+  critic's overall verdict and reason. Neither changes the route. The existing
+  fields are unchanged.
+- The output without `--json` prints the critic's verdict and reason, the
+  counts, and the verdicts that are `PASS`.
+- Receipts stay at version 1.6 and the judgment schema is unchanged. `torture
+  verify` also accepts receipt 1.7, which only an unpublished two-process
+  experiment wrote. Its options `--staged-judgment` and
+  `--reviewer-max-budget-usd` are refused. See the
+  [record of that experiment](docs/maintainer/staged-judgment-experiment.md).
 
 ## 0.3.2
 

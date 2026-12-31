@@ -13,7 +13,7 @@ import { createInterface, type Interface } from "node:readline/promises";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { readJsonFile } from "./adapters/fs-artifact-store.ts";
-import { configurationViolations } from "./core/critic-configuration.ts";
+import { configurationViolations, removedOption } from "./core/critic-configuration.ts";
 import type { Route } from "./core/types.ts";
 import { parseDoctorArgs } from "./doctor.ts";
 import type { ReviewDependencies, ReviewOutcome, ReviewRequest, ReviewScope } from "./review-types.ts";
@@ -70,10 +70,6 @@ options:
                           ~/.torture/runs); outside source and subject
   --expect-version <v>    forwarded to the readiness check
   --max-packet-bytes <n>  packet byte budget
-  --staged-judgment       opt in to assessment then judgment, two processes in one
-                          fresh Claude session. Requires explicit model, effort,
-                          timeout and --reviewer-max-budget-usd. No retry.
-  --reviewer-max-budget-usd <n>  total estimated spend budget across both processes
   --reviewer-timeout-ms <n>  critic call timeout
   --reviewer-model <m>    critic model, passed to the reviewer unchanged
   --reviewer-effort <e>   critic reasoning effort: low, medium, high, xhigh, max.
@@ -142,8 +138,6 @@ interface ReviewFlags {
   reviewerTimeoutMs?: number;
   reviewerModel?: string;
   reviewerEffort?: string;
-  stagedJudgment?: boolean;
-  reviewerMaxBudgetUsd?: number;
   inspectPacketTimeoutMs?: number;
   json: boolean;
   interactive: boolean;
@@ -167,11 +161,9 @@ const VALUE_FLAGS: Record<string, keyof ReviewFlags> = {
   "--reviewer-timeout-ms": "reviewerTimeoutMs",
   "--reviewer-model": "reviewerModel",
   "--reviewer-effort": "reviewerEffort",
-  "--reviewer-max-budget-usd": "reviewerMaxBudgetUsd",
   "--inspect-packet-timeout-ms": "inspectPacketTimeoutMs"
 };
-const BOOLEAN_FLAGS: Record<string, "current" | "json" | "interactive" | "inspectPacket" | "stagedJudgment"> = {
-  "--staged-judgment": "stagedJudgment",
+const BOOLEAN_FLAGS: Record<string, "current" | "json" | "interactive" | "inspectPacket"> = {
   "--current": "current",
   "--json": "json",
   "--interactive": "interactive",
@@ -194,6 +186,8 @@ export function parseReviewArgs(argv: string[]): ParseResult {
       flags[booleanKey] = true;
       continue;
     }
+    const removed = removedOption(arg);
+    if (removed !== null) return fail(removed);
     const key = VALUE_FLAGS[arg];
     if (key === undefined) return fail(arg === "--help" ? "--help takes no other options." : `unknown option ${JSON.stringify(arg.slice(0, 64))}.`);
     seen.add(arg);
@@ -203,11 +197,7 @@ export function parseReviewArgs(argv: string[]): ParseResult {
     if (value === undefined || value.length === 0 || (value.startsWith("-") && !stdinInput)) {
       return fail(`${arg} needs a value, not a missing, empty or option value.`);
     }
-    if (key === "reviewerMaxBudgetUsd") {
-      const n = Number(value);
-      if (!/^\d+(?:\.\d+)?$/.test(value) || !Number.isFinite(n) || n <= 0) return fail(`${arg} needs a positive number.`);
-      flags.reviewerMaxBudgetUsd = n;
-    } else if (key === "maxPacketBytes" || key === "reviewerTimeoutMs" || key === "inspectPacketTimeoutMs") {
+    if (key === "maxPacketBytes" || key === "reviewerTimeoutMs" || key === "inspectPacketTimeoutMs") {
       if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) <= 0) {
         return fail(`${arg} needs a positive integer.`);
       }
@@ -459,7 +449,6 @@ function scopeLines(scope: ReviewScope): string[] {
     ...list(scope.snapshot ? "selected paths" : "changed paths", scope.snapshot?.files.map(file => file.path) ?? scope.changedFiles ?? []),
     ...list("included untracked files", scope.includedUntracked),
     ...list("omissions (caller-declared and preparation-reported)", scope.omittedEvidence),
-    ...(scope.stagedJudgment === undefined ? [] : [`  critic mode: assessment then judgment; one session, two processes; total ${scope.stagedJudgment.timeoutMs} ms / estimated USD ${scope.stagedJudgment.maxBudgetUsd}`]),
     `  ignored files: ${scope.ignoredFiles}`,
     `  scope token: ${scope.token}`
   ];
@@ -561,6 +550,31 @@ function checkLines(checks: unknown): string[] {
       : typeof check.exitStatus === "number" ? `exit ${check.exitStatus}` : (stateOf(check.outcome) ?? stateOf(check) ?? "outcome not recorded");
     lines.push(`  - ${text(check.command) ?? "(command not recorded)"}: ${outcome}`);
   }
+  return lines;
+}
+
+// The critic's overall verdict and its reason. When something else decided the
+// route, the line says so, because the two can then disagree.
+function verdictLines(result: Record<string, unknown>): string[] {
+  const verdict = result.criticVerdict;
+  if (!isRecord(verdict)) return [];
+  const decided = result.routeReason === "valid-judgment" ? "" : " (did not decide this route)";
+  return [`Critic's verdict${decided}: ${String(verdict.status)}. ${String(verdict.reason)}`];
+}
+
+// Counts for criteria and claims apart, then the PASS verdicts; claimLines
+// lists the others with their reasons.
+function resultLines(results: unknown): string[] {
+  if (!isRecord(results) || !Array.isArray(results.verdicts)) return [];
+  // A result nothing got is left out, so no label shows that no verdict has.
+  const counts = (label: string, entry: unknown): string => {
+    const found = isRecord(entry) ? ["PASS", "FAIL", "UNSUPPORTED"].filter((name) => entry[name] !== 0).map((name) => `${String(entry[name])} ${name}`) : [];
+    return `  ${label}: ${found.length === 0 ? "none judged" : found.join(", ")}`;
+  };
+  const lines = ["Verdicts by the critic (counts only; they do not decide the route):", counts("criteria", results.criteria), counts("claims", results.claims)];
+  const passed = results.verdicts.filter(isRecord).filter((entry) => entry.result === "PASS");
+  if (passed.length > 0) lines.push(`Criteria and claims with a PASS verdict (the critic's judgment, not proof; criterion:N and claim:N count from 0): ${passed.length}`);
+  for (const entry of passed) lines.push(`  - ${String(entry.id)} [PASS] ${String(entry.statement)}`, `    Evidence: ${String(entry.evidence)}`);
   return lines;
 }
 
@@ -670,7 +684,7 @@ export function renderHuman(result: Record<string, unknown>): string {
   lines.push(`TORTURE review: ${status} (exit ${String(result.exitCode)})`);
   if (text(result.route) !== undefined) {
     lines.push(`Route: ${result.route as string}${text(result.routeReason) !== undefined ? ` (${result.routeReason as string})` : ""}`);
-    lines.push(...routeMeaning(result.route as string, result.routeReason));
+    lines.push(...routeMeaning(result.route as string, result.routeReason), ...verdictLines(result));
   } else if (status !== "review-completed") {
     lines.push("Route: none (no verified review route)");
   }
@@ -691,7 +705,7 @@ export function renderHuman(result: Record<string, unknown>): string {
       lines.push(isRecord(entry) ? `  - ${String(entry.field)}: ${String(entry.detail)}` : `  - ${JSON.stringify(entry)}`);
     }
   }
-  lines.push(...findingLines(result.findings), ...claimLines(result));
+  lines.push(...findingLines(result.findings), ...resultLines(result.obligationResults), ...claimLines(result));
   const verifiedReview = isRecord(verifiedHandoff(result)?.review) ? verifiedHandoff(result)?.review as Record<string, unknown> : undefined;
   if (verifiedReview !== undefined) {
     if (result.findings === null) lines.push("Findings: none (the verified receipt records no critic judgment)");
@@ -879,7 +893,6 @@ async function execute(
     reviewerTimeoutMs: flags.reviewerTimeoutMs,
     reviewerModel: flags.reviewerModel,
     reviewerEffort: flags.reviewerEffort,
-    stagedJudgment: flags.stagedJudgment, reviewerMaxBudgetUsd: flags.reviewerMaxBudgetUsd,
     inspectPacketTimeoutMs: flags.inspectPacketTimeoutMs
   };
   const coreDependencies: ReviewDependencies = { ...io.core, signal };
@@ -909,7 +922,7 @@ async function execute(
       if (signal.aborted) return false;
       print(io.stderr, scopeLines(scope).join("\n"));
       print(io.stderr, "Accepting covers this exact scope and every listed omission. Decide first whether omissions or unrelated files matter to the requested review; narrowing means revising your own input, not this prompt.");
-      const answer = await prompter().ask(scope.stagedJudgment === undefined ? "Accept this scope and run checks and one critic call? Type yes to accept: " : "Accept this scope and run checks and two critic processes in one session? Type yes to accept: ");
+      const answer = await prompter().ask("Accept this scope and run checks and one critic call? Type yes to accept: ");
       return answer !== null && answer.trim().toLowerCase() === "yes" && !signal.aborted;
     };
   }

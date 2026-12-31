@@ -262,3 +262,6 @@ Severity guidance:
 
 Your response must be machine-readable JSON only, matching the output schema,
 with `packetSha256` echoed from `packet.json`.
+
+## Final overall verdict (separate responsibility)
+Complete the evidence-bound assessment of every declared obligation first: record the obligation verdicts, the evidence examined, findings, and missing or ambiguous proof. Before rendering the overall status, reconcile those recorded results against the existing route rules. Treat the overall status as a separate final decision based on the completed evidence assessment, not a target to which individual results are fitted. Correct an individual verdict only when the cited evidence warrants the correction, never to make it agree with a preferred overall status. Finally select status and criticRouting using the existing definitions and briefly explain the recommendation in criticRouting.reason, naming the material non-PASS obligations or findings and their resolution condition. Do not introduce new evidence at this final step, add schema fields, or change the packet. The output remains the same single JSON judgment.

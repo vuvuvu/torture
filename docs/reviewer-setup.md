@@ -181,8 +181,6 @@ Readiness checks, in `doctor` and when `run` admits the reviewer, run the
 reviewer CLI's probe commands (`--version` and its authentication status).
 Beyond those, one live review cycle makes at most one critic invocation
 through the selected reviewer runtime, under that CLI's own account, and
-TORTURE never retries it. With the opt-in, Claude-only
-[`--staged-judgment`](staged-judgment.md), that invocation is two processes in
-one session. TORTURE makes no claim about how many provider or
+TORTURE never retries it. TORTURE makes no claim about how many provider or
 model requests the CLI makes inside it. `doctor` and `run --prepare-only`
 invoke no critic.

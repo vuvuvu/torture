@@ -14,7 +14,6 @@ import type {
 // effort: they forward exactly what the caller selected, and without a
 // selection they pass neither flag and the runtime's own defaults apply.
 export interface CriticRequest {
-  phase?: { name: "assessment" | "judgment"; sessionId: string; maxBudgetUsd: number };
   scratchDir: string;
   packetPath: string;
   schemaPath: string;
@@ -68,9 +67,7 @@ export interface ReviewerRuntimePort {
   // all what it would replace silently. An adapter without it supports no
   // selection. It makes no model call.
   checkConfiguration?(configuration: CriticConfiguration): ConfigurationSupport;
-  checkStagedSupport?(): ConfigurationSupport;
-  cleanupSession?(scratchDir: string): string | null;
-  isolationEvidence(request?: CriticRequest): IsolationEvidence;
+  isolationEvidence(): IsolationEvidence;
   buildInvocation(request: CriticRequest): RuntimeInvocation;
   // Executes exactly the invocation the kernel built and hashed; an adapter
   // must never rebuild it, or the receipt's policy identity could describe a

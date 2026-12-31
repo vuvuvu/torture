@@ -106,6 +106,8 @@ This table is for `torture review`. The low-level `torture run` keeps the route 
 | **`PASS`** | The critic found nothing against the item, and the packet positively supports all of it. Not proof. |
 | **`FAIL`** | The packet contradicts the item. |
 | **`UNSUPPORTED`** | The packet lacks what is needed to tell. It does not mean false. |
+| **Obligation results** (`obligationResults`) | Every obligation verdict, with the number of `PASS`, `FAIL` and `UNSUPPORTED` for criteria and claims apart. The counts are not a score and do not choose the route. |
+| **Critic's verdict** (`criticVerdict`) | The critic's proposed status and its reason. The kernel decides the route, which can differ. |
 | **Unsupported claim** (`unsupportedClaims`) | The critic's list of what the packet does not establish, with what would settle it. These are not findings. |
 | **Finding** (`findings`) | A material problem the critic reports. Its examples and suggested tests can be wrong. Any finding, even `minor`, rules out approval. |
 | **Evidence gap** (`EVIDENCE_GAP`) | A finding that asks for specific missing evidence. It does not say the work is wrong. |
