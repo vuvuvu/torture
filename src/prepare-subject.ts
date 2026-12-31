@@ -105,6 +105,18 @@ function expect<T>(problem: string, detail: string, body: () => T): T {
   }
 }
 
+// True only when Git itself reports, in the same successful answer, that the
+// clone holds its source HEAD and lacks the candidate. Asking for the object
+// name alone tests existence: Git's default format also prints "missing" for an
+// object that is there but unreadable. Any other answer proves nothing.
+function confirmedAbsent(ask: () => Buffer, sourceHead: string, candidate: string): boolean {
+  try {
+    return ask().toString() === `${sourceHead}\n${candidate} missing\n`;
+  } catch {
+    return false;
+  }
+}
+
 /** Parse prepare-subject arguments; null is a usage error. */
 export function parsePrepareSubjectArgs(argv: string[]): PrepareSubjectRequest | null {
   const values: Record<string, string> = {};
@@ -187,7 +199,12 @@ export function prepareSubject(request: PrepareSubjectRequest, dependencies: Pre
     writeFileSync(ownership.marker, `${JSON.stringify({ kind: "torture-prepared-subject", preparationId, token: ownership.token, root: temp, source, kernelVersion, createdAt: new Date().toISOString() }, null, 2)}\n`, { mode: 0o600, flag: "wx" });
     const repo = path.join(temp, "repo");
     git(parent, ["clone", "--quiet", "--no-hardlinks", "--", source, repo]);
-    git(repo, ["checkout", "--quiet", "--detach", originalCandidate]);
+    try {
+      git(repo, ["checkout", "--quiet", "--detach", originalCandidate]);
+    } catch (error) {
+      if (!request.snapshot || !confirmedAbsent(() => git(repo, ["cat-file", "--batch-check=%(objectname)"], Buffer.from(`${sourceHead}\n${originalCandidate}\n`)), sourceHead, originalCandidate)) throw error;
+      throw new PreparationFailure("unrepresentable-source-state", `the source holds snapshot commit ${originalCandidate}, but a disposable clone of the source does not. This happens when the source is shallow and none of its branches, tags or HEAD reaches the commit. The source was not changed. Fetch the commit with its full history (without --depth) into a new disposable repository, set that repository's HEAD to the commit, and use it as the source.`);
+    }
     // macOS Finder can write .DS_Store into any directory it shows. Ignore it
     // in this disposable clone's own exclude file, so Finder metadata does
     // not make the subject unclean. The file is not in the candidate tree or
