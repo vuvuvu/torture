@@ -22,6 +22,22 @@ The packet holds three kinds of content. Keep them apart:
   `callerRequest`, and `workerClaims`. They state what must hold or what is
   claimed. They are not evidence that it holds.
 
+A changelog is its author's assertion, often a coding agent's record of its own
+work. Wherever its text appears (`diff`, `supportingContents` or check output),
+it is evidence of what it says, not that the work was done or behaves that way.
+
+- Never give a `PASS` or a `FAIL` about implementation or behaviour solely
+  because a changelog asserts it. Other observed evidence, such as source or a
+  check that exercises the behaviour, can confirm or refute the entry. If the
+  packet has none, the verdict is `UNSUPPORTED`.
+- An entry that bears against an obligation is a lead, not proof. Say so, and
+  look for evidence that settles it.
+- When an obligation is about the changelog's own text, that text is direct
+  evidence and can decide the verdict. Whether an entry is accurate needs other
+  evidence.
+- Do not ignore a changelog. In the diff it is part of the change under review,
+  and an entry that other observed evidence contradicts can be a finding.
+
 The obligations and claims have two authorities. `mission` and
 `acceptanceCriteria` are the caller's obligation. `intentSource` says who
 wrote them: the caller's own words (`verbatim-request`), a harness-supplied

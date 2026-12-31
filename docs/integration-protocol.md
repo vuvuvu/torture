@@ -1,6 +1,6 @@
 # TORTURE Integration Protocol
 
-This page describes TORTURE 0.4.0-rc.1.
+This page describes TORTURE 0.4.0-rc.3.
 
 Status: normative baseline. Integrations must meet the requirements below.
 [What integrations must account for](#what-integrations-must-account-for)
@@ -308,6 +308,13 @@ Packet content falls into three categories with different authority:
   `callerRequest` and `workerClaims`, or `snapshot.claims` in a pinned
   snapshot packet. What must hold or what is claimed; not evidence that it
   holds.
+
+A changelog, wherever its text appears in the packet, is evidence of what it
+says. It supports neither a `PASS` nor a `FAIL` about behaviour on its own;
+other observed evidence can confirm or refute it. It stays in the packet and can
+be the subject of review. The kernel does not check this: the packet does not
+mark changelog text, and a verdict that rests on it alone is admitted like any
+other.
 
 Terms:
 

@@ -1,10 +1,23 @@
 # Changelog
 
+## 0.4.0-rc.3 (candidate)
+
+This changelog describes TORTURE **0.4.0-rc.3**. This is a test candidate,
+not a stable release. Once published, install `torture@0.4.0-rc.3` and refresh
+the copied skill together. It is built from 0.4.0-rc.1 and does not contain the
+0.4.0-rc.2 change, which pairs each required verdict with its statement.
+
+- The critic and the skill are told that a changelog is evidence of what it
+  says, not that the described work was done or behaves that way. On its own it
+  supports neither a `PASS` nor a `FAIL` about behaviour. It stays in the packet
+  and can still be reviewed. This is an instruction: the kernel does not check
+  it, and no live review has tested its effect. Packets, schemas, receipts and
+  routes are unchanged; the recorded critic prompt hash differs from
+  0.4.0-rc.1.
+
 ## 0.4.0-rc.1 (candidate)
 
-This changelog describes TORTURE **0.4.0-rc.1**. This is a test candidate,
-not a stable release. Once published, install `torture@0.4.0-rc.1` and refresh
-the copied skill together.
+This was a test candidate, not a stable release.
 
 - The critic is told to finish assessing every criterion and claim before it
   gives its overall verdict, as a separate last step of the same call, and to
