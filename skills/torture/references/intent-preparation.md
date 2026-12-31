@@ -1,6 +1,6 @@
 # Intent preparation
 
-Skill version 0.4.0-rc.1. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
+Skill version 0.4.0-rc.3. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
 
 The human states the goal. The caller turns it into standalone review intent so the critic needs no worker conversation.
 
