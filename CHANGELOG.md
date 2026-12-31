@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- The critic and the skill are told that a changelog is evidence of what it
+  says, not that the described work was done or behaves that way. On its own it
+  supports neither a `PASS` nor a `FAIL` about behaviour. It stays in the packet
+  and can still be reviewed. This is an instruction: the kernel does not check
+  it, and no live review has tested its effect. Packets, schemas, receipts and
+  routes are unchanged; the recorded critic prompt hash differs from
+  0.4.0-rc.1.
+
 ## 0.4.0-rc.1 (candidate)
 
 This changelog describes TORTURE **0.4.0-rc.1**. This is a test candidate,

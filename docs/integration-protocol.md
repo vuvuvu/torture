@@ -309,6 +309,13 @@ Packet content falls into three categories with different authority:
   snapshot packet. What must hold or what is claimed; not evidence that it
   holds.
 
+A changelog, wherever its text appears in the packet, is evidence of what it
+says. It supports neither a `PASS` nor a `FAIL` about behaviour on its own;
+other observed evidence can confirm or refute it. It stays in the packet and can
+be the subject of review. The kernel does not check this: the packet does not
+mark changelog text, and a verdict that rests on it alone is admitted like any
+other.
+
 Terms:
 
 - **Actively falsify.** For each acceptance criterion and worker claim, the
