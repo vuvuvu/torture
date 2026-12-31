@@ -1,10 +1,14 @@
 # Changelog
 
+## 0.4.0-rc.2 (candidate)
+
+- Pair each criterion and claim's stable zero-based ID with its exact packet statement in `required-verdicts.json`. The critic is instructed to assess the matching row, rather than reconstruct identifiers from requirement numbering. Snapshot quotes retain their source address and qualifications in the packet.
+- No change to the packet, judgment schema, receipt format, route selection or single-call review. This candidate is for controlled replay testing; improved semantic accuracy is not yet established.
+
 ## 0.4.0-rc.1 (candidate)
 
 This changelog describes TORTURE **0.4.0-rc.1**. This is a test candidate,
-not a stable release. Once published, install `torture@0.4.0-rc.1` and refresh
-the copied skill together.
+not a stable release. Install the matching CLI and refresh the copied skill together.
 
 - The critic is told to finish assessing every criterion and claim before it
   gives its overall verdict, as a separate last step of the same call, and to

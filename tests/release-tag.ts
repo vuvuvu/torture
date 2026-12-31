@@ -6,7 +6,7 @@ function metadata(version: string) {
 }
 
 for (const [version, expected] of [["0.0.0", "latest"], ["12.3.40", "latest"],
-  ["0.4.0-rc.1", "next"], ["1.2.3-rc.10", "next"]] as const) {
+  ["0.4.0-rc.1", "next"], ["0.4.0-rc.2", "next"], ["1.2.3-rc.10", "next"]] as const) {
   const { manifest, lock } = metadata(version);
   const tag = `v${version}`;
   assert.equal(releaseDistTag(tag, manifest, lock), expected);
