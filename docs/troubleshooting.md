@@ -1,6 +1,6 @@
 # Troubleshooting
 
-This page describes TORTURE 0.4.0-rc.1.
+This page describes TORTURE 0.4.0-rc.2.
 
 Start with `torture doctor`, run in the environment your agent uses. Each
 entry in its `problems` has a code and a `detail`; the codes are listed
@@ -109,7 +109,7 @@ comes from, then ask the agent to run `command -v torture` to confirm. See
 Check the invocation for unsupported arguments and run `torture --version`
 and `type -a torture` from the agent. Version 0.1.3 has only `run` and
 `verify`; an older binary on the agent's `PATH` may be the cause. For the
-0.4.0-rc.1 skill, install the matching [CLI version](getting-started.md#3-install-the-cli-outside-your-project).
+0.4.0-rc.2 skill, install the matching [CLI version](getting-started.md#3-install-the-cli-outside-your-project).
 
 ### The skill does not appear in the agent
 

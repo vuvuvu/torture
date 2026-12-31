@@ -1,6 +1,6 @@
 # npm packaging and CI protocol
 
-This page describes TORTURE 0.4.0-rc.1.
+This page describes TORTURE 0.4.0-rc.2.
 
 Status: active release-engineering protocol.
 
