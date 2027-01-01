@@ -116,6 +116,16 @@ node <skill>/scripts/inspect-review.mjs start -- --source <repo> --reviewer <nam
 
 Run it as in step 5 of the skill, and read [inspecting a snapshot packet](evidence-guide.md#inspecting-a-snapshot-packet) before you decide.
 
+The pinned commit need not be the source's `HEAD`, but the source's `HEAD` must resolve to some commit. Otherwise preparation stops with `source-head-unavailable`. A new repository that has only fetched the commit still has an unborn `HEAD`. If you created that repository yourself, only as a disposable scratch copy for this review, and fetched the commit with full history (no `--depth`), set its `HEAD` and compare both printed IDs with the pinned commit and tree:
+
+```sh
+git -C <scratch> update-ref --no-deref HEAD <commit>
+git -C <scratch> rev-parse --verify 'HEAD^{commit}'
+git -C <scratch> rev-parse --verify 'HEAD^{tree}'
+```
+
+Never do this in a repository that already existed; report the problem to the human instead.
+
 This is a complete, minimal input. The commit it pins holds one file, `docs/retry-policy.md`, whose third line is the quotation:
 
 ```json
