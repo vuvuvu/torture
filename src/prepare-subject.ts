@@ -105,6 +105,22 @@ function expect<T>(problem: string, detail: string, body: () => T): T {
   }
 }
 
+// Git clones a shallow source through its HEAD, branches and tags, so a commit
+// that was only fetched stays behind. Recognize that before checkout, so no
+// checkout failure is ever reinterpreted. A failed lookup in the clone is not
+// proof of absence (Git also answers "missing" for storage it cannot read), so
+// the source itself must first show the cause. Any other answer, or none, says
+// nothing: checkout then proceeds and reports its own result.
+function leftBehind(readSource: (cwd: string, args: string[]) => Buffer, git: (cwd: string, args: string[], input?: Buffer) => Buffer, source: string, repo: string, sourceHead: string, candidate: string): boolean {
+  try {
+    return readSource(source, ["rev-parse", "--is-shallow-repository"]).toString() === "true\n"
+      && readSource(source, ["rev-list", "--max-count=1", candidate, "--not", "HEAD", "--branches", "--tags"]).toString() === `${candidate}\n`
+      && git(repo, ["cat-file", "--batch-check=%(objectname)"], Buffer.from(`${sourceHead}\n${candidate}\n`)).toString() === `${sourceHead}\n${candidate} missing\n`;
+  } catch {
+    return false;
+  }
+}
+
 /** Parse prepare-subject arguments; null is a usage error. */
 export function parsePrepareSubjectArgs(argv: string[]): PrepareSubjectRequest | null {
   const values: Record<string, string> = {};
@@ -187,6 +203,9 @@ export function prepareSubject(request: PrepareSubjectRequest, dependencies: Pre
     writeFileSync(ownership.marker, `${JSON.stringify({ kind: "torture-prepared-subject", preparationId, token: ownership.token, root: temp, source, kernelVersion, createdAt: new Date().toISOString() }, null, 2)}\n`, { mode: 0o600, flag: "wx" });
     const repo = path.join(temp, "repo");
     git(parent, ["clone", "--quiet", "--no-hardlinks", "--", source, repo]);
+    if (request.snapshot && leftBehind(readSource, git, source, repo, sourceHead, originalCandidate)) {
+      throw new PreparationFailure("unrepresentable-source-state", `the source is shallow and its HEAD, branches and tags do not reach snapshot commit ${originalCandidate}, so a disposable clone does not receive it; Git could not find it there. The source was not changed. To review this commit, fetch it with its full history (without --depth) into a new disposable repository, set that repository's HEAD to the commit, and use it as the source.`);
+    }
     git(repo, ["checkout", "--quiet", "--detach", originalCandidate]);
     // macOS Finder can write .DS_Store into any directory it shows. Ignore it
     // in this disposable clone's own exclude file, so Finder metadata does
