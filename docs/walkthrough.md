@@ -1,6 +1,6 @@
 # Walkthrough — the single review cycle, stage by stage
 
-This page describes TORTURE 0.4.0-rc.1.
+This page describes TORTURE 0.4.0-rc.3.
 
 TORTURE is a trust kernel that answers one bounded question: **did a
 separate, fresh, non-editing critic find any material problem with this

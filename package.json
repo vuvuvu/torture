@@ -1,6 +1,6 @@
 {
   "name": "torture",
-  "version": "0.4.0-rc.1",
+  "version": "0.4.0-rc.3",
   "description": "Agent-facing evidence-bound code review skill backed by a deterministic CLI.",
   "type": "module",
   "license": "Apache-2.0",
@@ -35,7 +35,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "check": "npm run typecheck && node tests/release-tag.ts && node check.ts && node tests/check-evidence.ts && node tests/utf8-evidence.ts && node tests/doctor.ts && node tests/prepare-review.ts && node tests/snapshot-materialization.ts && node tests/protocol-conformance.ts && node tests/adversarial-scenarios.ts && node tests/evidence-integrity.ts && node tests/forged-approval.ts && node tests/review.ts && node tests/review-cli.ts && node tests/run-stage-stops.ts && node tests/evidence-capture.ts && node tests/packet-budget.ts && node tests/packet-inspection.ts && node tests/inspect-review.ts && node tests/isolation-probe.ts && node tests/critic-configuration.ts && node tests/reviewer-executable-pin.ts && node tests/process-containment.ts && node tests/evidence-sufficiency.ts && node tests/packet-view.ts && node tests/required-verdicts.ts && node tests/inline-verdict.ts && node scripts/installed-package-check.ts",
+    "check": "npm run typecheck && node tests/release-tag.ts && node check.ts && node tests/check-evidence.ts && node tests/utf8-evidence.ts && node tests/doctor.ts && node tests/prepare-review.ts && node tests/snapshot-materialization.ts && node tests/protocol-conformance.ts && node tests/adversarial-scenarios.ts && node tests/evidence-integrity.ts && node tests/forged-approval.ts && node tests/review.ts && node tests/review-cli.ts && node tests/run-stage-stops.ts && node tests/evidence-capture.ts && node tests/packet-budget.ts && node tests/packet-inspection.ts && node tests/inspect-review.ts && node tests/isolation-probe.ts && node tests/critic-configuration.ts && node tests/reviewer-executable-pin.ts && node tests/process-containment.ts && node tests/evidence-sufficiency.ts && node tests/evidence-role.ts && node tests/packet-view.ts && node tests/required-verdicts.ts && node tests/inline-verdict.ts && node scripts/installed-package-check.ts",
     "check:concurrency": "node tests/artifact-store-concurrency.ts",
     "typecheck": "tsc --noEmit",
     "build:publish": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.publish.json",
