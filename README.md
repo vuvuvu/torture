@@ -8,6 +8,29 @@ Generating work and establishing that it satisfies a requirement are different p
 
 It combines independent AI review with deterministic validation to produce an auditable decision about a Git-based change.
 
+## What TORTURE provides
+
+These are properties of its verification process.
+
+- **Evidence-bound review.** Challenges an agent's claims against selected project evidence from an identifiable Git revision or change. The evidence packet defines what the critic is authorised to judge.
+- **Separate criticism.** Invokes a fresh reviewer configured not to edit the work, rather than asking the agent that performed it to grade itself.
+- **Deterministic validation.** Binds the evidence packet to a hash and checks whether the critic's response satisfies the review contract. A saved receipt can be verified without asking another model.
+- **Inspectable results.** The packet and receipt together record the obligations, claims, evidence, critic's judgments and resulting verdict, so the basis of a decision can be examined.
+- **Explicit uncertainty.** Requires the critic to distinguish claims supported by the evidence, claims contradicted by it and claims the evidence does not establish.
+- **Accountability for findings.** Records evidence references, findings and material gaps, making both positive and negative judgments open to challenge.
+
+## What our experiments have shown
+
+Our development experiments and reviews of real-world projects provide evidence for the following observations.
+
+- TORTURE can expose overclaims, implementation mistakes and missing proof that an ordinary AI review overlooks. In a real-project comparison, each approach found issues the other did not report.
+- Structured evidence and judgments make the result inspectable without depending solely on an agent's narrative description of its review.
+- TORTURE can evaluate claims involving multiple interacting parts of real software, not just simple test fixtures.
+- Controlled experiments have shown that relevant changes to the supplied evidence can appropriately change a claim's judgment, including withholding judgment when critical proof is missing.
+- Retained evidence and receipts have helped us investigate verification failures, retest specific cases and guide development of TORTURE itself.
+
+TORTURE complements other forms of review. We are preparing reproducible case studies so readers can examine these results for themselves.
+
 ## How it works
 
 | Mechanism | Responsibility |
