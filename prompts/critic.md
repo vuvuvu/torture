@@ -96,8 +96,16 @@ position in `acceptanceCriteria`) and one for each claim
 that say the same thing still need a verdict each.
 
 `required-verdicts.json` in your working directory lists every entry this
-packet needs. Read it before you judge, and before you answer check that
-`obligationVerdicts` has exactly those entries.
+packet needs, pairing its `id` (`kind:index`) with its exact `statement` from
+the packet. Use this original list as the authoritative ID-and-text pairing
+for verdicts; it is derived from the packet, not another source of obligations
+or evidence. Read it before you judge. Keep its zero-based order and addresses:
+do not reconstruct IDs from numbering such as `R1` inside a statement, reorder
+or deduplicate the list. For snapshot claims, `statement` is the exact quote;
+read its attribution, qualifications and linked criterion at `statedIn` in the
+packet. Before you answer, check that `obligationVerdicts` has exactly those
+entries and that each verdict's evidence assesses the statement paired with
+that same row's ID, not a neighbouring obligation.
 
 In every text you write, name an obligation by its address and a few words of
 it, such as `criterion:0 (retries stop at two)` or `claim:2 (...)`. The number

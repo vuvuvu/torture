@@ -41,11 +41,12 @@ const fs = require("node:fs"), path = require("node:path");
 const args = process.argv.slice(2), fake = JSON.parse(process.env.FAKE || "{}");
 if (args[0] === "--version") { console.log("9.9.9 (fake)"); process.exit(0); }
 if (args[0] === "auth") { console.log('{"loggedIn":true}'); process.exit(0); }
-fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, cwd: process.cwd() }) + "\\n");
+const checklist = JSON.parse(fs.readFileSync("required-verdicts.json", "utf8"));
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, cwd: process.cwd(), checklist }) + "\\n");
 if (fake.exit) process.exit(fake.exit);
 const packet = JSON.parse(fs.readFileSync("packet.json", "utf8"));
 if (fake.mutate) fs.appendFileSync(path.join(packet.repo, "a.txt"), "changed during review");
-const verdicts = JSON.parse(fs.readFileSync("required-verdicts.json", "utf8")).map(({ obligation, index }) => {
+const verdicts = checklist.map(({ obligation, index }) => {
   const result = (fake.results || {})[obligation + ":" + index] || "PASS";
   return { obligation, index, result, evidence: result + " evidence for " + obligation + ":" + index };
 });
@@ -56,7 +57,7 @@ console.log(JSON.stringify({ type: "result", is_error: false, usage: { input_tok
 `);
 chmodSync(path.join(bin, "claude"), 0o755);
 
-const calls = (): { args: string[]; cwd: string }[] => existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [];
+const calls = (): { args: string[]; cwd: string; checklist: unknown[] }[] => existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [];
 function torture(args: string[], fake: object = {}, extra: Record<string, string> = {}): { status: number | null; result: any; stdout: string; stderr: string } {
   rmSync(log, { force: true });
   const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`, FAKE: JSON.stringify(fake), ...extra };
@@ -84,6 +85,31 @@ try {
     // SHA-256 of the text the four Cloud policy calls used. Changing a word makes
     // it another, untested instruction.
     assert.equal(sha256Hex(prompt.slice(prompt.indexOf(heading)).trimEnd()), "10febf270fd0611366a1b07ade439218842b9a1b9bb9181aaeb448eb2be77337");
+  });
+
+  test("the CLI hands the critic exact ID-and-text pairs without interpreting R numbers or merging duplicates", () => {
+    const criteria = ["R9: Update a.txt.", "R2: Preserve the requirement order.", "R9: Update a.txt."];
+    const workerClaims = ["R2: Updated a.txt.", "R2: Updated a.txt."];
+    try {
+      writeFileSync(intent, JSON.stringify({ ...input, acceptanceCriteria: criteria, workerClaims, intentVersion: "2", repo: source, base, candidate }));
+      const { status, result } = run();
+      assert.equal(status, 0, JSON.stringify(result));
+      const made = calls();
+      assert.equal(made.length, 1);
+      assert.deepEqual(made[0]!.checklist, [
+        { id: "criterion:0", obligation: "criterion", index: 0, statement: criteria[0], statedIn: "acceptanceCriteria[0]" },
+        { id: "criterion:1", obligation: "criterion", index: 1, statement: criteria[1], statedIn: "acceptanceCriteria[1]" },
+        { id: "criterion:2", obligation: "criterion", index: 2, statement: criteria[2], statedIn: "acceptanceCriteria[2]" },
+        { id: "claim:0", obligation: "claim", index: 0, statement: workerClaims[0], statedIn: "workerClaims[0]" },
+        { id: "claim:1", obligation: "claim", index: 1, statement: workerClaims[1], statedIn: "workerClaims[1]" }
+      ]);
+      const packet = json(result.packetPath);
+      assert.deepEqual(packet.acceptanceCriteria, criteria);
+      assert.deepEqual(packet.workerClaims, workerClaims);
+      assert.deepEqual(verifyReceipt({ receipt: json(result.receiptPath), packet }), { verified: true, violations: [] });
+    } finally {
+      writeFileSync(intent, JSON.stringify({ ...input, intentVersion: "2", repo: source, base, candidate }));
+    }
   });
 
   test("one review is one critic process, with no saved, resumed or named session, inside a Claude session too", () => {

@@ -23,11 +23,15 @@ export function declaredObligations(packet: ReviewPacket): DeclaredObligation[] 
   ];
 }
 
-/** The checklist file the critic reads. It names obligations; the packet states them. */
+/** A derived checklist pairing each verdict address with its exact packet text. */
 export function requiredVerdictsFile(packet: ReviewPacket): string {
   const claims = packet.snapshot?.claims === undefined ? "workerClaims" : "snapshot.claims";
   const list = declaredObligations(packet).map(({ obligation, index }) => ({
-    obligation, index, statedIn: `${obligation === "criterion" ? "acceptanceCriteria" : claims}[${index}]`
+    id: `${obligation}:${index}`,
+    obligation, index,
+    statement: obligation === "criterion" ? packet.acceptanceCriteria[index]
+      : packet.snapshot?.claims[index]?.quote ?? packet.workerClaims[index],
+    statedIn: `${obligation === "criterion" ? "acceptanceCriteria" : claims}[${index}]`
   }));
   return `${JSON.stringify(list, null, 2)}\n`;
 }

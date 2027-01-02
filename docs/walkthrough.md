@@ -516,9 +516,11 @@ own file that the index names. These files add and drop nothing, have names
 fixed by the kernel, are deleted with the scratch directory, and are not part
 of the receipt. The kernel cannot tell whether a critic read them all.
 
-`required-verdicts.json` lists the address of every criterion and claim the
-packet declares, from the same list the validator requires
-(`src/core/obligations.ts`). A judgment that leaves one out is refused as a
+`required-verdicts.json` pairs the zero-based address of every criterion and
+claim with its exact packet text (the quote for a snapshot claim), retaining
+its source address in `statedIn`. It is derived from the packet, using the same
+list the validator requires (`src/core/obligations.ts`); numbering inside the
+text does not change the address. A judgment that leaves one out is refused as a
 whole, and the call is not repeated. For Claude the inline schema also asks for
 exactly that many verdicts, so the CLI can have the critic complete its answer
 within the call. Neither replaces the validator, which still decides whether
