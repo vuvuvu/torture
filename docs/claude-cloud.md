@@ -1,6 +1,6 @@
 # Claude cloud sessions
 
-This page describes TORTURE 0.4.0-rc.3. It covers running it inside a Claude Code cloud session
+This page describes TORTURE 0.4.0-rc.4. It covers running it inside a Claude Code cloud session
 (Claude Code on the web). The review itself is the ordinary one in the
 [review guide](high-level-review.md); this page covers what differs in a
 cloud container. The npm instructions require the candidate to be published
@@ -32,7 +32,7 @@ Ask Claude to do this in the session. Install the package without running its
 lifecycle scripts:
 
 ```sh
-npm install --prefix "$HOME/torture-tools" --no-save --ignore-scripts torture@0.4.0-rc.3
+npm install --prefix "$HOME/torture-tools" --no-save --ignore-scripts torture@0.4.0-rc.4
 ```
 
 Inspect the installed code and the setup script, then run it:
@@ -46,7 +46,7 @@ bash "$HOME/torture-tools/node_modules/torture/cloud/setup.sh"
 The last line that setup prints names the launcher:
 
 ```text
-torture 0.4.0-rc.3 installed: <launcher path> (<node version>), skill in <skill directory>
+torture 0.4.0-rc.4 installed: <launcher path> (<node version>), skill in <skill directory>
 ```
 
 If the launcher is in `~/.local/bin` and `torture` is not found, add that
@@ -57,8 +57,8 @@ packet inspection helper needs `torture` on `PATH`.
 ```sh
 export PATH="$HOME/.local/bin:$PATH"    # only if the launcher is there
 command -v torture                      # expect the printed launcher path
-torture doctor --reviewer claude --expect-version 0.4.0-rc.3
-grep '^skillVersion:' "$HOME/.claude/skills/torture/SKILL.md"    # expect 0.4.0-rc.3
+torture doctor --reviewer claude --expect-version 0.4.0-rc.4
+grep '^skillVersion:' "$HOME/.claude/skills/torture/SKILL.md"    # expect 0.4.0-rc.4
 ```
 
 If `command -v` prints another path, an older copy comes first. Use the printed

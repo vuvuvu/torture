@@ -1,11 +1,39 @@
 # Changelog
 
+## 0.4.0-rc.4 (candidate)
+
+This changelog describes TORTURE **0.4.0-rc.4**. This is a test candidate,
+not a stable release. Once published, install `torture@0.4.0-rc.4` and refresh
+the copied skill together. It combines the 0.4.0-rc.3 changelog evidence rule
+with two snapshot changes that 0.4.0-rc.3 does not contain. Like 0.4.0-rc.3, it
+does not contain the 0.4.0-rc.2 change.
+
+- From 0.4.0-rc.3, unchanged: the critic and the skill are told that a changelog
+  is evidence of what it says, not of behaviour. The critic prompt is the same.
+- Preparing a pinned snapshot from a shallow source now stops before checkout
+  with `unrepresentable-source-state` when the source's `HEAD`, branches and
+  tags do not reach the commit and Git cannot find it in the disposable clone.
+  The message says how to fetch it with full history. It used to fail as
+  `internal-error` with a bare Git message (#64).
+- The skill says that a pinned snapshot's source needs a `HEAD` that resolves to
+  a commit, and how to set one in a new disposable repository. Documentation
+  only (#65).
+- Packets, schemas, receipts and routes are unchanged from 0.4.0-rc.3.
+
+The 0.4.0-rc.3 entry below and the
+[decision record](docs/maintainer/changelog-evidence-role.md) say that no live
+review tested the rule. Both predate a live comparison in which 0.4.0-rc.1 and 0.4.0-rc.3 each
+reviewed the same material once. 0.4.0-rc.1 judged three of the four graded
+obligations correctly and 0.4.0-rc.3 all four; the difference was one adverse
+changelog statement. One pair is a screening result. It does not show that the
+effect repeats or that reviews are more accurate in general.
+No live review has been run with 0.4.0-rc.4.
+
 ## 0.4.0-rc.3 (candidate)
 
-This changelog describes TORTURE **0.4.0-rc.3**. This is a test candidate,
-not a stable release. Once published, install `torture@0.4.0-rc.3` and refresh
-the copied skill together. It is built from 0.4.0-rc.1 and does not contain the
-0.4.0-rc.2 change, which pairs each required verdict with its statement.
+This was a test candidate, not a stable release. It is built from 0.4.0-rc.1
+and does not contain the 0.4.0-rc.2 change, which pairs each required verdict
+with its statement.
 
 - The critic and the skill are told that a changelog is evidence of what it
   says, not that the described work was done or behaves that way. On its own it
