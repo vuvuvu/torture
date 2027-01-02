@@ -8,6 +8,31 @@ Generating work and establishing that it satisfies a requirement are different p
 
 It combines independent AI review with deterministic validation to produce an auditable decision about a Git-based change.
 
+## What TORTURE provides
+
+These are properties of its verification process. The linked implementation and regression tests are from a [passing Linux CI run](https://github.com/vuvuvu/torture/actions/runs/53098808682).
+
+- **Evidence-bound review.** Challenges an agent's claims against selected project evidence from an identifiable Git revision or change. The [evidence packet](https://github.com/vuvuvu/torture/blob/ae685db63bc7fe203873663b9b1ff2059a164032/src/core/build-packet.ts#L45-L87) defines what the critic is authorised to judge.
+- **Separate criticism.** Invokes a fresh reviewer configured not to edit the work, rather than asking the agent that performed it to grade itself ([Claude](https://github.com/vuvuvu/torture/blob/ae685db63bc7fe203873663b9b1ff2059a164032/src/adapters/reviewer/claude.ts#L227-L248), [Codex](https://github.com/vuvuvu/torture/blob/ae685db63bc7fe203873663b9b1ff2059a164032/src/adapters/reviewer/codex.ts#L207-L225)).
+- **Deterministic validation.** Binds the evidence packet to a hash and checks whether the critic's response satisfies the [review contract](https://github.com/vuvuvu/torture/blob/ae685db63bc7fe203873663b9b1ff2059a164032/src/core/validate-judgment.ts#L21-L85). A saved receipt can be verified without asking another model ([tampering tests](https://github.com/vuvuvu/torture/blob/ae685db63bc7fe203873663b9b1ff2059a164032/tests/forged-approval.ts#L208-L251)).
+- **Inspectable results.** The packet and [receipt](https://github.com/vuvuvu/torture/blob/ae685db63bc7fe203873663b9b1ff2059a164032/src/core/receipt.ts#L34-L66) together record the obligations, claims, evidence, critic's judgments and resulting verdict, so the basis of a decision can be examined.
+- **Explicit uncertainty.** Requires the critic to distinguish claims supported by the evidence, claims contradicted by it and claims the evidence does not establish ([verdict definitions](https://github.com/vuvuvu/torture/blob/ae685db63bc7fe203873663b9b1ff2059a164032/prompts/critic.md#L82-L100), [obligation coverage tests](https://github.com/vuvuvu/torture/blob/ae685db63bc7fe203873663b9b1ff2059a164032/tests/required-verdicts.ts#L41-L64)).
+- **Accountability for findings.** Records evidence references, findings and material gaps, making both positive and negative judgments open to challenge ([result reporting tests](https://github.com/vuvuvu/torture/blob/ae685db63bc7fe203873663b9b1ff2059a164032/tests/review.ts#L555-L585)).
+
+## What our experiments have shown
+
+Our development experiments and reviews of real-world projects provide evidence for the following observations.
+
+- TORTURE can expose overclaims, implementation mistakes and missing proof that an ordinary AI review overlooks. In a real-project comparison, each approach found issues the other did not report.
+- Structured evidence and judgments make the result inspectable without depending solely on an agent's narrative description of its review.
+- TORTURE can evaluate claims involving multiple interacting parts of real software, not just simple test fixtures.
+- Controlled experiments have shown that relevant changes to the supplied evidence can appropriately change a claim's judgment, including withholding judgment when critical proof is missing.
+- Retained evidence and receipts have helped us investigate verification failures, retest specific cases and guide development of TORTURE itself.
+
+For a public example, the [live acceptance report](https://github.com/vuvuvu/torture/blob/ae685db63bc7fe203873663b9b1ff2059a164032/docs/maintainer/0.3.0-rc.6-live-acceptance.md#results) for 0.3.0-rc.6 records two reviewers finding a missing retry path despite a passing declared check, both with verified receipts. The [failure-retention tests](https://github.com/vuvuvu/torture/blob/ae685db63bc7fe203873663b9b1ff2059a164032/tests/evidence-capture.ts#L188-L233) also exercise preservation of failed checks and evidence that exceeds the packet budget.
+
+TORTURE complements other forms of review. We are preparing reproducible case studies of the broader field experiments so readers can examine those results for themselves.
+
 ## How it works
 
 | Mechanism | Responsibility |
