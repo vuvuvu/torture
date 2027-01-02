@@ -1,6 +1,6 @@
 # Evidence guide
 
-Skill version 0.4.0-rc.1. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
+Skill version 0.4.0-rc.3. This reference must match the `skillVersion` in `SKILL.md` and the installed CLI.
 
 A short checklist for steps 1, 2, 4 and 6 of the skill. It adds no field, command or authority; [intent preparation](intent-preparation.md) and [results and follow-up](results-and-follow-up.md) stay the rules. Steps 2 and 3 below select a change; for an explicitly requested pinned snapshot, use [its checklist](#inspecting-a-snapshot-packet) and [input rules](intent-preparation.md#pinned-snapshot-input) instead.
 
@@ -22,6 +22,7 @@ A short checklist for steps 1, 2, 4 and 6 of the skill. It adds no field, comman
 | Wrong candidate | A scope that is the committed `HEAD` while the work is uncommitted, or a base that hides earlier commits. | Compare `changedFiles` and `includedUntracked` with the claimed change before accepting. |
 | Critic inference as reproduction | A finding's numbers or example that no check recorded. | Relay it as critic-derived ([findings are the critic's claims](results-and-follow-up.md#findings-are-the-critics-claims)). |
 | Nearby citation | A quotation, a matching search or a valid line shows that text exists. It does not show that the claim holds. | Admit what the claim depends on, including what joins its parts. |
+| Changelog as proof | An entry is its author's assertion. It shows what was written, not that the work was done or behaves that way, whether it helps or hurts the claim. | Admit the source or a check that exercises the behaviour. Cite the entry for what it says. |
 | Examples for all | Evidence for some cases, offered for a claim about every case. | Show an invariant that covers every case, or all the cases, or disclose what is not covered. |
 | Silent narrowing | A mission or criteria reworded to fit what was built, or a scope with material work left out. | Keep the original obligation and report the gap. TORTURE never narrows a scope, and neither do you. |
 

@@ -12,10 +12,10 @@ between configured jobs and recorded test runs.
 
 ## Which version this page describes
 
-This page describes TORTURE **0.4.0-rc.1**. Once published, install it from npm
+This page describes TORTURE **0.4.0-rc.3**. Once published, install it from npm
 ([section 3a](#3a-from-npm)). To build it from source instead, see
 [section 3b](#3b-from-a-tarball).
-Version **0.1.3** has only `run` and `verify` and cannot run the 0.4.0-rc.1
+Version **0.1.3** has only `run` and `verify` and cannot run the 0.4.0-rc.3
 skill. If you have it installed, see [upgrading from 0.1.3](#upgrading-from-013);
 for 0.2.0, see [upgrading from 0.2.0](#upgrading-from-020).
 
@@ -62,15 +62,15 @@ Name the version, so you get that version even if `latest` has moved.
 TORTURE needs none:
 
 ```sh
-npm install --prefix "$TOOLING_DIR" --no-save --ignore-scripts torture@0.4.0-rc.1
-"$TOOLING_DIR/node_modules/.bin/torture" --version    # 0.4.0-rc.1
+npm install --prefix "$TOOLING_DIR" --no-save --ignore-scripts torture@0.4.0-rc.3
+"$TOOLING_DIR/node_modules/.bin/torture" --version    # 0.4.0-rc.3
 ```
 
 ### 3b. From a tarball
 
 Use this to develop TORTURE or to install a build you made or were given,
-instead of 3a. You need the package tarball, `torture-0.4.0-rc.1.tgz`. If the
-maintainer gave you one, place it at `$TOOLING_DIR/torture-0.4.0-rc.1.tgz` or
+instead of 3a. You need the package tarball, `torture-0.4.0-rc.3.tgz`. If the
+maintainer gave you one, place it at `$TOOLING_DIR/torture-0.4.0-rc.3.tgz` or
 substitute its absolute path in the install command. Otherwise build it
 from a source checkout of the release commit. Obtain the full commit ID
 from the handoff; a version label alone does not identify its source.
@@ -89,10 +89,10 @@ git rev-parse HEAD
 git status --short    # expect no output; resolve unexpected changes before building
 npm ci --ignore-scripts
 npm pack --pack-destination "$TOOLING_DIR"
-shasum -a 256 "$TOOLING_DIR/torture-0.4.0-rc.1.tgz"
+shasum -a 256 "$TOOLING_DIR/torture-0.4.0-rc.3.tgz"
 ```
 
-`npm pack` builds `dist` and writes `torture-0.4.0-rc.1.tgz` into
+`npm pack` builds `dist` and writes `torture-0.4.0-rc.3.tgz` into
 `TOOLING_DIR`. Keep the source revision and tarball SHA-256 together. On
 systems without `shasum`, use `sha256sum`. For a supplied tarball, compare
 its hash with the maintainer's handoff and obtain the matching source/guide;
@@ -106,8 +106,8 @@ this longer guide and its documentation links. The installed semantic reference 
 Then install the tarball:
 
 ```sh
-npm install --prefix "$TOOLING_DIR" --no-save --ignore-scripts "$TOOLING_DIR/torture-0.4.0-rc.1.tgz"
-"$TOOLING_DIR/node_modules/.bin/torture" --version    # 0.4.0-rc.1
+npm install --prefix "$TOOLING_DIR" --no-save --ignore-scripts "$TOOLING_DIR/torture-0.4.0-rc.3.tgz"
+"$TOOLING_DIR/node_modules/.bin/torture" --version    # 0.4.0-rc.3
 ```
 
 ### Either way
@@ -144,7 +144,7 @@ nested `torture/torture` copy and leaves the old top-level files unchanged.
 Check that the copy matches the CLI:
 
 ```sh
-grep '^skillVersion:' "$AGENT_SKILLS_DIR/torture/SKILL.md"   # skillVersion: "0.4.0-rc.1"
+grep '^skillVersion:' "$AGENT_SKILLS_DIR/torture/SKILL.md"   # skillVersion: "0.4.0-rc.3"
 ```
 
 Make the agent load the skill:
@@ -189,7 +189,7 @@ and show you the output:
 ```sh
 command -v torture    # expect $TOOLING_DIR/node_modules/.bin/torture
 type -a torture       # every torture on PATH, in lookup order
-torture --version     # expect 0.4.0-rc.1, the same as skillVersion
+torture --version     # expect 0.4.0-rc.3, the same as skillVersion
 torture review --help # expect --input, --interactive, --json and --accept-scope
 command -v node       # the node that will run torture
 node --version        # expect v22.19 or newer in 22, v24 or v26
@@ -210,7 +210,7 @@ skill copy.
 ## 6. Check readiness
 
 ```sh
-torture doctor --expect-version 0.4.0-rc.1
+torture doctor --expect-version 0.4.0-rc.3
 ```
 
 `torture review` runs this same check before every review, and the skill
@@ -441,14 +441,14 @@ Use the same `TOOLING_DIR` and `AGENT_SKILLS_DIR`:
 4. Start a new agent session and run
    `torture doctor --expect-version <that-version>` with the installed version.
 
-The 0.4.0-rc.1 skill stops with `version-mismatch` when its copy and the
+The 0.4.0-rc.3 skill stops with `version-mismatch` when its copy and the
 installed CLI differ. A 0.1.3 copy runs no readiness check and does not catch a mismatch, so
 re-copying is required, not optional.
 
 ### Upgrading from 0.2.0
 
 0.2.0 is the npm release before 0.3.0; 0.2.1 was never published. Follow the
-steps above for both the CLI and the skill. With a 0.2.0 CLI, the 0.4.0-rc.1
+steps above for both the CLI and the skill. With a 0.2.0 CLI, the 0.4.0-rc.3
 skill stops with `version-mismatch`.
 
 - **Critic tools:** 0.2.0 starts the Claude critic without a tool allowlist. In
@@ -462,8 +462,8 @@ skill stops with `version-mismatch`.
 ### Upgrading from 0.1.3
 
 - **CLI:** 0.1.3 has only `run` and `verify`. Run there, `torture review`
-  and `torture doctor` print the usage text and exit 64, so the 0.4.0-rc.1 skill
-  using a 0.1.3 CLI stops at its first command as a usage error. Install 0.4.0-rc.1 as above.
+  and `torture doctor` print the usage text and exit 64, so the 0.4.0-rc.3 skill
+  using a 0.1.3 CLI stops at its first command as a usage error. Install 0.4.0-rc.3 as above.
 - **Where 0.1.3 went:** the 0.1.3 instructions ran `npm install` without
   `--prefix`, so that copy may sit in a parent directory's `node_modules`
   rather than in `torture-tools`. Use `type -a torture` from the agent to
@@ -473,7 +473,7 @@ skill stops with `version-mismatch`.
   `ls "$AGENT_SKILLS_DIR/torture"`. The section 4 commands update the
   top-level files and do not remove the nested copy. If it holds only an
   old TORTURE copy, you can remove it yourself.
-- **Intents written by hand:** 0.4.0-rc.1 refuses intent version `"1"`.
+- **Intents written by hand:** 0.4.0-rc.3 refuses intent version `"1"`.
   `torture review` binds intent version `"2"` to the prepared subject for
   you; its semantic input needs `intentSource` and `workerClaims`. A harness
   that writes its own intents for `torture run` must add both; see the
